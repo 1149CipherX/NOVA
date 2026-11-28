@@ -1,0 +1,779 @@
+import { Trophy, Brain, ArrowRight, BarChart2, BookOpen, BookOpenCheck, Crown, Download, Flame, Globe, Layers, Lightbulb, MoonStar, Network, QrCode, ScanSearch, Sparkles, TerminalSquare, Timer, Wrench, Settings2, CalendarClock, ShieldCheck, FunctionSquare, Compass, Zap, Globe2, Link2, Target, AlertTriangle, Gamepad2, Dices, Music, Sigma, Atom, Code2, BookOpenText, Palette, Lock, Sliders, BarChart3, TrendingUp, Shuffle } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { getSettings, lsGet, saveSettings, storageQuotaStatus } from '@/lib/storage';
+import { SUBJECTS } from '@/data/study';
+import { PUZZLE_COUNT } from '@/lib/chess';
+import { LEARNING_PATHS } from '@/data/learningPaths';
+import { dueCards, type SrsCard } from '@/lib/srs';
+import { computeSmartStudyPrescription } from '@/lib/studyIntelligence';
+import { computeUsageInsights, formatDurationShort } from '@/lib/usageTracker';
+import { getInterestSnapshot, type InterestTopicId } from '@/lib/interestEngine';
+import { pickNovaChallenge, runStreakGuardianCheck } from '@/lib/novaEngine';
+import { FACTS, QUOTES, SAVED_KEY } from '@/data/dailyInspire';
+import { getStreak, todayXp } from '@/lib/xp';
+import { dayKey, daysUntil, fmtBytes, timeAgo } from '@/lib/utils';
+import { isModuleAllowedInMode, moduleById, MODULES, PURPOSE_GROUPS } from './registry';
+import { Btn, Section, useLocalState, type ModuleProps } from '@/components/ui';
+import { OnboardingCard } from '@/components/OnboardingModal';
+import DailyInspire from './DailyInspire';
+import DailyBriefing from './DailyBriefing';
+
+interface LastOpen { id: string; target?: string; at: string }
+interface HomeQuestRecord { score: number; total: number }
+interface HomePathProgress { completedSteps: number[]; passed: boolean }
+
+const TOPIC_GRAPH_ICONS: Record<InterestTopicId, typeof Sparkles> = {
+  computing: Code2,
+  physics: Atom,
+  math: Sigma,
+  world: Globe,
+  languages: BookOpen,
+  cyber: ShieldCheck,
+  faith: MoonStar,
+};
+
+const HERO_LINES = {
+  all: [
+    { eyebrow: 'everything you need', title: 'Nothing you don’t.', sub: 'offline-first learning · optional online features' },
+    { eyebrow: 'BUILT FOR CLARITY', title: 'Learn faster. Stay ready.', sub: 'everything you need, nothing you don’t' },
+    { eyebrow: 'OFFLINE SUPER-APP', title: 'Your pocket study lab.', sub: '7 ICS vaults · tools · zero tracking' },
+    { eyebrow: 'STEADY PROGRESS', title: 'Show up every day.', sub: 'small daily sessions compound into mastery' },
+  ],
+  study: [
+    { eyebrow: 'STUDY MODE', title: 'ICS Focus Active.', sub: 'study material only' },
+    { eyebrow: 'BOARD READINESS', title: 'Deep revision mode.', sub: 'distractions hidden · syllabus SLOs ahead' },
+    { eyebrow: 'CONCEPT MASTERY', title: 'Read, test & retain.', sub: 'visual guides · flashcards · exam simulator' },
+  ],
+  tools: [
+    { eyebrow: 'TOOLS WORKBENCH', title: 'Utilities, code & network.', sub: 'Offline developer, math, Wi-Fi/LAN & document tools.' },
+    { eyebrow: 'BUILT FOR BUILDERS', title: 'Measure, convert & ship.', sub: '26 utilities · Python lab · local network diagnostics' },
+  ],
+  entertainment: [
+    { eyebrow: 'ENTERTAINMENT', title: 'Games, music & leisure.', sub: 'Study sections hidden. Arroxy, Media, Games & Web ready.' },
+    { eyebrow: 'RECHARGE MODE', title: 'Play, listen & unwind.', sub: 'Offline arcade, chess puzzles, Ludo & saved media bar' },
+  ],
+} as const;
+
+export default function Home({ onNavigate }: ModuleProps) {
+  const total = useLocalState('nova_xp_total', 0)[0];
+  const cards = useLocalState<SrsCard[]>('nova_srs_cards', [])[0];
+  const last = useLocalState<LastOpen[]>('nova_last_open', [])[0];
+  const questHistory = useLocalState<Record<string, HomeQuestRecord>>('nova_daily_quest_history', {})[0];
+  const pathProgress = useLocalState<Record<string, HomePathProgress>>('nova_learning_paths', {})[0];
+  const examResults = useLocalState<{ subject?: string; pct?: number; date?: string }[]>('nova_exam_result', [])[0];
+  const examMistakes = useLocalState<{ subject?: string; topic?: string }[]>('nova_examprep_mistakes', [])[0];
+  const health = useLocalState<{ week: string; pushups: number; squats: number; water: number; sleep: number; steps: number }>('nova_health_progress', { week: '', pushups: 0, squats: 0, water: 0, sleep: 0, steps: 0 })[0];
+  const goals = useLocalState('nova_health_goals', { pushups: 100, squats: 120, water: 56, sleep: 56, steps: 42000 })[0];
+  const favs = useLocalState<string[]>('nova_favs', [])[0];
+  const [settings, setSettings] = useState(getSettings);
+  const [quota, setQuota] = useState(storageQuotaStatus);
+  const [heroLineIdx, setHeroLineIdx] = useState(0);
+  const [challengeShift, setChallengeShift] = useState(0);
+  const [showOnboarding, setShowOnboarding] = useState(() => !lsGet<boolean>('nova_onboarding_done', false));
+  useEffect(() => {
+    let t: number | undefined;
+    const syncSettings = () => { setSettings(getSettings()); setQuota(storageQuotaStatus()); setShowOnboarding(!lsGet<boolean>('nova_onboarding_done', false)); };
+    const syncQuota = () => {
+      if (t) window.clearTimeout(t);
+      t = window.setTimeout(() => setQuota(storageQuotaStatus()), 350);
+    };
+    window.addEventListener('nova:settings', syncSettings);
+    window.addEventListener('nova:ls', syncQuota);
+    return () => {
+      if (t) window.clearTimeout(t);
+      window.removeEventListener('nova:settings', syncSettings);
+      window.removeEventListener('nova:ls', syncQuota);
+    };
+  }, []);
+  const streak = getStreak();
+  const due = useMemo(() => dueCards(cards).length, [cards]);
+  const examDays = daysUntil(settings.examDate);
+  const todayQuest = questHistory[dayKey()];
+  const nextPath = useMemo(() => LEARNING_PATHS.find(path => !pathProgress[path.id]?.passed), [pathProgress]);
+  const nextPathProgress = nextPath ? pathProgress[nextPath.id] : undefined;
+  const nextStepIndex = nextPath ? nextPath.steps.findIndex((_, index) => !(nextPathProgress?.completedSteps ?? []).includes(index)) : -1;
+  const nextStep = nextPath && nextStepIndex >= 0 ? nextPath.steps[nextStepIndex] : undefined;
+  const weakRadar = useMemo(() => {
+    const scoreBySub = new Map<string, { sum: number; n: number; misses: number }>();
+    for (const r of examResults) {
+      if (!r?.subject || typeof r.pct !== 'number') continue;
+      const cur = scoreBySub.get(r.subject) ?? { sum: 0, n: 0, misses: 0 };
+      cur.sum += r.pct;
+      cur.n += 1;
+      scoreBySub.set(r.subject, cur);
+    }
+    for (const m of examMistakes) {
+      if (!m?.subject) continue;
+      const cur = scoreBySub.get(m.subject) ?? { sum: 0, n: 0, misses: 0 };
+      cur.misses += 1;
+      scoreBySub.set(m.subject, cur);
+    }
+    return [...scoreBySub.entries()]
+      .map(([sub, s]) => ({
+        sub,
+        avg: s.n ? Math.round(s.sum / s.n) : null,
+        misses: s.misses,
+        priority: (s.n ? 100 - s.sum / s.n : 20) + s.misses * 8,
+      }))
+      .filter(x => (x.avg !== null && x.avg < 75) || x.misses > 0)
+      .sort((a, b) => b.priority - a.priority)
+      .slice(0, 3);
+  }, [examResults, examMistakes]);
+  void total;
+
+  const mode = settings.contentMode;
+  const isVisible = (id: string) => isModuleAllowedInMode(id, mode, settings);
+  const purposeSpec = settings.purposeLock ? PURPOSE_GROUPS[settings.purposeLock] : null;
+  const quick: { id: string; label: string; icon: typeof Layers; note?: string }[] = (
+    purposeSpec
+      ? MODULES.filter(m => m.id !== 'home' && m.id !== 'more' && m.id !== 'settings' && purposeSpec.moduleIds.has(m.id))
+          .slice(0, 9)
+          .map(m => ({ id: m.id, label: m.name.replace(/ Gallery| Offline| Arena| Grandmaster/g, ''), icon: m.icon }))
+      : mode === 'entertainment'
+      ? [
+          { id: 'arcade', label: 'Arcade · 13', icon: Gamepad2 },
+          { id: 'chess', label: 'Chess', icon: Crown },
+          { id: 'ludo', label: 'Ludo Star', icon: Dices },
+          { id: 'arroxy', label: 'YT Download', icon: Download },
+          { id: 'media', label: 'Media Player', icon: Music },
+          { id: 'worlddesk', label: 'World Desk', icon: Globe2 },
+          { id: 'browser', label: 'Browser', icon: Link2 },
+          { id: 'earth', label: 'Live Earth', icon: Globe },
+        ]
+      : mode === 'tools'
+        ? [
+            { id: 'toolbox', label: 'Toolbox · 26', icon: Wrench },
+            { id: 'network', label: 'Network & Wi-Fi', icon: Network },
+            { id: 'pythonlab', label: 'Python Lab', icon: Code2 },
+            { id: 'terminal', label: 'Terminal', icon: TerminalSquare },
+            { id: 'qr', label: 'QR Studio', icon: QrCode },
+            { id: 'image', label: 'Image EXIF', icon: ScanSearch },
+            { id: 'docs', label: 'Doc & Urdu', icon: BookOpenText },
+            { id: 'cyber', label: 'Cyber Sandbox', icon: ShieldCheck },
+          ]
+        : mode === 'study'
+          ? [
+              { id: 'review', label: 'Review', icon: Layers, note: due > 0 ? `${due} due` : 'all clear' },
+              { id: 'subjects', label: 'Subjects', icon: BookOpen, note: `${SUBJECTS.length} ICS` },
+              { id: 'exam', label: 'Exam Hall', icon: Timer },
+              { id: 'formulas', label: 'Formulas', icon: FunctionSquare },
+              { id: 'brainteasers', label: 'Riddles', icon: Brain },
+              { id: 'psych', label: 'Psych Lab', icon: Sparkles },
+              { id: 'mathlab', label: 'Math Lab', icon: Sigma },
+              { id: 'physicslab', label: 'Physics Lab', icon: Atom },
+              { id: 'pythonlab', label: 'Python Lab', icon: Code2 },
+            ]
+          : ([
+              { id: 'review', label: 'Review', icon: Layers, note: due > 0 ? `${due} due` : 'all clear' },
+              { id: 'exam', label: 'Exam Hall', icon: Timer },
+              { id: 'chess', label: 'Chess', icon: Crown },
+              { id: 'quran', label: 'Quran', icon: MoonStar },
+              { id: 'system', label: 'Pomodoro', icon: Settings2 },
+              { id: 'toolbox', label: 'Toolbox', icon: Wrench },
+              { id: 'worlddesk', label: 'World Desk', icon: Globe2 },
+              { id: 'browser', label: 'Browser', icon: Link2 },
+              { id: 'cyber', label: 'Cyber Hub', icon: ShieldCheck },
+            ] as { id: string; label: string; icon: typeof Layers; note?: string }[])
+  ).filter(q => isVisible(q.id));
+  const recent = last.filter(l => l.id !== 'home' && isVisible(l.id)).slice(0, 3);
+  const targetLabel = (target?: string) => target ? ({ daily: 'Daily challenge', arena: 'Formula arena', reminders: 'Reminders', new: 'New item' }[target] ?? target.replace(/[-_]+/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase())) : '';
+
+  const dockTiles = [
+    { label: 'Themes', icon: Palette, tint: 'from-violet-500 to-fuchsia-500', go: ['settings', 'theme'] as [string, string?] },
+    { label: 'Backup', icon: ShieldCheck, tint: 'from-emerald-500 to-teal-500', go: ['settings', 'backup'] as [string, string?] },
+    ...(isVisible('arroxy')
+      ? [{ label: 'YT Video/MP3', icon: Download, tint: 'from-rose-500 to-orange-500', go: ['arroxy', undefined] as [string, string?] }]
+      : isVisible('examprep')
+        ? [{ label: 'Exam Date', icon: CalendarClock, tint: 'from-amber-500 to-orange-500', go: ['examprep', undefined] as [string, string?] }]
+        : []),
+    { label: 'App Lock', icon: Lock, tint: 'from-cyan-500 to-blue-500', go: ['settings', 'applock'] as [string, string?] },
+    ...(!purposeSpec
+      ? [{ label: 'Modes', icon: Sliders, tint: 'from-indigo-500 to-purple-500', go: ['settings', 'modes'] as [string, string?] }]
+      : [{ label: 'Directory', icon: BarChart3, tint: 'from-indigo-500 to-purple-500', go: ['more', undefined] as [string, string?] }]),
+  ];
+
+  return (
+    <div className="anim-fade px-3 pb-6 pt-2">
+      {showOnboarding && <OnboardingCard onDone={() => setShowOnboarding(false)} onNavigate={onNavigate} />}
+
+      {/* Graphical Quick Dock — strictly visible/core items only */}
+      <div className={`mb-3 grid gap-1.5 ${dockTiles.length >= 5 ? 'grid-cols-5' : 'grid-cols-4'}`} role="navigation" aria-label="Graphical quick controls">
+        {dockTiles.map(tile => (
+          <button
+            key={tile.label}
+            type="button"
+            onClick={() => onNavigate(tile.go[0], tile.go[1])}
+            aria-label={tile.label}
+            className="bento bento-tile flex flex-col items-center gap-1 py-2 px-1"
+          >
+            <span className={`grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br ${tile.tint} text-white shadow-md`}>
+              <tile.icon size={15} />
+            </span>
+            <span className="truncate w-full text-center text-[8.5px] font-bold text-[var(--muted)]">{tile.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Hero */}
+      {purposeSpec && !['studies', 'entertainment', 'tools'].includes(purposeSpec.id) ? (
+        <div className="bento-hero anim-rise mb-3 p-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="micro mb-1 text-[var(--accent-2)]">NOVA ✦ · {purposeSpec.shortName}</p>
+              <h1 className="text-[21px] leading-tight">{purposeSpec.name}</h1>
+              <p className="mt-1 text-[11px] text-[var(--muted)]">{purposeSpec.tagline}</p>
+            </div>
+            <Compass size={26} className="shrink-0 text-[var(--accent-2)]" />
+          </div>
+        </div>
+      ) : mode === 'entertainment' ? (
+        <div className="bento-hero anim-rise mb-3 p-4">
+          {(() => {
+            const h = HERO_LINES.entertainment[heroLineIdx % HERO_LINES.entertainment.length];
+            return (
+              <div className="flex items-start justify-between gap-2">
+                <button type="button" onClick={() => setHeroLineIdx(i => i + 1)} className="text-left" aria-label="Cycle hero tagline">
+                  <p className="micro mb-1 text-[var(--accent-2)]">NOVA ✦ · {h.eyebrow}</p>
+                  <h1 className="text-[22px] leading-tight">{h.title}</h1>
+                  <p className="mt-1 text-[11px] text-[var(--muted)]">{h.sub}</p>
+                </button>
+                <Gamepad2 size={28} className="shrink-0 text-[var(--accent-2)]" />
+              </div>
+            );
+          })()}
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <button onClick={() => onNavigate('arcade')} className="bento bento-tile p-2 text-left">
+              <p className="text-[16px] font-bold tabular">13</p>
+              <p className="text-[8px] font-semibold uppercase tracking-[.1em] text-[var(--muted)]">arcade games</p>
+            </button>
+            <button onClick={() => onNavigate('chess', 'puzzles')} className="bento bento-tile p-2 text-left">
+              <p className="text-[16px] font-bold tabular">{PUZZLE_COUNT}</p>
+              <p className="text-[8px] font-semibold uppercase tracking-[.1em] text-[var(--muted)]">chess puzzles</p>
+            </button>
+            <button onClick={() => onNavigate('ludo')} className="bento bento-tile p-2 text-left">
+              <p className="text-[16px] font-bold tabular">2–4p</p>
+              <p className="text-[8px] font-semibold uppercase tracking-[.1em] text-[var(--muted)]">ludo &amp; bots</p>
+            </button>
+          </div>
+        </div>
+      ) : mode === 'tools' ? (
+        <div className="bento-hero anim-rise mb-3 p-4">
+          {(() => {
+            const h = HERO_LINES.tools[heroLineIdx % HERO_LINES.tools.length];
+            return (
+              <div className="flex items-start justify-between gap-2">
+                <button type="button" onClick={() => setHeroLineIdx(i => i + 1)} className="text-left" aria-label="Cycle hero tagline">
+                  <p className="micro mb-1 text-[var(--accent-2)]">NOVA ✦ · {h.eyebrow}</p>
+                  <h1 className="text-[22px] leading-tight">{h.title}</h1>
+                  <p className="mt-1 text-[11px] text-[var(--muted)]">{h.sub}</p>
+                </button>
+                <Wrench size={26} className="shrink-0 text-[var(--accent-2)]" />
+              </div>
+            );
+          })()}
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <button onClick={() => onNavigate('toolbox')} className="bento bento-tile p-2 text-left">
+              <p className="text-[16px] font-bold tabular">26</p>
+              <p className="text-[8px] font-semibold uppercase tracking-[.1em] text-[var(--muted)]">utilities</p>
+            </button>
+            <button onClick={() => onNavigate('pythonlab')} className="bento bento-tile p-2 text-left">
+              <p className="text-[16px] font-bold tabular">40</p>
+              <p className="text-[8px] font-semibold uppercase tracking-[.1em] text-[var(--muted)]">python drills</p>
+            </button>
+            <button onClick={() => onNavigate('network')} className="bento bento-tile p-2 text-left">
+              <p className="text-[16px] font-bold tabular">LAN</p>
+              <p className="text-[8px] font-semibold uppercase tracking-[.1em] text-[var(--muted)]">net &amp; wi-fi</p>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="bento-hero anim-rise mb-3 p-4">
+          {(() => {
+            const pool = mode === 'study' ? HERO_LINES.study : HERO_LINES.all;
+            const h = pool[heroLineIdx % pool.length];
+            return (
+              <div className="flex items-start justify-between gap-2">
+                <button type="button" onClick={() => setHeroLineIdx(i => i + 1)} className="text-left" aria-label="Cycle hero tagline">
+                  <p className="micro mb-1">NOVA ✦ · {h.eyebrow}</p>
+                  <h1 className="text-[22px] leading-tight">{h.title}</h1>
+                  <p className="mt-1 text-[11px] text-[var(--muted)]">{settings.bio} · {h.sub}</p>
+                </button>
+                <div className="text-right">
+                  <p className="grad-text text-[30px] font-bold leading-none tabular">{examDays}</p>
+                  <p className="text-[8.5px] font-semibold uppercase tracking-[.12em] text-[var(--muted)]">days to boards</p>
+                </div>
+              </div>
+            );
+          })()}
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <button onClick={() => onNavigate('review')} className="bento bento-tile p-2 text-left">
+              <p className="text-[16px] font-bold tabular">{due}</p>
+              <p className="text-[8px] font-semibold uppercase tracking-[.1em] text-[var(--muted)]">reviews due</p>
+            </button>
+            <div className="bento p-2">
+              <p className="flex items-center gap-1 text-[16px] font-bold tabular"><Flame size={13} className="text-[var(--warn)]" />{streak.count}</p>
+              <p className="text-[8px] font-semibold uppercase tracking-[.1em] text-[var(--muted)]">day streak</p>
+            </div>
+            <div className="bento p-2">
+              <p className="text-[16px] font-bold tabular">{todayXp()}</p>
+              <p className="text-[8px] font-semibold uppercase tracking-[.1em] text-[var(--muted)]">XP today</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mode !== 'entertainment' && mode !== 'tools' && (isVisible('planner') || isVisible('lifeos') || isVisible('system')) && <DailyBriefing onNavigate={onNavigate} />}
+
+      {settings.experimental?.novaChallenges !== false && (() => {
+        const guard = runStreakGuardianCheck(false);
+        const challengeCandidates = Array.from({ length: 14 }, (_, offset) => pickNovaChallenge(challengeShift + offset));
+        const visibleChallenges = challengeCandidates.filter(c => isVisible(c.moduleId));
+        const uniqueVisible = visibleChallenges.filter((c, idx, arr) => arr.findIndex(x => x.id === c.id) === idx);
+        const challenge = uniqueVisible[0] ?? (!settings.purposeLock ? challengeCandidates[0] : null);
+        const sideMissions = uniqueVisible.slice(1, 3);
+        if (!challenge) return null;
+        return (
+          <Section
+            title="NOVA Engine · Live"
+            right={
+              <button type="button" onClick={() => setChallengeShift(s => s + 1)} className="flex items-center gap-1 text-[10px] font-bold text-[var(--accent-2)]">
+                <Shuffle size={11} /> Next Challenge
+              </button>
+            }
+          >
+            <div className="bento space-y-2 p-3" style={{ borderColor: `${challenge.accent}44` }}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-[var(--ok)]">
+                  <ShieldCheck size={13} />
+                  {guard.status === 'protect-today'
+                    ? `Streak Alert (${guard.streak}d at risk)`
+                    : guard.status === 'shielded'
+                      ? `Streak Shield Protected (${guard.streak}d)`
+                      : guard.streak > 0
+                        ? `${guard.streak}-Day Streak · Shield Armed`
+                        : 'Streak Shield Ready'}
+                </span>
+                {isVisible(guard.ctaModule) && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(guard.ctaModule)}
+                    className="rounded-lg border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-bold text-[var(--accent-2)]"
+                  >
+                    {guard.ctaLabel}
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate(challenge.moduleId, challenge.target)}
+                className="bento-hero flex w-full items-center justify-between gap-2.5 p-2.5 text-left"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="micro" style={{ color: challenge.accent }}>Can you beat NOVA? · {challenge.sectionLabel} · +{challenge.xpBonus} XP</p>
+                  <p className="truncate text-[12px] font-bold">{challenge.title}</p>
+                  <p className="line-clamp-1 text-[9.5px] text-[var(--muted)]">{challenge.prompt}</p>
+                </div>
+                <ArrowRight size={15} className="shrink-0 text-[var(--accent-2)]" />
+              </button>
+              {sideMissions.length > 0 && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {sideMissions.map(m => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => onNavigate(m.moduleId, m.target)}
+                      className="rounded-xl border border-white/10 bg-white/[.025] p-2 text-left transition hover:border-[var(--accent)]/40"
+                    >
+                      <p className="truncate text-[8.5px] font-bold uppercase tracking-wide" style={{ color: m.accent }}>{m.sectionLabel} · +{m.xpBonus} XP</p>
+                      <p className="truncate text-[10px] font-semibold">{m.title}</p>
+                      <p className="text-[8.5px] text-[var(--muted)]">{m.goalText}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Section>
+        );
+      })()}
+
+      {mode !== 'all' && !settings.purposeLock && (
+        <div className="bento mb-3 flex items-center justify-between gap-2 border-[var(--accent)]/40 bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3 py-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {mode === 'study' ? <Target size={14} className="shrink-0 text-[var(--accent-2)]" /> : mode === 'tools' ? <Wrench size={14} className="shrink-0 text-[var(--accent-2)]" /> : <Gamepad2 size={14} className="shrink-0 text-[var(--accent-2)]" />}
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold">{mode === 'study' ? 'Study Material Mode' : mode === 'tools' ? 'Tools & Dev Workbench' : 'Entertainment & Games View'}</p>
+              <p className="truncate text-[9px] text-[var(--muted)]">{mode === 'study' ? 'ICS study, Facts & Quotes, Riddles & Psych Lab.' : mode === 'tools' ? 'Focused utilities, code, LAN & docs.' : 'Games, Arroxy, media & web highlighted.'}</p>
+            </div>
+          </div>
+          <Btn small onClick={() => saveSettings({ ...settings, contentMode: 'all', focusMode: false })}>Show all</Btn>
+        </div>
+      )}
+
+      {quota.level !== 'ok' && (
+        <button onClick={() => onNavigate('settings', 'backup')} className="bento mb-3 flex w-full items-center gap-2 border-[var(--warn)]/40 bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] px-3 py-2 text-left">
+          <AlertTriangle size={14} className="shrink-0 text-[var(--warn)]" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-bold text-[var(--warn)]">Device storage {quota.pctUsed}% full ({fmtBytes(quota.usedBytes)})</p>
+            <p className="truncate text-[9px] text-[var(--muted)]">Tap to export a verified backup before hitting WebView storage limits.</p>
+          </div>
+        </button>
+      )}
+
+      {/* Quick launch */}
+      <Section title={mode === 'entertainment' ? 'Games & leisure' : mode === 'tools' ? 'Tools & workbench' : 'Quick launch'}>
+        <div className="grid grid-cols-3 gap-2">
+          {quick.map((q, i) => (
+            <button key={q.id} onClick={() => onNavigate(q.id)} style={{ animationDelay: `${i * 40}ms` }}
+              className="bento bento-tile anim-rise flex flex-col items-center gap-1.5 py-3">
+              <q.icon size={19} className="text-[var(--accent-2)]" />
+              <span className="text-[10px] font-semibold">{q.label}</span>
+              {q.note && <span className="text-[8px] uppercase tracking-wider text-[var(--muted)]">{q.note}</span>}
+            </button>
+          ))}
+        </div>
+      </Section>
+
+      {mode !== 'entertainment' && mode !== 'tools' && isVisible('subjects') && (
+        <Section title="7 ICS Subjects · 1-Tap Jump" right={<button type="button" onClick={() => onNavigate('subjects')} className="text-[10px] font-bold text-[var(--accent-2)]">All units</button>}>
+          <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+            {SUBJECTS.map(s => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => onNavigate('subjects', s.id)}
+                className="bento bento-tile flex shrink-0 items-center gap-1.5 px-2.5 py-2 text-left"
+              >
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-[8px] font-bold text-white" style={{ background: s.hue }}>{s.short}</span>
+                <span className="text-[10.5px] font-semibold whitespace-nowrap">{s.name}</span>
+              </button>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {favs.filter(id => moduleById(id) && isVisible(id)).length > 0 && (
+        <Section title="Your favourites">
+          <div className="no-scrollbar flex gap-2 overflow-x-auto">
+            {favs.filter(id => moduleById(id) && isVisible(id)).map(id => { const m = moduleById(id)!; return (
+              <button key={id} onClick={() => onNavigate(id)} className="bento bento-tile flex min-h-11 shrink-0 items-center gap-2 px-3">
+                <m.icon size={15} className="text-[var(--accent-2)]" /><span className="text-[10.5px] font-semibold">{m.name}</span>
+              </button>); })}
+          </div>
+        </Section>
+      )}
+
+      {/* Quote · fact · term of the day (shown in Study & All modes) */}
+      {(mode === 'study' || mode === 'all') && isVisible('inspire') && <DailyInspire onOpen={() => onNavigate('inspire')} onNavigate={onNavigate} />}
+
+      {settings.experimental?.adaptiveHomeFeed !== false && (() => {
+        const insights = computeUsageInsights(mode, settings);
+        const visibleSuggestions = insights.suggestions.filter(s => isVisible(s.id));
+        const savedIds = lsGet<string[]>(SAVED_KEY, []);
+        const savedThemes = [
+          ...QUOTES.filter(q => savedIds.includes(q.id)).map(q => q.theme),
+          ...FACTS.filter(f => savedIds.includes(f.id)).map(f => f.topic),
+        ];
+        const iSnap = getInterestSnapshot(savedThemes);
+        const topInterests = iSnap.ranked.filter(r => r.score > 0 && isVisible(r.moduleId)).slice(0, 3);
+        if (visibleSuggestions.length === 0 && topInterests.length === 0) return null;
+        return (
+          <Section
+            title={insights.dominantTopic ? `For You · ${insights.dominantTopic}` : 'Picked From Your Time History'}
+            right={isVisible('system') ? <button type="button" onClick={() => onNavigate('system', 'activity')} className="flex items-center gap-1 text-[10px] font-bold text-[var(--accent-2)]"><BarChart3 size={11} /> Insights · {formatDurationShort(insights.totalSeconds)}</button> : undefined}
+          >
+            {topInterests.length > 0 && (
+              <div className="bento mb-2 space-y-1.5 p-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1 text-[9.5px] font-bold text-[var(--accent-2)]">
+                    <TrendingUp size={11} /> Learned Interest Graph · {[iSnap.profile.sources?.savesAndCopies !== false && 'Saves', iSnap.profile.sources?.dwellUsage !== false && 'Dwell', iSnap.profile.sources?.formulaFavs !== false && 'Formulas'].filter(Boolean).join(' · ') || 'Manual only'}
+                  </span>
+                  {isVisible('system') && <button type="button" onClick={() => onNavigate('system', 'activity')} className="text-[9px] font-semibold text-[var(--muted)] hover:text-[var(--accent-2)]">Controls</button>}
+                </div>
+                {topInterests.map(r => {
+                  const Icon = TOPIC_GRAPH_ICONS[r.id];
+                  return (
+                    <button key={r.id} type="button" onClick={() => onNavigate(r.moduleId, r.target)} className="block w-full text-left">
+                      <div className="mb-0.5 flex items-center justify-between text-[9.5px]">
+                        <span className="flex items-center gap-1 font-semibold"><Icon size={11} className="text-[var(--accent-2)]" /> {r.label}</span>
+                        <span className="text-[var(--muted)] tabular">{r.pct}%</span>
+                      </div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                        <div className="grad h-full rounded-full" style={{ width: `${Math.max(8, r.pct)}%` }} />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {visibleSuggestions.length > 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                {visibleSuggestions.map(s => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => onNavigate(s.id)}
+                    className="bento bento-tile flex flex-col items-start gap-1 p-2.5 text-left"
+                  >
+                    <span className="rounded bg-[color-mix(in_srgb,var(--accent-2)_14%,transparent)] px-1.5 py-0.5 text-[8px] font-bold text-[var(--accent-2)]">{s.badge}</span>
+                    <span className="truncate w-full text-[11px] font-bold">{s.name}</span>
+                    <span className="line-clamp-2 text-[9px] leading-snug text-[var(--muted)]">{s.reason}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </Section>
+        );
+      })()}
+
+      {mode !== 'entertainment' && mode !== 'tools' && (isVisible('examprep') || isVisible('subjects')) && settings.experimental?.smartWeakRadar !== false && (() => {
+        const rx = computeSmartStudyPrescription();
+        const visibleRecs = rx.recommendations.filter(rec => isVisible(rec.module)).slice(0, 2);
+        const showTopAction = isVisible(rx.topAction.module);
+        const showWeak = isVisible('subjects') && weakRadar.length > 0;
+        if (!showTopAction && visibleRecs.length === 0 && !showWeak && rx.dueCardCount === 0) return null;
+        return (
+          <Section title={`Weak-Topic Smart Radar · ${rx.crossModuleReadinessPct}% ready`} right={isVisible('planner') ? <button type="button" onClick={() => onNavigate('planner')} className="text-[10px] font-bold text-[var(--accent-2)]">Open Planner</button> : undefined}>
+            <div className="bento space-y-2 p-2.5">
+              {showTopAction && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate(rx.topAction.module, rx.topAction.target)}
+                  className="bento-hero flex w-full items-center justify-between gap-2 p-2.5 text-left"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="micro text-[var(--accent-2)]">Recommended Next Action · {rx.recommendedMinutes}m/day target</p>
+                    <p className="truncate text-[11.5px] font-bold">{rx.topAction.title}</p>
+                    <p className="truncate text-[9px] text-[var(--muted)]">{rx.topAction.subtitle}</p>
+                  </div>
+                  <ArrowRight size={14} className="shrink-0 text-[var(--accent-2)]" />
+                </button>
+              )}
+              {visibleRecs.length > 0 && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {visibleRecs.map(rec => (
+                    <button
+                      key={rec.id}
+                      type="button"
+                      onClick={() => onNavigate(rec.module, rec.target)}
+                      className="bento bento-tile flex flex-col items-start gap-0.5 p-2 text-left"
+                    >
+                      <span className="rounded bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] px-1.5 py-0.5 text-[7.5px] font-bold text-[var(--accent-2)]">{rec.badge}</span>
+                      <span className="line-clamp-1 text-[10.5px] font-bold">{rec.title}</span>
+                      <span className="line-clamp-2 text-[8.5px] leading-snug text-[var(--muted)]">{rec.reason}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {showWeak && (
+                <div className="space-y-1.5">
+                  {weakRadar.map(w => {
+                    const subObj = SUBJECTS.find(s => s.id === w.sub);
+                    return (
+                      <button
+                        key={w.sub}
+                        type="button"
+                        onClick={() => onNavigate('subjects', subObj?.id ?? w.sub)}
+                        className="bento bento-tile flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[11px] font-bold">{subObj?.name ?? w.sub}</p>
+                          <p className="text-[9px] text-[var(--muted)]">{w.avg !== null ? `Avg ${w.avg}%` : 'Logged misses'}{w.misses > 0 ? ` · ${w.misses} mistake${w.misses === 1 ? '' : 's'}` : ''}</p>
+                        </div>
+                        <ArrowRight size={13} className="shrink-0 text-[var(--accent-2)]" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </Section>
+        );
+      })()}
+
+      {mode !== 'entertainment' && mode !== 'tools' && isVisible('learningpaths') && settings.experimental?.smartDailyCourseNudge !== false && nextPath && (
+        <div className="bento-hero mb-3 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="micro text-[var(--accent-2)]">Continue Learning · {nextStep ? `Lesson ${nextStepIndex + 1}/${nextPath.steps.length}` : 'Ready for Checkpoint'}</p>
+              <p className="truncate text-[13px] font-bold">{nextPath.icon} {nextPath.title}</p>
+              <p className="truncate text-[9.5px] text-[var(--muted)]">{nextStep ? `${nextStep.title} (${nextStep.minutes}m · +5 XP)` : `Take the ${nextPath.checkpoint.length}Q mastery quiz`}</p>
+            </div>
+            <Btn small variant="grad" onClick={() => onNavigate('learningpaths', nextPath.id)}>Resume</Btn>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {isVisible('graphexplainer') && (
+              <button type="button" onClick={() => onNavigate('graphexplainer')} className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[.05] px-2 py-1 text-[9.5px] font-semibold text-[var(--accent-2)]">
+                <BarChart2 size={11} /> Visual Concept Graphs
+              </button>
+            )}
+            <button type="button" onClick={() => onNavigate('learningpaths', 'howto')} className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[.05] px-2 py-1 text-[9.5px] font-semibold text-[var(--warn)]">
+              <Lightbulb size={11} /> 16 How-To Guides
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mode !== 'entertainment' && mode !== 'tools' && ['dailyquest', 'learningpaths', 'skills', 'gk', 'worldmap', 'books', 'brainteasers', 'psych', 'achievements'].some(isVisible) && <Section title="Keep your momentum">
+        {(isVisible('dailyquest') || isVisible('learningpaths')) && (
+          <div className="grid grid-cols-2 gap-2">
+            {isVisible('dailyquest') && (
+              <button onClick={() => onNavigate('dailyquest')} className="bento bento-tile min-h-[112px] p-3 text-left">
+                <span className="mb-2 grid h-8 w-8 place-items-center rounded-lg bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-[var(--accent-2)]"><Zap size={16} /></span>
+                <span className="block text-[11px] font-bold">{todayQuest ? 'Quest cleared' : 'Daily Quest'}</span>
+                <span className="mt-1 block text-[9px] leading-snug text-[var(--muted)]">{todayQuest ? `Best ${todayQuest.score}/${todayQuest.total} today` : 'Five mixed questions · up to 15 XP'}</span>
+                <ArrowRight size={13} className="mt-2 text-[var(--accent-2)]" />
+              </button>
+            )}
+            {isVisible('learningpaths') && (
+              <button onClick={() => onNavigate('learningpaths', nextPath?.id)} className="bento bento-tile min-h-[112px] p-3 text-left">
+                <span className="mb-2 grid h-8 w-8 place-items-center rounded-lg bg-[color-mix(in_srgb,var(--accent-2)_15%,transparent)] text-[var(--accent-2)]"><Compass size={16} /></span>
+                <span className="block text-[11px] font-bold">{nextPath?.title ?? 'Learning Paths'}</span>
+                <span className="mt-1 block line-clamp-2 text-[9px] leading-snug text-[var(--muted)]">{nextStep ? `Next: ${nextStep.title}` : `${LEARNING_PATHS.length} guided tracks · offline progress`}</span>
+                <ArrowRight size={13} className="mt-2 text-[var(--accent-2)]" />
+              </button>
+            )}
+          </div>
+        )}
+        {(['learningpaths', 'gk', 'worldmap', 'books'].some(isVisible)) && (
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {isVisible('learningpaths') && (
+              <button onClick={() => onNavigate('learningpaths', 'howto')} className="bento bento-tile bento-row text-left">
+                <Lightbulb size={16} className="shrink-0 text-[var(--warn)]" />
+                <span className="flex-1 text-[11px] font-semibold">How To… Mastery</span>
+              </button>
+            )}
+            {isVisible('gk') && (
+              <button onClick={() => onNavigate('gk')} className="bento bento-tile bento-row text-left">
+                <BookOpenCheck size={16} className="shrink-0 text-[var(--accent-2)]" />
+                <span className="flex-1 text-[11px] font-semibold">General Knowledge</span>
+              </button>
+            )}
+            {isVisible('worldmap') && (
+              <button onClick={() => onNavigate('worldmap')} className="bento bento-tile bento-row text-left">
+                <Globe size={16} className="shrink-0 text-[var(--accent-2)]" />
+                <span className="flex-1 text-[11px] font-semibold">World Map Atlas</span>
+              </button>
+            )}
+            {isVisible('books') && (
+              <button onClick={() => onNavigate('books')} className="bento bento-tile bento-row text-left">
+                <BookOpenText size={16} className="shrink-0 text-[var(--ok)]" />
+                <span className="flex-1 text-[11px] font-semibold">Books &amp; Ideas</span>
+              </button>
+            )}
+          </div>
+        )}
+        {(['skills', 'brainteasers', 'psych', 'achievements'].some(isVisible)) && (
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {isVisible('skills') && (
+              <button onClick={() => onNavigate('skills')} className="bento bento-tile bento-row text-left">
+                <Compass size={16} className="shrink-0 text-[var(--accent-2)]" />
+                <span className="flex-1 text-[11px] font-semibold">Skills Studio</span>
+              </button>
+            )}
+            {isVisible('brainteasers') && (
+              <button onClick={() => onNavigate('brainteasers')} className="bento bento-tile bento-row text-left">
+                <Brain size={16} className="shrink-0 text-[var(--accent-2)]" />
+                <span className="flex-1 text-[11px] font-semibold">Riddles &amp; Teasers</span>
+              </button>
+            )}
+            {isVisible('psych') && (
+              <button onClick={() => onNavigate('psych')} className="bento bento-tile bento-row text-left">
+                <Sparkles size={16} className="shrink-0 text-[var(--accent-2)]" />
+                <span className="flex-1 text-[11px] font-semibold">Psychology Lab</span>
+              </button>
+            )}
+            {isVisible('achievements') && (
+              <button onClick={() => onNavigate('achievements')} className="bento bento-tile bento-row text-left">
+                <Trophy size={16} className="shrink-0 text-[var(--warn)]" />
+                <span className="flex-1 text-[11px] font-semibold">Achievements</span>
+              </button>
+            )}
+          </div>
+        )}
+      </Section>}
+
+      {/* Continue */}
+      {recent.length > 0 && (
+        <Section title="Continue where you left off">
+          <div className="space-y-1.5">
+            {recent.map(l => {
+              const m = moduleById(l.id);
+              if (!m) return null;
+              return (
+                <button key={l.id + l.at} onClick={() => onNavigate(l.id, l.target)} className="bento bento-tile bento-row w-full text-left">
+                  <m.icon size={16} className="shrink-0 text-[var(--accent-2)]" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[12px] font-semibold">{m.name}</span>
+                    <span className="text-[9px] text-[var(--muted)]">{timeAgo(l.at)}{l.target ? ` · ${targetLabel(l.target)}` : ''}</span>
+                  </span>
+                  <ArrowRight size={14} className="text-[var(--muted)]" />
+                </button>
+              );
+            })}
+          </div>
+        </Section>
+      )}
+
+      {/* Today's rhythm */}
+      {mode !== 'entertainment' && mode !== 'tools' && (
+        <>
+          {['cyber', 'formulas', 'quran', 'exam'].some(isVisible) && (
+            <Section title="Today’s rhythm">
+              <div className="space-y-1.5">
+                {isVisible('cyber') && (
+                  <button onClick={() => onNavigate('cyber', 'daily')} className="bento bento-tile bento-row w-full text-left">
+                    <ShieldCheck size={16} className="shrink-0 text-[var(--ok)]" />
+                    <span className="flex-1 text-[12px] font-semibold">Daily cyber challenge <span className="text-[9px] font-normal text-[var(--muted)]">· +50 XP</span></span>
+                    <ArrowRight size={14} className="text-[var(--muted)]" />
+                  </button>
+                )}
+                {isVisible('formulas') && (
+                  <button onClick={() => onNavigate('formulas', 'arena')} className="bento bento-tile bento-row w-full text-left">
+                    <FunctionSquare size={16} className="shrink-0 text-[var(--accent)]" />
+                    <span className="flex-1 text-[12px] font-semibold">Formula arena <span className="text-[9px] font-normal text-[var(--muted)]">· recall · apply · timed</span></span>
+                    <ArrowRight size={14} className="text-[var(--muted)]" />
+                  </button>
+                )}
+                {isVisible('quran') && (
+                  <button onClick={() => onNavigate('quran', 'goal')} className="bento bento-tile bento-row w-full text-left">
+                    <MoonStar size={16} className="shrink-0 text-[var(--accent-2)]" />
+                    <span className="flex-1 text-[12px] font-semibold">Quran reading goal <span className="text-[9px] font-normal text-[var(--muted)]">· gentle streak</span></span>
+                    <ArrowRight size={14} className="text-[var(--muted)]" />
+                  </button>
+                )}
+                {isVisible('exam') && (
+                  <button onClick={() => onNavigate('exam')} className="bento bento-tile bento-row w-full text-left">
+                    <CalendarClock size={16} className="shrink-0 text-[var(--warn)]" />
+                    <span className="flex-1 text-[12px] font-semibold">Boards countdown <span className="text-[9px] font-normal text-[var(--muted)]">· {settings.examDate}</span></span>
+                    <ArrowRight size={14} className="text-[var(--muted)]" />
+                  </button>
+                )}
+              </div>
+            </Section>
+          )}
+
+          {/* Health snapshot — real data only (shown when Health is visible) */}
+          {isVisible('health') && (mode === 'all' || !!settings.purposeLock) && (
+            <Section title="This week’s body check">
+              <button onClick={() => onNavigate('health')} className="bento bento-tile w-full p-3 text-left">
+                <div className="grid grid-cols-3 gap-3">
+                  {([['Water', health.water, goals.water, 'glasses'], ['Pushups', health.pushups, goals.pushups, 'reps'], ['Sleep', health.sleep, goals.sleep, 'hrs']] as [string, number, number, string][]).map(([label, v, g, unit]) => (
+                    <div key={label}>
+                      <p className="text-[13px] font-bold tabular">{v}<span className="text-[9px] font-normal text-[var(--muted)]">/{g} {unit}</span></p>
+                      <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/[.06]"><div className="grad h-full" style={{ width: `${Math.min(100, g ? (v / g) * 100 : 0)}%` }} /></div>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-2 flex items-center gap-1 text-[9px] text-[var(--muted)]"><Sparkles size={10} /> Resets Sunday 00:00 · tap to log</p>
+              </button>
+            </Section>
+          )}
+
+        </>
+      )}
+      <button onClick={() => onNavigate('settings', 'theme')} className="mt-3 flex w-full items-center justify-center gap-1.5 py-2 text-[9.5px] font-semibold tracking-wide text-[var(--muted)] hover:text-[var(--ink)]">
+        <Sparkles size={10} className="text-[var(--accent-2)]" /> NOVA ✦ v11.50 · NOVA Team · Built by Sami · Themes &amp; About
+      </button>
+    </div>
+  );
+}

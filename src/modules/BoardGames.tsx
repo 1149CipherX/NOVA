@@ -1,0 +1,1396 @@
+import { Gamepad2, Play, RotateCcw, Pause, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, ChevronUp, Settings2, Timer, Flag, Sparkles, Trophy, Shuffle, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { newSnake, setSnakeDir, snakeSpeed, stepSnake, type SnakeEdgeMode, type SnakeSpeedPreset, type SnakeState } from '@/lib/snake';
+import { cellsOf, collides, dropTetris, moveTetris, newTetris, rotateTetris, T_COLORS, tetrisInterval, TH, TW, type TetrisState } from '@/lib/tetris';
+import { newRunner, runnerJump, runnerLane, runnerSlide, stepRunner, type RunnerState } from '@/lib/runner';
+import { bestC4Col, dropC4, findC4Winner, generateSudoku, newC4Board, newMines, revealMineCell, toggleMineFlag, type C4Cell, type MineBoard } from '@/lib/arcadeGames';
+import { anyMoveLeft, BS_SIZE, canPlaceBlock, drawBlockTray, emptyBlockGrid, placeBlockOnGrid, type BlockGrid, type BlockShape } from '@/lib/blockSmash';
+import { WORDLE_WORDS } from '@/data/toolsData';
+import { addXp } from '@/lib/xp';
+import { dayKey, hashStr, haptic, playChime, toast } from '@/lib/utils';
+import { Btn, Chip, ModuleShell, Section, useLocalState, type ModuleProps } from '@/components/ui';
+import { cn } from '@/utils/cn';
+
+type SnakeSkinId = 'classic' | 'neon' | 'mint' | 'sunset' | 'mono';
+type SnakeBoardId = 'small' | 'classic' | 'large';
+interface SnakePrefs { edgeMode: SnakeEdgeMode; skin: SnakeSkinId; speed: SnakeSpeedPreset; boardSize: SnakeBoardId }
+const DEFAULT_SNAKE_PREFS: SnakePrefs = { edgeMode: 'walls', skin: 'classic', speed: 'classic', boardSize: 'classic' };
+const SNAKE_BOARD_SIZES: Record<SnakeBoardId, number> = { small: 14, classic: 18, large: 22 };
+const SNAKE_SKINS: Record<SnakeSkinId, { label: string; head: string; body: string; food: string; board: string; border: string }> = {
+  classic: { label: 'Classic', head: '#22d3ee', body: '#8b5cf6', food: '#fb7185', board: '#0a0d13', border: 'rgba(255,255,255,.18)' },
+  neon: { label: 'Neon', head: '#f0abfc', body: '#a855f7', food: '#bef264', board: '#10091c', border: '#c084fc' },
+  mint: { label: 'Mint', head: '#6ee7b7', body: '#10b981', food: '#fbbf24', board: '#071410', border: '#34d399' },
+  sunset: { label: 'Sunset', head: '#fde68a', body: '#f97316', food: '#f472b6', board: '#180b0d', border: '#fb923c' },
+  mono: { label: 'Mono', head: '#ffffff', body: '#94a3b8', food: '#fbbf24', board: '#080b10', border: '#cbd5e1' },
+};
+
+interface ChoiceOption<T extends string> { id: T; label: string; color?: string }
+function ChoiceRow<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: ChoiceOption<T>[]; onChange: (value: T) => void }) {
+  return <div><p className="micro mb-1">{label}</p><div className="no-scrollbar flex gap-1 overflow-x-auto pb-0.5">{options.map(option => <button key={option.id} onClick={() => onChange(option.id)} aria-pressed={value === option.id} className={cn('inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[9px] font-semibold', value === option.id ? 'grad border-transparent text-white' : 'border-white/10 bg-white/[.025] text-[var(--muted)]')}>{option.color && <span className="h-2 w-2 rounded-full" style={{ background: option.color }} />}{option.label}</button>)}</div></div>;
+}
+
+/* ==================== LUDO ==================== */
+export { Ludo } from './Ludo';
+
+/* ==================== ARCADE ==================== */
+type ArcadeGame = 'menu' | 'blocksmash' | 'ttt' | 'reflex' | 'wordle' | 'snake' | 'tetris' | 'runner' | 'memory' | '2048' | 'mines' | 'connect4' | 'sudoku' | 'simon';
+interface Bests {
+  snake: number; tetris: number; blockSmash?: number; reflex: number; runner: number; wordleWins: number; tttWins: number; best2048: number;
+  minesBest?: number; c4Wins?: number; sudokuWins?: number; simonBest?: number;
+}
+const ARCADE_GAMES: ArcadeGame[] = ['blocksmash', 'ttt', 'reflex', 'wordle', 'snake', 'tetris', 'runner', 'memory', '2048', 'mines', 'connect4', 'sudoku', 'simon'];
+
+type ArcadeCategory = 'All' | 'Action' | 'Puzzle' | 'Strategy' | 'Word & Memory';
+
+interface ArcadeMeta {
+  id: Exclude<ArcadeGame, 'menu'>;
+  name: string;
+  cat: Exclude<ArcadeCategory, 'All'>;
+  glyph: string;
+  gradient: string;
+  tag: string;
+  note: string;
+  hasBest: boolean;
+}
+
+export function Arcade({ onBack, target }: ModuleProps) {
+  const [game, setGame] = useState<ArcadeGame>(target && ARCADE_GAMES.includes(target as ArcadeGame) ? target as ArcadeGame : 'menu');
+  const [cat, setCat] = useState<ArcadeCategory>('All');
+  const [query, setQuery] = useState('');
+  const [bests, setBests] = useLocalState<Bests>('nova_arcade_best', { snake: 0, tetris: 0, blockSmash: 0, reflex: 0, runner: 0, wordleWins: 0, tttWins: 0, best2048: 0, minesBest: 0, c4Wins: 0, sudokuWins: 0, simonBest: 0 });
+  const save = useCallback((k: keyof Bests, v: number, mode: 'max' | 'min' | 'inc') => {
+    setBests(b => {
+      const cur = b[k] ?? 0;
+      const next = mode === 'inc' ? cur + v : mode === 'max' ? Math.max(cur, v) : cur === 0 ? v : Math.min(cur, v);
+      if (next !== cur) playChime('win');
+      return { ...b, [k]: next };
+    });
+  }, [setBests]);
+  const titles: Record<ArcadeGame, string> = {
+    menu: 'Arcade Studio', blocksmash: 'Block Smash', ttt: 'Tic Tac Toe', reflex: 'Reflex Test', wordle: 'Wordle', snake: 'Snake',
+    tetris: 'Tetris', runner: 'NOVA 3D Runner', memory: 'Memory Match', '2048': '2048',
+    mines: 'Minesweeper', connect4: 'Connect 4', sudoku: 'Sudoku', simon: 'Simon Echo',
+  };
+
+  const catalog: ArcadeMeta[] = useMemo(() => [
+    { id: 'blocksmash', name: 'Block Smash', cat: 'Puzzle', glyph: '❖', gradient: 'from-violet-500 to-fuchsia-500', tag: '8×8 Grid', note: (bests.blockSmash ?? 0) > 0 ? `Best ${bests.blockSmash}` : 'Combos & line clears', hasBest: (bests.blockSmash ?? 0) > 0 },
+    { id: 'runner', name: '3D Runner', cat: 'Action', glyph: '▶', gradient: 'from-cyan-500 to-blue-600', tag: '3D Lane', note: bests.runner > 0 ? `Best ${bests.runner} m` : 'Jump, slide & shield', hasBest: bests.runner > 0 },
+    { id: 'sudoku', name: 'Sudoku', cat: 'Puzzle', glyph: '9', gradient: 'from-emerald-500 to-teal-600', tag: '6×6 / 9×9', note: (bests.sudokuWins ?? 0) > 0 ? `${bests.sudokuWins} solved` : 'Pure logic grid', hasBest: (bests.sudokuWins ?? 0) > 0 },
+    { id: 'mines', name: 'Minesweeper', cat: 'Puzzle', glyph: '⚑', gradient: 'from-amber-500 to-orange-600', tag: 'Safe Flags', note: bests.minesBest ? `Fastest ${bests.minesBest}s` : 'Deduce mines fast', hasBest: (bests.minesBest ?? 0) > 0 },
+    { id: 'connect4', name: 'Connect 4', cat: 'Strategy', glyph: '◉', gradient: 'from-rose-500 to-pink-600', tag: 'vs Minimax', note: (bests.c4Wins ?? 0) > 0 ? `${bests.c4Wins} wins` : '4-in-a-row duel', hasBest: (bests.c4Wins ?? 0) > 0 },
+    { id: 'simon', name: 'Simon Echo', cat: 'Word & Memory', glyph: '◈', gradient: 'from-indigo-500 to-purple-600', tag: 'Audio-Visual', note: (bests.simonBest ?? 0) > 0 ? `Level ${bests.simonBest}` : 'Sequence memory', hasBest: (bests.simonBest ?? 0) > 0 },
+    { id: 'wordle', name: 'Wordle', cat: 'Word & Memory', glyph: 'W', gradient: 'from-lime-500 to-emerald-600', tag: '900+ Words', note: bests.wordleWins > 0 ? `${bests.wordleWins} solved` : '6-try daily & endless', hasBest: bests.wordleWins > 0 },
+    { id: 'snake', name: 'Snake', cat: 'Action', glyph: '∿', gradient: 'from-teal-500 to-cyan-500', tag: '5 Skins', note: bests.snake > 0 ? `Best ${bests.snake}` : 'Classic & wrap modes', hasBest: bests.snake > 0 },
+    { id: 'tetris', name: 'Tetris', cat: 'Action', glyph: '▦', gradient: 'from-fuchsia-500 to-purple-600', tag: 'Ghost Piece', note: bests.tetris > 0 ? `Best ${bests.tetris}` : '7-bag block stacker', hasBest: bests.tetris > 0 },
+    { id: '2048', name: '2048', cat: 'Puzzle', glyph: '2K', gradient: 'from-orange-500 to-amber-500', tag: '4×4 Merge', note: bests.best2048 > 0 ? `Best tile ${bests.best2048}` : 'Reach the 2048 tile', hasBest: bests.best2048 > 0 },
+    { id: 'memory', name: 'Memory Match', cat: 'Word & Memory', glyph: '🧠', gradient: 'from-pink-500 to-rose-500', tag: '3 Decks', note: '4×4 or 6×6 timed pairs', hasBest: false },
+    { id: 'ttt', name: 'Tic Tac Toe', cat: 'Strategy', glyph: '✕◯', gradient: 'from-sky-500 to-indigo-600', tag: 'Smart AI', note: bests.tttWins > 0 ? `${bests.tttWins} wins` : 'Draw the perfect bot', hasBest: bests.tttWins > 0 },
+    { id: 'reflex', name: 'Reflex Test', cat: 'Action', glyph: '⚡', gradient: 'from-yellow-400 to-orange-500', tag: 'ms Timer', note: bests.reflex ? `Best avg ${bests.reflex} ms` : 'Measure reaction speed', hasBest: bests.reflex > 0 },
+  ], [bests]);
+
+  const totalWins = (bests.wordleWins ?? 0) + (bests.tttWins ?? 0) + (bests.c4Wins ?? 0) + (bests.sudokuWins ?? 0);
+  const gamesWithScore = catalog.filter(g => g.hasBest).length;
+  const dailyPick = catalog[hashStr(dayKey()) % catalog.length];
+  const visibleGames = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return catalog.filter(item =>
+      (cat === 'All' || item.cat === cat) &&
+      (!q || `${item.name} ${item.cat} ${item.tag} ${item.note}`.toLowerCase().includes(q)),
+    );
+  }, [catalog, cat, query]);
+
+  const launchRandom = () => {
+    const pick = catalog[Math.floor(Math.random() * catalog.length)];
+    haptic(10);
+    playChime('tap');
+    setGame(pick.id);
+  };
+
+  return (
+    <ModuleShell title={titles[game]} sub={game === 'menu' ? '13 offline brain breaks & 3D runner' : 'Offline · local · zero ads'} onBack={() => game === 'menu' ? onBack() : setGame('menu')} icon={<Gamepad2 size={17} />}>
+      {game === 'menu' && (
+        <div className="space-y-3">
+          {/* Spotlight Hero + Stats */}
+          <div className="bento-hero p-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="micro mb-0.5 text-[var(--accent-2)]">Daily Spotlight · {dailyPick.cat}</p>
+                <h2 className="text-[17px] leading-snug">{dailyPick.name}</h2>
+                <p className="mt-0.5 text-[10px] text-[var(--muted)]">{dailyPick.tag} · {dailyPick.note}</p>
+              </div>
+              <span className={cn('grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br text-[20px] font-bold text-white shadow-lg', dailyPick.gradient)}>
+                {dailyPick.glyph}
+              </span>
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-1.5">
+              <div className="rounded-xl border border-white/10 bg-white/[.04] px-2.5 py-1.5">
+                <p className="text-[13px] font-bold tabular">{gamesWithScore}/12</p>
+                <p className="text-[8px] uppercase tracking-wider text-[var(--muted)]">Tracked</p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[.04] px-2.5 py-1.5">
+                <p className="flex items-center gap-1 text-[13px] font-bold tabular"><Trophy size={11} className="text-[var(--warn)]" /> {totalWins}</p>
+                <p className="text-[8px] uppercase tracking-wider text-[var(--muted)]">Total Wins</p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[.04] px-2.5 py-1.5">
+                <p className="text-[13px] font-bold tabular text-[var(--accent-2)]">{bests.blockSmash ?? 0}</p>
+                <p className="text-[8px] uppercase tracking-wider text-[var(--muted)]">Block Best</p>
+              </div>
+            </div>
+            <div className="mt-2.5 flex gap-1.5">
+              <Btn small variant="grad" className="flex-1" onClick={() => setGame(dailyPick.id)}>
+                <Play size={12} /> Play Spotlight
+              </Btn>
+              <Btn small variant="soft" onClick={launchRandom}>
+                <Shuffle size={12} /> Random Game
+              </Btn>
+            </div>
+          </div>
+
+          {/* Search & Category Filter */}
+          <div className="relative">
+            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
+            <input
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder="Find a game (Block Smash, Sudoku, Snake…)"
+              aria-label="Search Arcade games"
+              className="field pl-9 text-[11.5px]"
+            />
+          </div>
+          <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="group" aria-label="Filter Arcade games by category">
+            {(['All', 'Action', 'Puzzle', 'Strategy', 'Word & Memory'] as ArcadeCategory[]).map(c => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCat(c)}
+                className={cn(
+                  'shrink-0 rounded-full border px-2.5 py-1 text-[9.5px] font-bold transition',
+                  cat === c ? 'grad border-transparent text-white' : 'border-white/10 bg-white/[.03] text-[var(--muted)]',
+                )}
+              >
+                {c}{c === 'All' ? ` (${catalog.length})` : ''}
+              </button>
+            ))}
+          </div>
+
+          {/* Upgraded Colorful Game Cards */}
+          <div className="grid grid-cols-2 gap-2">
+            {visibleGames.map(item => (
+              <button
+                key={item.id}
+                onClick={() => { haptic(6); setGame(item.id); }}
+                className="bento bento-tile group relative flex flex-col items-start gap-2 overflow-hidden p-3 text-left"
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-[17px] font-bold text-white shadow-md transition-transform group-hover:scale-105', item.gradient)}>
+                    {item.glyph}
+                  </span>
+                  <span className="rounded-md border border-white/10 bg-white/[.05] px-1.5 py-0.5 text-[8px] font-bold text-[var(--accent-2)]">
+                    {item.tag}
+                  </span>
+                </div>
+                <div className="min-w-0 w-full">
+                  <span className="block truncate text-[12.5px] font-bold">{item.name}</span>
+                  <span className="mt-0.5 block truncate text-[9px] text-[var(--muted)]">{item.note}</span>
+                </div>
+              </button>
+            ))}
+          </div>
+          {visibleGames.length === 0 && (
+            <p className="bento p-4 text-center text-[11px] text-[var(--muted)]">No Arcade games match that filter.</p>
+          )}
+        </div>
+      )}
+      {game !== 'menu' && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[.03] px-2.5 py-1.5">
+          <button type="button" onClick={() => setGame('menu')} className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--accent-2)]">
+            <ArrowLeft size={12} /> All 13 Games
+          </button>
+          <span className="text-[9.5px] font-semibold text-[var(--muted)]">
+            {catalog.find(c => c.id === game)?.cat} · {catalog.find(c => c.id === game)?.note}
+          </span>
+        </div>
+      )}
+      {game === 'blocksmash' && <BlockSmashGame onBest={s => save('blockSmash', s, 'max')} best={bests.blockSmash ?? 0} />}
+      {game === 'ttt' && <TicTacToe onWin={() => save('tttWins', 1, 'inc')} />}
+      {game === 'reflex' && <Reflex onBest={ms => save('reflex', ms, 'min')} best={bests.reflex} />}
+      {game === 'wordle' && <Wordle onWin={() => save('wordleWins', 1, 'inc')} />}
+      {game === 'snake' && <Snake onScore={s => save('snake', s, 'max')} best={bests.snake} />}
+      {game === 'tetris' && <Tetris onScore={s => save('tetris', s, 'max')} best={bests.tetris} />}
+      {game === 'runner' && <Runner onScore={s => save('runner', s, 'max')} best={bests.runner} />}
+      {game === 'memory' && <MemoryMatch />}
+      {game === '2048' && <Game2048 onBest={v => save('best2048', v, 'max')} best={bests.best2048} />}
+      {game === 'mines' && <MinesweeperGame onWin={sec => save('minesBest', sec, 'min')} best={bests.minesBest ?? 0} />}
+      {game === 'connect4' && <Connect4Game onWin={() => save('c4Wins', 1, 'inc')} />}
+      {game === 'sudoku' && <SudokuGame onWin={() => save('sudokuWins', 1, 'inc')} />}
+      {game === 'simon' && <SimonEchoGame onBest={n => save('simonBest', n, 'max')} best={bests.simonBest ?? 0} />}
+    </ModuleShell>
+  );
+}
+
+
+type MemoryDeck = 'cosmic' | 'garden' | 'tech';
+const MEMORY_SYMBOLS: Record<MemoryDeck, { label: string; symbols: string[] }> = {
+  cosmic: { label: 'Cosmic', symbols: ['🌙', '🚀', '🎧', '🪐', '🛰️', '✨', '🌍', '🌟', '☄️', '🔭', '🛸', '👾', '🌌', '🧑‍🚀', '🪨', '⚡', '🌞', '💫'] },
+  garden: { label: 'Garden', symbols: ['🍎', '🍃', '🌻', '🌵', '🌊', '🐚', '🦋', '🐝', '🐢', '🍄', '🌿', '🌈', '🌼', '🍉', '🪴', '🐬', '🌳', '🦊'] },
+  tech: { label: 'Tech', symbols: ['💻', '⌨️', '🖱️', '📱', '🎮', '🔋', '🔌', '💾', '🧠', '📡', '🛰️', '🖨️', '💡', '🔐', '📷', '🤖', '🕹️', '🪫'] },
+};
+const shuffleCards = (items: string[]) => {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[result[i], result[j]] = [result[j], result[i]]; }
+  return result;
+};
+
+function MemoryMatch() {
+  const [size, setSize] = useState<4 | 6>(4);
+  const [deck, setDeck] = useState<MemoryDeck>('cosmic');
+  const [cards, setCards] = useState(() => shuffleCards([...MEMORY_SYMBOLS.cosmic.symbols.slice(0, 8), ...MEMORY_SYMBOLS.cosmic.symbols.slice(0, 8)]));
+  const [open, setOpen] = useState<number[]>([]);
+  const [matched, setMatched] = useState<number[]>([]);
+  const [moves, setMoves] = useState(0);
+  const [locked, setLocked] = useState(false);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const revealTimer = useRef<number | null>(null);
+  const complete = cards.length > 0 && matched.length === cards.length;
+  useEffect(() => {
+    if (startedAt === null || complete) return;
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - startedAt) / 1000)), 250);
+    return () => window.clearInterval(timer);
+  }, [startedAt, complete]);
+  useEffect(() => () => { if (revealTimer.current !== null) window.clearTimeout(revealTimer.current); }, []);
+  const newGame = (nextSize: 4 | 6 = size, nextDeck: MemoryDeck = deck) => {
+    const pairs = nextSize * nextSize / 2;
+    const icons = MEMORY_SYMBOLS[nextDeck].symbols.slice(0, pairs);
+    setSize(nextSize); setDeck(nextDeck); setCards(shuffleCards([...icons, ...icons]));
+    setOpen([]); setMatched([]); setMoves(0); setLocked(false); setStartedAt(null); setElapsed(0);
+    if (revealTimer.current !== null) window.clearTimeout(revealTimer.current);
+  };
+  const choose = (i: number) => {
+    if (locked || open.includes(i) || matched.includes(i) || complete) return;
+    if (startedAt === null) setStartedAt(Date.now());
+    const next = [...open, i]; setOpen(next);
+    if (next.length === 2) {
+      setMoves(m => m + 1);
+      if (cards[next[0]] === cards[next[1]]) { setMatched(m => [...m, ...next]); setOpen([]); }
+      else { setLocked(true); revealTimer.current = window.setTimeout(() => { setOpen([]); setLocked(false); revealTimer.current = null; }, 650); }
+    }
+  };
+  const clock = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
+  return <Section title={`Moves: ${moves} · Pairs: ${matched.length / 2}/${cards.length / 2}`} right={<Chip tone={complete ? 'ok' : 'accent'}><Timer size={10} /> {clock}</Chip>}>
+    <div className="bento mb-3 space-y-2.5 p-3">
+      <ChoiceRow label="Board size" value={size === 4 ? 'small' : 'large'} options={[{ id: 'small', label: '4 × 4 · 8 pairs' }, { id: 'large', label: '6 × 6 · 18 pairs' }]} onChange={value => newGame(value === 'small' ? 4 : 6, deck)} />
+      <ChoiceRow label="Card set" value={deck} options={(Object.keys(MEMORY_SYMBOLS) as MemoryDeck[]).map(id => ({ id, label: MEMORY_SYMBOLS[id].label }))} onChange={value => newGame(size, value)} />
+    </div>
+    <div className={cn('grid gap-1.5', size === 4 ? 'grid-cols-4' : 'grid-cols-6')}>
+      {cards.map((card, i) => {
+        const revealed = open.includes(i) || matched.includes(i);
+        return <button key={`${card}-${i}`} onClick={() => choose(i)} aria-label={revealed ? `Card ${i + 1}: ${card}` : `Reveal card ${i + 1}`} aria-pressed={revealed} className={cn('grid aspect-square min-h-0 place-items-center rounded-lg border font-bold transition active:scale-95', size === 4 ? 'text-[22px]' : 'text-[16px]', matched.includes(i) ? 'border-emerald-400/40 bg-emerald-400/10' : open.includes(i) ? 'border-[var(--accent)] bg-white/10' : 'border-white/10 bg-white/[.04]')}>{revealed ? card : '✦'}</button>;
+      })}
+    </div>
+    {complete && <div className="bento-hero mt-3 p-3 text-center"><p className="text-[14px] font-bold text-[var(--ok)]">All {cards.length / 2} pairs matched.</p><p className="mt-1 text-[10px] text-[var(--muted)]">{moves} moves · {clock} · try a new deck or board next.</p></div>}
+    <Btn className="mt-3 w-full" variant="soft" onClick={() => newGame()}><RotateCcw size={13} /> New game</Btn>
+  </Section>;
+}
+
+function Game2048({ onBest, best }: { onBest: (v: number) => void; best: number }) {
+  const [grid, setGrid] = useState<number[]>(() => { const a = Array(16).fill(0); a[Math.floor(Math.random() * 16)] = 2; return a; });
+  const [score, setScore] = useState(0);
+  const [prev, setPrev] = useState<{ grid: number[]; score: number } | null>(null);
+  const canMove = (g: number[]) => g.some((v, i) => v === 0 || (i % 4 < 3 && v === g[i + 1]) || (i < 12 && v === g[i + 4]));
+  const over = !canMove(grid);
+  const won = grid.some(v => v >= 2048);
+  const spawn = (a: number[]) => { const empty = a.map((v, i) => v === 0 ? i : -1).filter(i => i >= 0); if (empty.length) a[empty[Math.floor(Math.random() * empty.length)]] = Math.random() < .9 ? 2 : 4; return a; };
+  const move = (dir: 'left' | 'right' | 'up' | 'down') => {
+    const next = [...grid];
+    let gained = 0;
+    for (let line = 0; line < 4; line++) {
+      const ids = Array.from({ length: 4 }, (_, j) => dir === 'left' ? line * 4 + j : dir === 'right' ? line * 4 + (3 - j) : dir === 'up' ? j * 4 + line : (3 - j) * 4 + line);
+      const vals = ids.map(i => next[i]).filter(Boolean); const merged: number[] = [];
+      for (let j = 0; j < vals.length; j++) { if (vals[j] === vals[j + 1]) { const tile = vals[j] * 2; merged.push(tile); gained += tile; onBest(tile); j++; } else merged.push(vals[j]); }
+      ids.forEach((id, j) => { next[id] = merged[j] ?? 0; });
+    }
+    if (next.some((v, i) => v !== grid[i])) { setPrev({ grid, score }); setScore(value => value + gained); setGrid(spawn(next)); }
+  };
+  return <Section title={`Score: ${score} · Best tile: ${best || Math.max(...grid)}`}>
+    <div className="grid grid-cols-4 gap-2 rounded-xl bg-[#776e65] p-2">{grid.map((v, i) => <div key={i} className="grid aspect-square place-items-center rounded-lg text-xl font-black" style={{ background: v ? `hsl(${38 - Math.log2(v) * 2}, ${Math.min(75, 30 + Math.log2(v) * 5)}%, ${Math.max(28, 92 - Math.log2(v) * 7)}%)` : 'rgba(238,228,218,.22)', color: v > 4 ? '#fff' : '#51483f' }}>{v || ''}</div>)}</div>
+    <div className="mx-auto mt-3 grid w-40 grid-cols-3 gap-1">{(['up', 'left', 'down', 'right'] as const).map(d => <button key={d} onClick={() => move(d)} className={`rounded-lg border border-white/10 bg-white/[.06] p-2 text-xs font-bold ${d === 'up' ? 'col-start-2' : d === 'left' ? 'col-start-1' : d === 'down' ? 'col-start-2' : 'col-start-3'}`}>{d === 'up' ? '↑' : d === 'down' ? '↓' : d === 'left' ? '←' : '→'}</button>)}</div>
+    {over && <p className="anim-pop mt-3 text-center text-[12.5px] font-bold text-[var(--bad)]">No moves left — final score {score}.</p>}
+    {won && !over && <p className="anim-pop mt-3 text-center text-[12.5px] font-bold text-[var(--ok)]">You made 2048! Keep going for a higher tile.</p>}
+    <Btn className="mt-3 w-full" variant="ghost" disabled={!prev} onClick={() => { if (prev) { setGrid(prev.grid); setScore(prev.score); setPrev(null); } }}><RotateCcw size={13} /> Undo last move</Btn>
+    <Btn className="mt-3 w-full" variant="soft" onClick={() => { const a = Array(16).fill(0); a[Math.floor(Math.random() * 16)] = 2; setGrid(a); setScore(0); setPrev(null); }}><RotateCcw size={13} /> New game</Btn>
+    <p className="mt-2 text-center text-[10px] text-[var(--muted)]">Slide matching numbers together to make 2048.</p>
+  </Section>;
+}
+
+function winnerOf(b: (string | null)[]): { who: string; line: number[] } | null {
+  const L = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+  for (const line of L) { const [a, b1, c] = line; if (b[a] && b[a] === b[b1] && b[a] === b[c]) return { who: b[a]!, line }; }
+  return null;
+}
+function minimax(b: (string | null)[], turn: string): { score: number; idx: number } {
+  const w = winnerOf(b);
+  if (w) return { score: w.who === 'O' ? 1 : -1, idx: -1 };
+  if (b.every(Boolean)) return { score: 0, idx: -1 };
+  let best = { score: turn === 'O' ? -2 : 2, idx: -1 };
+  for (let i = 0; i < 9; i++) {
+    if (b[i]) continue;
+    const nb = [...b]; nb[i] = turn;
+    const { score } = minimax(nb, turn === 'O' ? 'X' : 'O');
+    if (turn === 'O' ? score > best.score : score < best.score) best = { score, idx: i };
+  }
+  return best;
+}
+function TicTacToe({ onWin }: { onWin: () => void }) {
+  const [board, setBoard] = useState<(string | null)[]>(Array(9).fill(null));
+  const [vsAi, setVsAi] = useState(true);
+  const [casual, setCasual] = useState(false);
+  const [turn, setTurn] = useState('X');
+  const win = winnerOf(board);
+  const full = board.every(Boolean);
+  const counted = useRef(false);
+  useEffect(() => {
+    if (win?.who === 'X' && vsAi && !casual && !counted.current) { counted.current = true; onWin(); addXp(8, 'TicTacToe win'); }
+  }, [win, vsAi, casual, onWin]);
+  useEffect(() => {
+    if (!vsAi || turn !== 'O' || win || full) return;
+    const t = setTimeout(() => {
+      const empties = board.map((v, i) => (v ? -1 : i)).filter(i => i >= 0);
+      const idx = casual && empties.length && Math.random() < 0.5 ? empties[Math.floor(Math.random() * empties.length)] : minimax(board, 'O').idx;
+      if (idx >= 0) { setBoard(b => b.map((v, i) => i === idx ? 'O' : v)); setTurn('X'); }
+    }, 320);
+    return () => clearTimeout(t);
+  }, [turn, vsAi, casual, board, win, full]);
+  const tap = (i: number) => {
+    if (board[i] || win || (vsAi && turn === 'O')) return;
+    setBoard(b => b.map((v, j) => j === i ? turn : v));
+    setTurn(turn === 'X' ? 'O' : 'X');
+    haptic(8);
+  };
+  const reset = () => { setBoard(Array(9).fill(null)); setTurn('X'); counted.current = false; };
+  return (
+    <div>
+      <div className="mb-3 flex gap-2">
+        <Btn small variant={vsAi && !casual ? 'grad' : 'ghost'} onClick={() => { setVsAi(true); setCasual(false); reset(); }}>vs perfect AI</Btn>
+        <Btn small variant={vsAi && casual ? 'grad' : 'ghost'} onClick={() => { setVsAi(true); setCasual(true); reset(); }}>Casual AI</Btn>
+        <Btn small variant={!vsAi ? 'grad' : 'ghost'} onClick={() => { setVsAi(false); reset(); }}>2 players</Btn>
+      </div>
+      <div className="mx-auto grid max-w-[280px] grid-cols-3 gap-2">
+        {board.map((v, i) => (
+          <button key={i} onClick={() => tap(i)} aria-label={`Cell ${i + 1} ${v ?? 'empty'}`}
+            className={cn('grid aspect-square place-items-center rounded-xl border text-[34px] font-bold transition', win?.line.includes(i) ? 'border-[var(--ok)] bg-[color-mix(in_srgb,var(--ok)_15%,transparent)]' : 'bento bento-tile', v === 'X' ? 'text-[var(--accent-2)]' : 'text-[var(--accent)]')}>
+            {v}
+          </button>
+        ))}
+      </div>
+      {vsAi && casual && <p className="mt-2 text-center text-[9.5px] text-[var(--muted)]">Casual AI is beatable — wins here do not count toward your record or XP.</p>}
+      <p className="mt-3 text-center text-[12px] font-semibold">
+        {win ? `${win.who} wins!` : full ? 'Draw — the honest ceiling against a perfect engine.' : `${turn} to move`}
+      </p>
+      <div className="mt-2 text-center"><Btn small onClick={reset}><RotateCcw size={12} /> Reset</Btn></div>
+    </div>
+  );
+}
+
+function Reflex({ onBest, best }: { onBest: (ms: number) => void; best: number }) {
+  const [phase, setPhase] = useState<'idle' | 'wait' | 'go' | 'early'>('idle');
+  const [times, setTimes] = useState<number[]>([]);
+  const [rounds, setRounds] = useState(5);
+  const startRef = useRef(0);
+  const timerRef = useRef<number | null>(null);
+  const arm = () => {
+    setPhase('wait');
+    timerRef.current = window.setTimeout(() => { startRef.current = performance.now(); setPhase('go'); }, 1000 + Math.random() * 2500);
+  };
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+  const tap = () => {
+    if (phase === 'idle') { setTimes([]); arm(); return; }
+    if (phase === 'wait') { if (timerRef.current) clearTimeout(timerRef.current); setPhase('early'); return; }
+    if (phase === 'early') { arm(); return; }
+    const ms = Math.round(performance.now() - startRef.current);
+    const next = [...times, ms];
+    setTimes(next);
+    haptic(10);
+    if (next.length >= rounds) {
+      const avg = Math.round(next.reduce((a, b) => a + b, 0) / next.length);
+      if (rounds === 5) onBest(avg); addXp(6, 'Reflex training');
+      if (!best || avg < best) toast('New reflex record', { body: `${avg} ms average across ${rounds} taps.` });
+      setPhase('idle');
+    } else arm();
+  };
+  const avg = times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : 0;
+  return (
+    <div>
+      {phase === 'idle' && <div className="mb-2 flex items-center justify-center gap-1.5"><span className="micro">Rounds</span>{[3, 5, 10].map(n => <button key={n} onClick={() => { setRounds(n); setTimes([]); }} aria-pressed={rounds === n} className={cn('min-h-9 min-w-10 rounded-lg border text-[12px] font-bold', rounds === n ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>{n}</button>)}<span className="text-[9px] text-[var(--muted)]">{rounds === 5 ? 'counts for record' : 'practice'}</span></div>}
+      <button onClick={tap} className={cn('flex h-64 w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 transition-colors', phase === 'go' ? 'border-[var(--ok)] bg-[color-mix(in_srgb,var(--ok)_22%,transparent)]' : phase === 'wait' ? 'border-[var(--warn)] bg-[color-mix(in_srgb,var(--warn)_10%,transparent)]' : phase === 'early' ? 'border-[var(--bad)] bg-[color-mix(in_srgb,var(--bad)_12%,transparent)]' : 'bento')}>
+        <span className="text-[22px] font-bold">{phase === 'go' ? 'TAP!' : phase === 'wait' ? 'Wait for green…' : phase === 'early' ? 'Too early!' : times.length >= rounds || times.length === 0 ? 'Tap to start' : 'Tap to continue'}</span>
+        <span className="text-[11px] text-[var(--muted)]">{phase === 'idle' && times.length >= rounds ? `Average ${avg} ms · best ${best || '—'} ms` : `round ${Math.min(times.length + 1, rounds)} of ${rounds}${best ? ` · best ${best} ms` : ''}`}</span>
+      </button>
+      <div className="mt-3 flex justify-center gap-1.5">
+        {times.map((t, i) => <Chip key={i} tone={t < 250 ? 'ok' : t < 350 ? 'warn' : 'bad'}>{t}ms</Chip>)}
+      </div>
+    </div>
+  );
+}
+
+function Wordle({ onWin }: { onWin: () => void }) {
+  const [saved, setSaved] = useLocalState('nova_wordle', { day: '', guesses: [] as string[], done: '' });
+  const [practice, setPractice] = useState(false);
+  const [practiceAnswer, setPracticeAnswer] = useState('');
+  const [practiceGuesses, setPracticeGuesses] = useState<string[]>([]);
+  const [current, setCurrent] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  const day = dayKey();
+  const answer = practice ? practiceAnswer : WORDLE_WORDS[hashStr(day) % WORDLE_WORDS.length];
+  const guesses = practice ? practiceGuesses : (saved.day === day ? saved.guesses : []);
+  const done = practice ? (practiceGuesses.includes(answer) || practiceGuesses.length >= 6) : saved.day === day && saved.done !== '';
+  const validSet = useMemo(() => new Set(WORDLE_WORDS), []);
+
+  const colorFor = (guess: string, i: number): string => {
+    if (answer[i] === guess[i]) return 'var(--ok)';
+    const remaining = answer.split('').filter((c, j) => guess[j] !== c);
+    const before = guess.slice(0, i).split('').filter((c, j) => c === guess[i] && answer[j] !== c).length;
+    return remaining.filter(c => c === guess[i]).length > before ? 'var(--warn)' : 'var(--faint)';
+  };
+  const submit = useCallback(() => {
+    if (done) return;
+    if (current.length !== 5) { setMsg('Five letters needed.'); return; }
+    if (!validSet.has(current)) { setMsg('Not in the offline word list (≈390 common words).'); return; }
+    const ng = [...guesses, current];
+    if (practice) setPracticeGuesses(ng);
+    else setSaved({ day, guesses: ng, done: current === answer ? 'won' : ng.length >= 6 ? 'lost' : '' });
+    if (current === answer) { addXp(practice ? 8 : 20, 'Wordle solved'); if (!practice) onWin(); window.dispatchEvent(new CustomEvent('nova:confetti')); }
+    setCurrent(''); setMsg(null);
+  }, [current, guesses, done, answer, practice, day, setSaved, onWin, validSet]);
+  const key = useCallback((k: string) => {
+    if (k === 'ENTER') submit();
+    else if (k === '⌫') setCurrent(c => c.slice(0, -1));
+    else if (/^[a-z]$/.test(k)) setCurrent(c => c.length < 5 ? c + k : c);
+  }, [submit]);
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => {
+      if (e.key === 'Enter') key('ENTER');
+      else if (e.key === 'Backspace') key('⌫');
+      else if (/^[a-zA-Z]$/.test(e.key)) key(e.key.toLowerCase());
+    };
+    window.addEventListener('keydown', fn);
+    return () => window.removeEventListener('keydown', fn);
+  }, [key]);
+  const letterState = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const g of guesses) for (let i = 0; i < 5; i++) {
+      const c = colorFor(g, i);
+      const prev = m.get(g[i]);
+      if (c === 'var(--ok)' || (c === 'var(--warn)' && prev !== 'var(--ok)') || !prev) m.set(g[i], c);
+    }
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guesses, answer]);
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between">
+        <Chip tone="accent">{practice ? 'Practice' : `Daily · ${day}`}</Chip>
+        <Btn small onClick={() => { setPractice(!practice); setCurrent(''); setMsg(null); if (!practice) { setPracticeAnswer(WORDLE_WORDS[Math.floor(Math.random() * WORDLE_WORDS.length)]); setPracticeGuesses([]); } }}>
+          {practice ? 'Back to daily' : 'Practice word'}
+        </Btn>
+      </div>
+      <div className="mx-auto mb-3 grid max-w-[260px] grid-cols-5 gap-1">
+        {[...Array(6)].map((_, r) => [...Array(5)].map((_, c) => {
+          const g = guesses[r];
+          const letter = g ? g[c] : r === guesses.length ? current[c] ?? '' : '';
+          return (
+            <div key={`${r}${c}`} className="grid aspect-square place-items-center rounded-md border text-[16px] font-bold uppercase"
+              style={{ background: g ? colorFor(g, c) : 'transparent', borderColor: g ? 'transparent' : 'var(--faint)', color: g && colorFor(g, c) !== 'var(--faint)' ? '#08131a' : 'var(--ink)' }}>
+              {letter}
+            </div>
+          );
+        }))}
+      </div>
+      {(msg || done) && <p className="mb-2 text-center text-[11px] font-semibold" style={{ color: done && guesses.includes(answer) ? 'var(--ok)' : 'var(--warn)' }}>{msg ?? (guesses.includes(answer) ? `Solved in ${guesses.length}!` : `The word was ${answer.toUpperCase()}. Tomorrow is a new one.`)}</p>}
+      {['qwertyuiop', 'asdfghjkl', '⌫zxcvbnmENTER'].map((row, ri) => (
+        <div key={ri} className="mb-1 flex justify-center gap-1">
+          {(ri === 2 ? ['ENTER', ...'zxcvbnm'.split(''), '⌫'] : row.split('')).map(k => (
+            <button key={k} onClick={() => key(k)} aria-label={k}
+              className={cn('grid h-11 place-items-center rounded-md text-[12px] font-bold uppercase', k.length > 1 ? 'px-2 text-[9px]' : 'w-[9%]')}
+              style={{ background: letterState.get(k) ?? 'var(--faint)', color: letterState.has(k) && letterState.get(k) !== 'var(--faint)' ? '#08131a' : 'var(--ink)' }}>
+              {k}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Snake({ onScore, best }: { onScore: (s: number) => void; best: number }) {
+  const [prefs, setPrefs] = useLocalState<SnakePrefs>('nova_snake_prefs', DEFAULT_SNAKE_PREFS);
+  const [roundPrefs, setRoundPrefs] = useState<SnakePrefs>(() => ({ ...prefs }));
+  const [s, setS] = useState<SnakeState>(() => newSnake(SNAKE_BOARD_SIZES[prefs.boardSize], SNAKE_BOARD_SIZES[prefs.boardSize], prefs.edgeMode));
+  const [running, setRunning] = useState(false);
+  const [showSettings, setShowSettings] = useState(true);
+  const touchRef = useRef<{ x: number; y: number } | null>(null);
+  const skin = SNAKE_SKINS[roundPrefs.skin];
+  const settingsChanged = prefs.edgeMode !== roundPrefs.edgeMode || prefs.skin !== roundPrefs.skin || prefs.speed !== roundPrefs.speed || prefs.boardSize !== roundPrefs.boardSize;
+  const setPreference = <K extends keyof SnakePrefs,>(key: K, value: SnakePrefs[K]) => setPrefs(previous => ({ ...previous, [key]: value }));
+  const newRound = () => {
+    const selected = { ...prefs };
+    const dimension = SNAKE_BOARD_SIZES[selected.boardSize];
+    setRoundPrefs(selected);
+    setS(newSnake(dimension, dimension, selected.edgeMode));
+    setRunning(true);
+  };
+  useEffect(() => {
+    if (!running || s.dead) return;
+    const t = setInterval(() => setS(prev => stepSnake(prev)), snakeSpeed(s.score, roundPrefs.speed));
+    return () => clearInterval(t);
+  }, [running, s.dead, s.score, roundPrefs.speed]);
+  useEffect(() => {
+    if (s.dead && s.score > 0) { onScore(s.score); addXp(Math.min(15, Math.floor(s.score / 20) + 2), 'Snake'); setRunning(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.dead]);
+  const dir = useCallback((d: number) => { setS(prev => { const n = { ...prev }; setSnakeDir(n, d); return n; }); setRunning(true); }, []);
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => {
+      const map: Record<string, number> = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3, w: 0, d: 1, s: 2, a: 3 };
+      if (map[e.key] !== undefined) { e.preventDefault(); dir(map[e.key]); }
+    };
+    window.addEventListener('keydown', fn);
+    return () => window.removeEventListener('keydown', fn);
+  }, [dir]);
+  return (
+    <div>
+      <div className="bento mb-3 p-2.5">
+        <div className="flex items-center justify-between gap-2"><div><p className="micro">Round setup</p><p className="mt-0.5 text-[10px] text-[var(--muted)]">Saved on this device</p></div><button onClick={() => setShowSettings(value => !value)} aria-label="Toggle Snake settings" aria-expanded={showSettings} className="bento bento-tile grid h-9 w-9 place-items-center"><Settings2 size={15} /></button></div>
+        {showSettings && <div className="mt-2.5 space-y-2.5">
+          <ChoiceRow label="Edges" value={prefs.edgeMode} options={[{ id: 'walls', label: 'Walls on' }, { id: 'wrap', label: 'Wrap around' }]} onChange={value => setPreference('edgeMode', value)} />
+          <ChoiceRow label="Skin" value={prefs.skin} options={(Object.keys(SNAKE_SKINS) as SnakeSkinId[]).map(id => ({ id, label: SNAKE_SKINS[id].label, color: SNAKE_SKINS[id].head }))} onChange={value => setPreference('skin', value)} />
+          <ChoiceRow label="Speed" value={prefs.speed} options={[{ id: 'relaxed', label: 'Relaxed' }, { id: 'classic', label: 'Classic' }, { id: 'fast', label: 'Fast' }]} onChange={value => setPreference('speed', value)} />
+          <ChoiceRow label="Board" value={prefs.boardSize} options={[{ id: 'small', label: 'Small · 14×14' }, { id: 'classic', label: 'Classic · 18×18' }, { id: 'large', label: 'Large · 22×22' }]} onChange={value => setPreference('boardSize', value)} />
+          <p className="text-[9px] text-[var(--muted)]">{settingsChanged ? 'Settings changed · start a new round to apply them.' : `Current round · ${SNAKE_SKINS[roundPrefs.skin].label} · ${roundPrefs.edgeMode === 'walls' ? 'walls on' : 'edge wrap'}`}</p>
+        </div>}
+      </div>
+      <div className="mb-2 flex items-center justify-between"><Chip tone="accent">score {s.score}</Chip><Chip>best {best}</Chip><Btn small onClick={() => setRunning(value => !value)} disabled={s.dead}><Pause size={12} /> {running ? 'Pause' : 'Resume'}</Btn></div>
+      <div
+        className="relative mx-auto grid aspect-square w-full max-w-[330px] overflow-hidden rounded-xl border-2"
+        style={{ gridTemplateColumns: `repeat(${s.w},1fr)`, gridTemplateRows: `repeat(${s.h},1fr)`, borderColor: skin.border, borderStyle: roundPrefs.edgeMode === 'walls' ? 'solid' : 'dashed', background: skin.board, touchAction: 'none' }}
+        onTouchStart={e => { touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
+        onTouchEnd={e => {
+          if (!touchRef.current) return;
+          const dx = e.changedTouches[0].clientX - touchRef.current.x, dy = e.changedTouches[0].clientY - touchRef.current.y;
+          if (Math.abs(dx) + Math.abs(dy) < 20) return;
+          dir(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0));
+        }}
+        role="application" aria-label={`Snake game board, ${roundPrefs.edgeMode === 'walls' ? 'walls on' : 'edge wrap'}`}>
+        {[...Array(s.w * s.h)].map((_, i) => {
+          const idx = s.snake.indexOf(i);
+          const isFood = i === s.food;
+          return <div key={i} style={{ background: idx === 0 ? skin.head : idx > 0 ? `color-mix(in srgb, ${skin.body} ${Math.max(30, 90 - idx * 3)}%, transparent)` : isFood ? skin.food : 'transparent', borderRadius: idx === 0 || isFood ? 3 : 2, margin: 0.5, boxShadow: isFood ? `0 0 8px ${skin.food}` : undefined }} />;
+        })}
+        {(!running || s.dead) && (
+          <div className="absolute inset-0 grid place-items-center bg-black/70">
+            <div className="text-center">
+              <p className="mb-2 text-[15px] font-bold">{s.dead ? `Game over — ${s.score}` : running ? 'Paused' : 'Snake'}</p>
+              <Btn variant="grad" small onClick={newRound}><Play size={12} /> {s.dead || settingsChanged ? 'New round' : running ? 'Resume' : 'Start'}</Btn>
+              <p className="mt-2 text-[9px] text-[var(--muted)]">swipe, arrows, WASD or the pad</p>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="mx-auto mt-3 grid w-40 grid-cols-3 gap-1.5">
+        <span /><Btn small onClick={() => dir(0)} ariaLabel="Up"><ArrowUp size={14} /></Btn><span />
+        <Btn small onClick={() => dir(3)} ariaLabel="Left"><ArrowLeft size={14} /></Btn>
+        <Btn small onClick={() => dir(2)} ariaLabel="Down"><ArrowUp size={14} className="rotate-180" /></Btn>
+        <Btn small onClick={() => dir(1)} ariaLabel="Right"><ArrowRight size={14} /></Btn>
+      </div>
+    </div>
+  );
+}
+
+function Tetris({ onScore, best }: { onScore: (s: number) => void; best: number }) {
+  const [s, setS] = useState<TetrisState>(() => newTetris());
+  const [running, setRunning] = useState(false);
+  const [ghost, setGhost] = useLocalState('nova_tetris_ghost', true);
+  const [showGrid, setShowGrid] = useLocalState('nova_tetris_grid', true);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const counted = useRef(false);
+  useEffect(() => {
+    if (!running || s.over) return;
+    const t = setInterval(() => setS(prev => dropTetris(prev)), tetrisInterval(s.level));
+    return () => clearInterval(t);
+  }, [running, s.over, s.level]);
+  useEffect(() => {
+    if (s.over && !counted.current) { counted.current = true; onScore(s.score); addXp(Math.min(20, Math.floor(s.score / 300) + 3), 'Tetris'); setRunning(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.over]);
+  useEffect(() => {
+    const cv = canvasRef.current; if (!cv) return;
+    const ctx = cv.getContext('2d'); if (!ctx) return;
+    const cell = 18, dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = TW * cell * dpr; cv.height = TH * cell * dpr;
+    ctx.scale(dpr, dpr);
+    ctx.fillStyle = '#0a0d13'; ctx.fillRect(0, 0, TW * cell, TH * cell);
+    ctx.strokeStyle = 'rgba(255,255,255,.04)';
+    if (showGrid) for (let x = 0; x <= TW; x++) { ctx.beginPath(); ctx.moveTo(x * cell, 0); ctx.lineTo(x * cell, TH * cell); ctx.stroke(); }
+    if (showGrid) for (let y = 0; y <= TH; y++) { ctx.beginPath(); ctx.moveTo(0, y * cell); ctx.lineTo(TW * cell, y * cell); ctx.stroke(); }
+    for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) {
+      if (s.grid[y][x]) { ctx.fillStyle = T_COLORS[s.grid[y][x] - 1]; ctx.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2); }
+    }
+    let ghostY = s.y;
+    while (!collides(s, s.type, s.rot, s.x, ghostY + 1)) ghostY++;
+    if (ghost) for (const [cx, cy] of cellsOf(s.type, s.rot, s.x, ghostY)) {
+      if (cy >= 0) { ctx.strokeStyle = T_COLORS[s.type]; ctx.strokeRect(cx * cell + 2, cy * cell + 2, cell - 4, cell - 4); }
+    }
+    for (const [cx, cy] of cellsOf(s.type, s.rot, s.x, s.y)) {
+      if (cy >= 0) { ctx.fillStyle = T_COLORS[s.type]; ctx.fillRect(cx * cell + 1, cy * cell + 1, cell - 2, cell - 2); }
+    }
+  }, [s, ghost, showGrid]);
+  const act = useCallback((a: string) => {
+    setS(prev => a === 'left' ? moveTetris(prev, -1) : a === 'right' ? moveTetris(prev, 1) : a === 'rot' ? rotateTetris(prev) : a === 'soft' ? dropTetris(prev) : dropTetris(prev, true));
+    haptic(6);
+  }, []);
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => {
+      const map: Record<string, string> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'rot', ArrowDown: 'soft', ' ': 'hard' };
+      if (map[e.key]) { e.preventDefault(); if (running) act(map[e.key]); }
+    };
+    window.addEventListener('keydown', fn);
+    return () => window.removeEventListener('keydown', fn);
+  }, [act, running]);
+  const restart = () => { counted.current = false; setS(newTetris()); setRunning(true); };
+  return (
+    <div>
+      <div className="mb-2 flex justify-between">
+        <Chip tone="accent">score {s.score}</Chip>
+        <Chip>lv {s.level} · {s.lines} lines</Chip>
+        <Chip>best {best}</Chip>
+      </div>
+      <div className="flex items-start justify-center gap-3">
+        <div className="relative">
+          <canvas ref={canvasRef} style={{ width: TW * 18, height: TH * 18 }} className="rounded-lg border border-white/10" aria-label="Tetris board" />
+          {(!running || s.over) && (
+            <div className="absolute inset-0 grid place-items-center rounded-lg bg-black/70">
+              <div className="text-center">
+                <p className="mb-2 text-[14px] font-bold">{s.over ? `Game over — ${s.score}` : 'Tetris'}</p>
+                <Btn small variant="grad" onClick={s.over ? restart : () => setRunning(true)}><Play size={12} /> {s.over ? 'Restart' : 'Start'}</Btn>
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="w-16">
+          <p className="micro mb-1">Next</p>
+          <div className="bento grid h-16 place-items-center">
+            <div className="relative h-10 w-12">
+              {cellsOf(s.next, 0, 0, 0).map(([x, y], i) => <span key={i} className="absolute h-2.5 w-2.5 rounded-[2px]" style={{ left: x * 11, top: y * 11 + 8, background: T_COLORS[s.next] }} />)}
+            </div>
+          </div>
+          {running && !s.over && <Btn small className="mt-2 w-full" onClick={() => setRunning(false)} ariaLabel="Pause"><Pause size={12} /></Btn>}
+        </div>
+      </div>
+      <div className="mx-auto mt-3 grid max-w-[300px] grid-cols-5 gap-1.5">
+        <Btn small onClick={() => act('left')} ariaLabel="Move left"><ArrowLeft size={14} /></Btn>
+        <Btn small onClick={() => act('rot')} ariaLabel="Rotate"><RotateCcw size={14} /></Btn>
+        <Btn small onClick={() => act('right')} ariaLabel="Move right"><ArrowRight size={14} /></Btn>
+        <Btn small onClick={() => act('soft')} ariaLabel="Soft drop"><ArrowUp size={14} className="rotate-180" /></Btn>
+        <Btn small variant="soft" onClick={() => act('hard')} ariaLabel="Hard drop"><ChevronUp size={14} className="rotate-180" /></Btn>
+      </div>
+      <div className="mx-auto mt-2 flex max-w-[300px] gap-1.5">
+        <button onClick={() => setGhost(!ghost)} aria-pressed={ghost} className={cn('min-h-9 flex-1 rounded-lg border text-[10.5px] font-bold', ghost ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>Ghost piece</button>
+        <button onClick={() => setShowGrid(!showGrid)} aria-pressed={showGrid} className={cn('min-h-9 flex-1 rounded-lg border text-[10.5px] font-bold', showGrid ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>Grid lines</button>
+      </div>
+    </div>
+  );
+}
+
+function Runner({ onScore, best }: { onScore: (s: number) => void; best: number }) {
+  const stateRef = useRef<RunnerState>(newRunner());
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rafRef = useRef(0);
+  const [display, setDisplay] = useState({ score: 0, coins: 0, combo: 1, shield: false, over: false });
+  const [running, setRunning] = useState(false);
+  const counted = useRef(false);
+  const touchRef = useRef<{ x: number; y: number } | null>(null);
+  const [pace, setPace] = useLocalState('nova_runner_pace', 1);
+  const paceRef = useRef(pace);
+  paceRef.current = pace;
+
+  const act = useCallback((a: 'l' | 'r' | 'j' | 's') => {
+    stateRef.current = a === 'l' ? runnerLane(stateRef.current, -1) : a === 'r' ? runnerLane(stateRef.current, 1) : a === 's' ? runnerSlide(stateRef.current) : runnerJump(stateRef.current);
+    haptic(6);
+  }, []);
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a') { e.preventDefault(); act('l'); }
+      if (e.key === 'ArrowRight' || e.key === 'd') { e.preventDefault(); act('r'); }
+      if (e.key === 'ArrowUp' || e.key === ' ' || e.key === 'w') { e.preventDefault(); act('j'); }
+      if (e.key === 'ArrowDown' || e.key === 's') { e.preventDefault(); act('s'); }
+    };
+    window.addEventListener('keydown', fn);
+    return () => window.removeEventListener('keydown', fn);
+  }, [act]);
+
+  useEffect(() => {
+    const cv = canvasRef.current; if (!cv) return;
+    const ctx = cv.getContext('2d'); if (!ctx) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = cv.clientWidth || 330, H = 310;
+    cv.width = W * dpr; cv.height = H * dpr;
+    ctx.scale(dpr, dpr);
+    const styles = getComputedStyle(document.documentElement);
+    const accent = styles.getPropertyValue('--accent').trim() || '#8b5cf6';
+    const accent2 = styles.getPropertyValue('--accent-2').trim() || '#22d3ee';
+    let last = performance.now();
+    let uiTick = 0;
+
+    const project = (lane: number, z: number, camTilt: number) => {
+      const t = Math.max(0, Math.min(1.15, 1 - z));
+      const p = t * t;
+      const horizon = H * 0.30;
+      const y = horizon + (H - 36 - horizon) * p;
+      const spread = 16 + (W * 0.29 - 16) * p;
+      const x = W / 2 + (lane - 1) * spread - camTilt * 8 * (1 - p);
+      return { x, y, scale: 0.14 + 0.92 * p, p };
+    };
+
+    const drawBox3D = (cx: number, bottomY: number, w: number, h: number, depth: number, frontCol: string, topCol: string, strokeCol: string) => {
+      const vx = W / 2, vy = H * 0.30;
+      const backScale = Math.max(0.55, 1 - depth);
+      const bx = cx + (vx - cx) * (1 - backScale);
+      const by = bottomY + (vy - bottomY) * (1 - backScale);
+      const bw = w * backScale, bh = h * backScale;
+      // Top face
+      ctx.fillStyle = topCol;
+      ctx.beginPath();
+      ctx.moveTo(cx - w / 2, bottomY - h);
+      ctx.lineTo(cx + w / 2, bottomY - h);
+      ctx.lineTo(bx + bw / 2, by - bh);
+      ctx.lineTo(bx - bw / 2, by - bh);
+      ctx.closePath(); ctx.fill(); ctx.strokeStyle = strokeCol; ctx.lineWidth = 1; ctx.stroke();
+      // Side bevel if off-center
+      ctx.fillStyle = frontCol;
+      if (cx > vx + 4) {
+        ctx.beginPath();
+        ctx.moveTo(cx - w / 2, bottomY); ctx.lineTo(cx - w / 2, bottomY - h);
+        ctx.lineTo(bx - bw / 2, by - bh); ctx.lineTo(bx - bw / 2, by);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else if (cx < vx - 4) {
+        ctx.beginPath();
+        ctx.moveTo(cx + w / 2, bottomY); ctx.lineTo(cx + w / 2, bottomY - h);
+        ctx.lineTo(bx + bw / 2, by - bh); ctx.lineTo(bx + bw / 2, by);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      // Front face
+      ctx.fillStyle = frontCol;
+      ctx.fillRect(cx - w / 2, bottomY - h, w, h);
+      ctx.strokeRect(cx - w / 2, bottomY - h, w, h);
+    };
+
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const s = stateRef.current;
+      if (running && !s.over) stateRef.current = stepRunner(s, dt, paceRef.current);
+      const st = stateRef.current;
+      const horizon = H * 0.30;
+      const camTilt = (st.laneX - 1);
+
+      // Sky gradient + distant synth horizon silhouettes
+      const grad = ctx.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0, '#070912'); grad.addColorStop(0.32, '#1a1135'); grad.addColorStop(1, '#05070c');
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(255,255,255,.45)';
+      for (let i = 0; i < 28; i++) { const sx = (i * 137.5) % W; const sy = (i * 53.1) % horizon; ctx.fillRect(sx, sy, 1.3, 1.3); }
+
+      // Glowing horizon sun & mountain ridge
+      const sunGrad = ctx.createRadialGradient(W / 2, horizon, 4, W / 2, horizon, 56);
+      sunGrad.addColorStop(0, 'rgba(34,211,238,0.32)');
+      sunGrad.addColorStop(1, 'rgba(139,92,246,0)');
+      ctx.fillStyle = sunGrad; ctx.fillRect(W / 2 - 60, horizon - 56, 120, 56);
+      ctx.strokeStyle = 'rgba(34,211,238,0.45)'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(0, horizon); ctx.lineTo(W, horizon); ctx.stroke();
+
+      // 3D perspective track & moving horizontal depth sleepers
+      ctx.fillStyle = 'rgba(17,23,34,0.85)';
+      ctx.beginPath(); ctx.moveTo(W / 2 - 22, horizon); ctx.lineTo(W / 2 + 22, horizon); ctx.lineTo(W * 0.96, H); ctx.lineTo(W * 0.04, H); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(139,92,246,0.35)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(W / 2 - 22, horizon); ctx.lineTo(W * 0.04, H); ctx.moveTo(W / 2 + 22, horizon); ctx.lineTo(W * 0.96, H); ctx.stroke();
+
+      const gridOffset = (st.dist * 2.5) % 0.16;
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1;
+      for (let stepZ = gridOffset; stepZ < 1; stepZ += 0.16) {
+        const y = horizon + (H - horizon) * stepZ * stepZ;
+        const halfW = 22 + (W * 0.46 - 22) * stepZ * stepZ;
+        ctx.beginPath(); ctx.moveTo(W / 2 - halfW, y); ctx.lineTo(W / 2 + halfW, y); ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.setLineDash([8, 10]); ctx.lineDashOffset = -(st.dist * 280) % 18;
+      for (const l of [-0.5, 0.5]) {
+        ctx.beginPath(); ctx.moveTo(W / 2 + l * 22, horizon); ctx.lineTo(W / 2 + l * W * 0.60, H); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // Render back-to-front 3D entities
+      for (const o of [...st.obstacles].sort((a, b) => b.z - a.z)) {
+        if (o.z > 1.05 || o.z < -0.1) continue;
+        const { x, y, scale } = project(o.lane, o.z, camTilt);
+        if (o.kind === 'coin') {
+          const r = 10 * scale;
+          const bob = Math.sin(now * 0.006 + o.z * 8) * 3 * scale;
+          ctx.fillStyle = '#22d3ee'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.arc(x, y - 18 * scale + bob, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        } else if (o.kind === 'shield') {
+          const r = 12 * scale;
+          ctx.fillStyle = 'rgba(52,211,153,0.45)'; ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(x, y - 20 * scale, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        } else if (o.kind === 'block') {
+          drawBox3D(x, y, 42 * scale, 48 * scale, 0.14, 'rgba(248,113,113,0.58)', 'rgba(252,165,165,0.75)', '#f87171');
+        } else if (o.kind === 'bar') {
+          drawBox3D(x, y, 48 * scale, 15 * scale, 0.10, 'rgba(251,191,36,0.62)', 'rgba(253,230,138,0.85)', '#fbbf24');
+        } else if (o.kind === 'overhead') {
+          // Floating drone gate beam — slide under!
+          drawBox3D(x, y - 22 * scale, 50 * scale, 22 * scale, 0.10, 'rgba(192,132,252,0.58)', 'rgba(233,213,255,0.82)', '#c084fc');
+        }
+      }
+
+      // 3D Player craft + shadow + shield aura
+      const pp = project(st.laneX, 0, camTilt);
+      const jump = st.jumpT > 0 ? Math.sin((st.jumpT / 0.56) * Math.PI) * 50 : 0;
+      const sliding = st.slideT > 0;
+      const pw = sliding ? 38 : 30;
+      const ph = sliding ? 18 : 38;
+      // Ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath(); ctx.ellipse(pp.x, pp.y + 2, pw * (0.55 - jump * 0.003), 5, 0, 0, Math.PI * 2); ctx.fill();
+
+      ctx.save();
+      ctx.shadowColor = st.shield ? '#34d399' : accent2;
+      ctx.shadowBlur = st.invulnT > 0 && Math.floor(now / 70) % 2 === 0 ? 4 : 18;
+      drawBox3D(pp.x, pp.y - jump, pw, ph, 0.08, accent, accent2, '#ffffff');
+      ctx.restore();
+      if (st.shield) {
+        ctx.strokeStyle = 'rgba(52,211,153,0.85)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(pp.x, pp.y - ph / 2 - jump, 26, 0, Math.PI * 2); ctx.stroke();
+      }
+
+      uiTick += dt;
+      if (uiTick > 0.12) {
+        uiTick = 0;
+        setDisplay({ score: st.score, coins: st.coins, combo: st.combo, shield: st.shield, over: st.over });
+      }
+      if (st.over && !counted.current) {
+        counted.current = true;
+        if (paceRef.current === 1) onScore(st.score);
+        addXp(Math.min(20, Math.floor(st.score / 80) + 3), '3D Runner');
+        setDisplay({ score: st.score, coins: st.coins, combo: st.combo, shield: false, over: true });
+        setRunning(false);
+      }
+      rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [running, onScore]);
+
+  const restart = () => { stateRef.current = newRunner(); counted.current = false; setDisplay({ score: 0, coins: 0, combo: 1, shield: false, over: false }); setRunning(true); };
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <Chip tone="accent">score {display.score}</Chip>
+          <Chip tone="info">orbs {display.coins} · ×{display.combo}</Chip>
+          {display.shield && <Chip tone="ok">SHIELD</Chip>}
+        </div>
+        <Chip>best {Math.max(best, display.score)}</Chip>
+      </div>
+      <div className="relative"
+        onTouchStart={e => { touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
+        onTouchEnd={e => {
+          if (!touchRef.current) return;
+          const dx = e.changedTouches[0].clientX - touchRef.current.x, dy = e.changedTouches[0].clientY - touchRef.current.y;
+          if (Math.abs(dx) < 22 && Math.abs(dy) < 22) { act('j'); return; }
+          if (dy < -26) act('j');
+          else if (dy > 26) act('s');
+          else if (Math.abs(dx) >= 22) act(dx > 0 ? 'r' : 'l');
+        }}>
+        <canvas ref={canvasRef} className="w-full rounded-xl border border-white/10" style={{ height: 310 }} aria-label="3D runner game" />
+        {(!running || display.over) && (
+          <div className="absolute inset-0 grid place-items-center rounded-xl bg-black/75 p-4">
+            <div className="text-center">
+              <p className="text-[16px] font-bold">{display.over ? `Crashed — ${display.score}` : 'NOVA 3D Runner'}</p>
+              <p className="mb-2 mt-1 text-[10px] leading-relaxed text-[var(--muted)]">Red blocks: dodge · Amber bars: jump ↑ · Violet beams: slide ↓ · Cyan orbs &amp; green shield</p>
+              <div className="mb-2 flex justify-center gap-1.5">
+                {([['Relaxed', 0.8], ['Normal', 1], ['Fast', 1.25]] as const).map(([label, v]) => (
+                  <button key={label} onClick={() => setPace(v)} aria-pressed={pace === v} className={cn('min-h-9 rounded-lg border px-2.5 text-[10.5px] font-bold', pace === v ? 'grad border-transparent text-white' : 'border-white/15 text-[var(--muted)]')}>{label}</button>
+                ))}
+              </div>
+              {pace !== 1 && <p className="mb-2 text-[9px] text-[var(--muted)]">Only Normal pace counts toward your best score.</p>}
+              <Btn small variant="grad" onClick={display.over ? restart : () => setRunning(true)}><Play size={12} /> {display.over ? 'Run again' : 'Start 3D run'}</Btn>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="mx-auto mt-3 grid max-w-[320px] grid-cols-4 gap-1.5">
+        <Btn onClick={() => act('l')} ariaLabel="Lane left"><ArrowLeft size={16} /></Btn>
+        <Btn variant="soft" onClick={() => act('j')} ariaLabel="Jump"><ArrowUp size={16} /></Btn>
+        <Btn variant="soft" onClick={() => act('s')} ariaLabel="Slide"><ArrowDown size={16} /></Btn>
+        <Btn onClick={() => act('r')} ariaLabel="Lane right"><ArrowRight size={16} /></Btn>
+      </div>
+    </div>
+  );
+}
+
+/* ── 9. Minesweeper ──────────────────────────────────────────────────────── */
+function MinesweeperGame({ onWin, best }: { onWin: (sec: number) => void; best: number }) {
+  const [size, setSize] = useState<8 | 9>(8);
+  const [board, setBoard] = useState<MineBoard>(() => newMines(8, 10));
+  const [flagMode, setFlagMode] = useState(false);
+  const [sec, setSec] = useState(0);
+  const wonReported = useRef(false);
+
+  useEffect(() => {
+    if (!board.seeded || board.status !== 'play') return;
+    const t = setInterval(() => setSec(s => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [board.seeded, board.status]);
+
+  useEffect(() => {
+    if (board.status === 'won' && !wonReported.current) {
+      wonReported.current = true;
+      onWin(Math.max(1, sec));
+      addXp(25, 'Minesweeper win');
+      window.dispatchEvent(new CustomEvent('nova:confetti'));
+    }
+  }, [board.status, sec, onWin]);
+
+  const reset = (nextSize: 8 | 9 = size) => {
+    setSize(nextSize);
+    setBoard(newMines(nextSize, nextSize === 8 ? 10 : 12));
+    setSec(0);
+    wonReported.current = false;
+  };
+  const flagsPlaced = board.cells.filter(c => c.flagged).length;
+  const tap = (idx: number) => {
+    if (board.status !== 'play') return;
+    haptic(6);
+    setBoard(b => (flagMode ? toggleMineFlag(b, idx) : revealMineCell(b, idx)));
+  };
+
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+        <Chip tone={board.status === 'won' ? 'ok' : board.status === 'lost' ? 'bad' : 'accent'}>
+          {board.status === 'won' ? `Cleared in ${sec}s!` : board.status === 'lost' ? 'Boom · try again' : `Mines left: ${board.mines - flagsPlaced}`}
+        </Chip>
+        <div className="flex items-center gap-1.5">
+          <Chip>{sec}s</Chip>
+          {best > 0 && <Chip>best {best}s</Chip>}
+        </div>
+      </div>
+      <div className="mb-2 flex gap-1.5">
+        <Btn small variant={flagMode ? 'grad' : 'soft'} className="flex-1" onClick={() => setFlagMode(f => !f)}>
+          <Flag size={12} /> {flagMode ? 'Mode: Flag ⚑' : 'Mode: Dig'}
+        </Btn>
+        <Btn small variant={size === 8 ? 'grad' : 'ghost'} onClick={() => reset(8)}>8×8</Btn>
+        <Btn small variant={size === 9 ? 'grad' : 'ghost'} onClick={() => reset(9)}>9×9</Btn>
+        <Btn small onClick={() => reset(size)}><RotateCcw size={12} /></Btn>
+      </div>
+      <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${board.size}, minmax(0, 1fr))` }}>
+        {board.cells.map((cell, idx) => (
+          <button
+            key={idx}
+            onClick={() => tap(idx)}
+            onContextMenu={e => { e.preventDefault(); setBoard(b => toggleMineFlag(b, idx)); }}
+            className={cn(
+              'grid aspect-square place-items-center rounded-md border text-[12px] font-bold transition',
+              cell.open
+                ? cell.mine ? 'border-[var(--bad)] bg-[var(--bad)]/20 text-[var(--bad)]' : 'border-white/[.06] bg-white/[.03] text-[var(--accent-2)]'
+                : 'border-white/15 bg-white/[.08]',
+            )}
+          >
+            {cell.open ? (cell.mine ? '✹' : cell.adj > 0 ? cell.adj : '') : cell.flagged ? '⚑' : ''}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ── 10. Connect 4 vs AI ─────────────────────────────────────────────────── */
+function Connect4Game({ onWin }: { onWin: () => void }) {
+  const [board, setBoard] = useState<C4Cell[][]>(newC4Board);
+  const [busy, setBusy] = useState(false);
+  const win = useMemo(() => findC4Winner(board), [board]);
+  const full = useMemo(() => board[0].every(c => c !== 0), [board]);
+
+  const playCol = (col: number) => {
+    if (busy || win || full) return;
+    const mv = dropC4(board, col, 1);
+    if (!mv) return;
+    haptic(8);
+    setBoard(mv.next);
+    const huWin = findC4Winner(mv.next);
+    if (huWin?.winner === 1) {
+      onWin();
+      addXp(25, 'Connect 4 win');
+      window.dispatchEvent(new CustomEvent('nova:confetti'));
+      return;
+    }
+    if (mv.next[0].every(c => c !== 0)) return;
+    setBusy(true);
+    setTimeout(() => {
+      const aiCol = bestC4Col(mv.next);
+      if (aiCol >= 0) {
+        const aiMv = dropC4(mv.next, aiCol, 2);
+        if (aiMv) setBoard(aiMv.next);
+      }
+      setBusy(false);
+    }, 280);
+  };
+
+  const reset = () => { setBoard(newC4Board()); setBusy(false); };
+  const isWinCell = (r: number, c: number) => win?.cells.some(([wr, wc]) => wr === r && wc === c);
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between">
+        <Chip tone={win?.winner === 1 ? 'ok' : win?.winner === 2 ? 'bad' : 'accent'}>
+          {win?.winner === 1 ? 'You connect 4 — win!' : win?.winner === 2 ? 'AI connects 4' : full ? 'Draw board' : busy ? 'AI thinking…' : 'Tap any column (You: cyan)'}
+        </Chip>
+        <Btn small onClick={reset}><RotateCcw size={12} /> New</Btn>
+      </div>
+      <div className="bento grid grid-cols-7 gap-1.5 p-2.5">
+        {board.map((row, r) => row.map((cell, c) => (
+          <button
+            key={`${r}-${c}`}
+            onClick={() => playCol(c)}
+            aria-label={`Column ${c + 1} row ${r + 1}`}
+            className={cn(
+              'aspect-square rounded-full border transition',
+              isWinCell(r, c) ? 'ring-2 ring-white' : '',
+              cell === 1 ? 'border-[var(--accent-2)] bg-[var(--accent-2)]' : cell === 2 ? 'border-[#fb7185] bg-[#fb7185]' : 'border-white/10 bg-[#07090e]',
+            )}
+          />
+        )))}
+      </div>
+    </div>
+  );
+}
+
+/* ── 11. Sudoku (Seeded 6x6 & 9x9) ───────────────────────────────────────── */
+function SudokuGame({ onWin }: { onWin: () => void }) {
+  const [size, setSize] = useState<6 | 9>(6);
+  const [seed, setSeed] = useState(1);
+  const puzzle = useMemo(() => generateSudoku(size, seed, 'easy'), [size, seed]);
+  const [grid, setGrid] = useState<number[]>(() => puzzle.clues);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [solved, setSolved] = useState(false);
+
+  const newGame = (nextSize: 6 | 9 = size, nextSeed = seed + 1) => {
+    setSize(nextSize);
+    setSeed(nextSeed);
+    const p = generateSudoku(nextSize, nextSeed, 'easy');
+    setGrid(p.clues);
+    setSelected(null);
+    setSolved(false);
+  };
+
+  const enterNum = (n: number) => {
+    if (selected === null || puzzle.clues[selected] !== 0 || solved) return;
+    const next = [...grid];
+    next[selected] = n;
+    setGrid(next);
+    haptic(6);
+    if (next.every((val, i) => val === puzzle.solution[i])) {
+      setSolved(true);
+      onWin();
+      addXp(size === 9 ? 40 : 25, 'Sudoku solved');
+      window.dispatchEvent(new CustomEvent('nova:confetti'));
+    }
+  };
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <Chip tone={solved ? 'ok' : 'accent'}>{solved ? 'Sudoku solved!' : `${size}×${size} puzzle #${seed}`}</Chip>
+        <div className="flex gap-1.5">
+          <Btn small variant={size === 6 ? 'grad' : 'ghost'} onClick={() => newGame(6, seed + 1)}>6×6</Btn>
+          <Btn small variant={size === 9 ? 'grad' : 'ghost'} onClick={() => newGame(9, seed + 1)}>9×9</Btn>
+          <Btn small onClick={() => newGame(size, seed + 1)}><RotateCcw size={12} /></Btn>
+        </div>
+      </div>
+      <div className="bento grid gap-0.5 p-1.5" style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}>
+        {grid.map((val, idx) => {
+          const r = Math.floor(idx / size), c = idx % size;
+          const fixed = puzzle.clues[idx] !== 0;
+          const wrong = !fixed && val !== 0 && val !== puzzle.solution[idx];
+          const thickR = (r + 1) % puzzle.boxR === 0 && r < size - 1;
+          const thickC = (c + 1) % puzzle.boxC === 0 && c < size - 1;
+          return (
+            <button
+              key={idx}
+              onClick={() => setSelected(idx)}
+              className={cn(
+                'grid aspect-square place-items-center rounded text-[13px] font-bold transition',
+                selected === idx ? 'ring-2 ring-[var(--accent-2)] bg-[var(--accent)]/25' : fixed ? 'bg-white/[.08] text-white' : 'bg-white/[.02] text-[var(--accent-2)]',
+                wrong && 'text-[var(--bad)]',
+                thickR && 'mb-1',
+                thickC && 'mr-1',
+              )}
+            >
+              {val || ''}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
+        {Array.from({ length: size }, (_, i) => i + 1).map(n => (
+          <button key={n} onClick={() => enterNum(n)} className="bento bento-tile h-10 min-w-9 flex-1 text-[13px] font-bold">{n}</button>
+        ))}
+        <button onClick={() => enterNum(0)} className="bento h-10 px-3 text-[11px] font-semibold text-[var(--muted)]">Erase</button>
+      </div>
+    </div>
+  );
+}
+
+/* ── 12. Simon Echo (Audio + Light Sequence) ─────────────────────────────── */
+const SIMON_PADS = [
+  { label: 'Violet', color: '#8b5cf6', freq: 261.63 },
+  { label: 'Cyan', color: '#22d3ee', freq: 329.63 },
+  { label: 'Amber', color: '#f59e0b', freq: 392.0 },
+  { label: 'Mint', color: '#34d399', freq: 523.25 },
+];
+
+function playTone(freq: number) {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.14, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 0.23);
+  } catch { /* silent fallback */ }
+}
+
+function SimonEchoGame({ onBest, best }: { onBest: (n: number) => void; best: number }) {
+  const [seq, setSeq] = useState<number[]>([]);
+  const [step, setStep] = useState(0);
+  const [lit, setLit] = useState<number | null>(null);
+  const [phase, setPhase] = useState<'idle' | 'show' | 'turn' | 'over'>('idle');
+
+  const playSeq = (nextSeq: number[]) => {
+    setPhase('show');
+    setStep(0);
+    nextSeq.forEach((pad, idx) => {
+      setTimeout(() => { setLit(pad); playTone(SIMON_PADS[pad].freq); }, idx * 420 + 180);
+      setTimeout(() => { setLit(null); if (idx === nextSeq.length - 1) setPhase('turn'); }, idx * 420 + 420);
+    });
+  };
+
+  const start = () => {
+    const first = [Math.floor(Math.random() * 4)];
+    setSeq(first);
+    playSeq(first);
+  };
+
+  const press = (pad: number) => {
+    if (phase !== 'turn') return;
+    setLit(pad);
+    playTone(SIMON_PADS[pad].freq);
+    setTimeout(() => setLit(null), 180);
+    if (seq[step] !== pad) {
+      setPhase('over');
+      onBest(Math.max(0, seq.length - 1));
+      haptic(40);
+      return;
+    }
+    const nextStep = step + 1;
+    if (nextStep >= seq.length) {
+      const score = seq.length;
+      onBest(score);
+      if (score % 3 === 0) addXp(10, 'Simon Echo');
+      const nextSeq = [...seq, Math.floor(Math.random() * 4)];
+      setSeq(nextSeq);
+      setTimeout(() => playSeq(nextSeq), 450);
+    } else {
+      setStep(nextStep);
+    }
+  };
+
+  return (
+    <div>
+      <div className="mb-3 flex items-center justify-between">
+        <Chip tone={phase === 'over' ? 'bad' : 'accent'}>
+          {phase === 'idle' ? 'Press Start to watch pattern' : phase === 'show' ? 'Watch sequence…' : phase === 'turn' ? `Repeat (${step + 1}/${seq.length})` : `Game over · streak ${Math.max(0, seq.length - 1)}`}
+        </Chip>
+        <Chip><Sparkles size={11} className="mr-1 inline" />best {best}</Chip>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        {SIMON_PADS.map((p, idx) => (
+          <button
+            key={p.label}
+            onClick={() => press(idx)}
+            disabled={phase !== 'turn'}
+            aria-label={`${p.label} pad`}
+            className="bento grid h-28 place-items-center text-[13px] font-bold transition-transform active:scale-95"
+            style={{
+              background: lit === idx ? p.color : `color-mix(in srgb, ${p.color} 22%, transparent)`,
+              borderColor: lit === idx ? '#fff' : p.color,
+              color: lit === idx ? '#07090e' : '#fff',
+            }}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <Btn variant="grad" className="mt-3 w-full" onClick={start} disabled={phase === 'show'}>
+        <Play size={13} /> {phase === 'idle' ? 'Start game' : 'Restart'}
+      </Btn>
+    </div>
+  );
+}
+
+/* ── Block Smash (8×8 polyomino puzzle) ─────────────────────────────────── */
+function BlockSmashGame({ onBest, best }: { onBest: (score: number) => void; best: number }) {
+  const [grid, setGrid] = useState<BlockGrid>(emptyBlockGrid);
+  const [tray, setTray] = useState<(BlockShape | null)[]>(drawBlockTray);
+  const [pickedIdx, setPickedIdx] = useState<number>(0);
+  const [hoverCell, setHoverCell] = useState<[number, number] | null>(null);
+  const [score, setScore] = useState(0);
+  const [combo, setCombo] = useState(0);
+  const [over, setOver] = useState(false);
+
+  const selectedShape = pickedIdx >= 0 ? tray[pickedIdx] : null;
+  const previewSet = new Set<string>();
+  let previewValid = false;
+  if (selectedShape && hoverCell) {
+    previewValid = canPlaceBlock(grid, selectedShape, hoverCell[0], hoverCell[1]);
+    for (const [dr, dc] of selectedShape.cells) {
+      const r = hoverCell[0] + dr, c = hoverCell[1] + dc;
+      if (r >= 0 && r < BS_SIZE && c >= 0 && c < BS_SIZE) previewSet.add(`${r}:${c}`);
+    }
+  }
+
+  const reset = () => {
+    setGrid(emptyBlockGrid());
+    setTray(drawBlockTray());
+    setPickedIdx(0);
+    setHoverCell(null);
+    setScore(0);
+    setCombo(0);
+    setOver(false);
+  };
+
+  const placeAt = (row: number, col: number) => {
+    if (over || !selectedShape) return;
+    const res = placeBlockOnGrid(grid, selectedShape, row, col, combo);
+    if (!res) { haptic(25); return; }
+    haptic(res.clearedLines > 0 ? 18 : 8);
+    const nextScore = score + res.points;
+    setGrid(res.nextGrid);
+    setScore(nextScore);
+    setCombo(res.nextCombo);
+    if (nextScore > best) onBest(nextScore);
+    if (res.clearedLines > 1) addXp(res.clearedLines * 3, 'Block Smash combo');
+
+    const nextTray = tray.map((s, i) => (i === pickedIdx ? null : s));
+    const refill = nextTray.every(s => s === null) ? drawBlockTray() : nextTray;
+    setTray(refill);
+    const firstAvail = refill.findIndex(s => s !== null);
+    setPickedIdx(firstAvail);
+    setHoverCell(null);
+    if (!anyMoveLeft(res.nextGrid, refill)) {
+      setOver(true);
+      if (nextScore >= 80) addXp(10, 'Block Smash');
+    }
+  };
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <Chip tone={over ? 'bad' : 'accent'}>Score {score}{combo > 1 ? ` · ${combo}× Combo` : ''}</Chip>
+        <Chip><Sparkles size={11} className="mr-1 inline" />best {Math.max(best, score)}</Chip>
+        <Btn small onClick={reset}><RotateCcw size={12} /> New</Btn>
+      </div>
+      <div
+        className="mx-auto grid w-full max-w-[330px] gap-1 rounded-2xl border border-white/10 bg-black/35 p-2"
+        style={{ gridTemplateColumns: `repeat(${BS_SIZE}, minmax(0, 1fr))` }}
+        onMouseLeave={() => setHoverCell(null)}
+        aria-label="Block Smash board"
+      >
+        {grid.map((line, r) => line.map((cell, c) => {
+          const isPrev = previewSet.has(`${r}:${c}`);
+          return (
+            <button
+              key={`${r}-${c}`}
+              type="button"
+              onMouseEnter={() => setHoverCell([r, c])}
+              onClick={() => placeAt(r, c)}
+              aria-label={`Board cell row ${r + 1} col ${c + 1}`}
+              className="aspect-square w-full rounded-md border transition-transform active:scale-95"
+              style={{
+                background: cell
+                  ? cell
+                  : isPrev
+                    ? (previewValid ? 'color-mix(in srgb, var(--accent-2) 50%, transparent)' : 'color-mix(in srgb, var(--bad) 45%, transparent)')
+                    : 'rgba(255,255,255,0.04)',
+                borderColor: cell ? 'rgba(255,255,255,0.28)' : isPrev ? 'var(--accent-2)' : 'rgba(255,255,255,0.07)',
+                boxShadow: cell ? `inset 0 2px 4px rgba(255,255,255,0.25), 0 2px 6px ${cell}44` : undefined,
+              }}
+            />
+          );
+        }))}
+      </div>
+
+      <p className="mt-2.5 text-center text-[9.5px] text-[var(--muted)]">
+        Pick a shape below, then tap its top-left target cell on the 8×8 board. Full rows or columns smash!
+      </p>
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {tray.map((shape, idx) => (
+          <button
+            key={idx}
+            type="button"
+            disabled={!shape || over}
+            onClick={() => setPickedIdx(idx)}
+            aria-label={shape ? `Select ${shape.label} block` : 'Empty slot'}
+            className={cn(
+              'bento flex min-h-[76px] flex-col items-center justify-center gap-1 p-2 transition',
+              pickedIdx === idx && shape ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/50' : '',
+              !shape ? 'opacity-25' : '',
+            )}
+          >
+            {shape ? (
+              <>
+                <div className="grid gap-0.5" style={{ gridTemplateColumns: `repeat(${Math.max(...shape.cells.map(x => x[1])) + 1}, 12px)` }}>
+                  {Array.from({ length: Math.max(...shape.cells.map(x => x[0])) + 1 }).map((_, sr) =>
+                    Array.from({ length: Math.max(...shape.cells.map(x => x[1])) + 1 }).map((__, sc) => {
+                      const filled = shape.cells.some(([rr, cc]) => rr === sr && cc === sc);
+                      return (
+                        <span
+                          key={`${sr}-${sc}`}
+                          className="h-3 w-3 rounded-[3px]"
+                          style={{ background: filled ? shape.color : 'transparent' }}
+                        />
+                      );
+                    }),
+                  )}
+                </div>
+                <span className="text-[8.5px] font-bold text-[var(--muted)]">{shape.label}</span>
+              </>
+            ) : (
+              <span className="text-[9px] text-[var(--muted)]">Used</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {over && (
+        <div className="bento-hero anim-pop mt-3 p-4 text-center">
+          <p className="text-[16px] font-bold text-[var(--bad)]">No moves remaining!</p>
+          <p className="mt-1 text-[11px] text-[var(--muted)]">Final score: <b>{score}</b> · Personal best: <b>{Math.max(best, score)}</b></p>
+          <Btn variant="grad" small className="mt-2.5" onClick={reset}><RotateCcw size={12} /> Play again</Btn>
+        </div>
+      )}
+    </div>
+  );
+}

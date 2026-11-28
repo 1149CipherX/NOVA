@@ -1,0 +1,15 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const data = fs.readFileSync(new URL('../src/data/officialPaperSources.ts', import.meta.url), 'utf8');
+const exam = fs.readFileSync(new URL('../src/modules/ExamPrep.tsx', import.meta.url), 'utf8');
+const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+assert.match(pkg.version, /^11\.(49|50)(\.\d+)?$/);
+for (const subject of ['Computer Science', 'Physics', 'Mathematics', 'English', 'Urdu', 'Pakistan Studies', 'Tarjuma Quran Majeed']) assert.ok(data.includes(`subject: '${subject}'`), `missing official source slot: ${subject}`);
+assert.match(data, /www\.fbise\.edu\.pk/);
+assert.match(data, /AllOldPapersHSSC2\.php/);
+assert.match(data, /curriculum_model_paper\.php/);
+assert.match(exam, /id: 'official', label: 'Official papers'/);
+assert.match(exam, /OFFICIAL_PAPER_SOURCES\.map/);
+assert.match(exam, /not past-paper predictions/);
+assert.match(exam, /Annual 2026 onward/);
+console.log('Official FBISE paper-source library smoke test passed.');

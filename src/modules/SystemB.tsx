@@ -1,0 +1,746 @@
+import { Settings2, Link2, Settings as SettingsIcon, Play, Pause, RotateCcw, Plus, Trash2, WifiOff, Wifi, Star, Lock, Volume2, VolumeX, Fingerprint, Sliders } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { allNovaKeys, applySettings, clearCache, DEFAULT_EXPERIMENTAL, getPreRestoreMeta, getSettings, getStorageSafetyStatus, keyBytes, NOVA_SCHEMA_VERSION, saveSettings, storageBlocked, storageHealth, THEMES, type BackupInspection, type ContentMode, type NovaSettings, type PreRestoreSnapshot } from '@/lib/storage';
+import { getIdbDatasetSummary, getStoragePersistenceInfo, loadManualCheckpointFromIdb, wipeIdbDatasets, type IdbDatasetSummary, type StoragePersistenceInfo } from '@/lib/idbDatasets';
+import { wipeSubjectFiles } from '@/lib/subjectFiles';
+import { wipeLifeAudioBlobs } from '@/lib/lifeOsAudio';
+import { addReminder, detectBridge, getEventTriggers, getLiveBatteryInfo, getReminders, getSmartNudgePrefs, hydrateReminderEngine, syncNativeReminders, type EventTriggerRule, type Reminder, type SmartNudgePref } from '@/lib/reminders';
+import { wipeMedia } from '@/lib/mediaPlayer';
+import { removeAvatar, useAvatarUrl } from '@/lib/profile';
+import { APP_LOCK_SECURITY_NOTE, biometricSupported, disableAppLock, getAppLock, isWebCryptoSubtleAvailable, LOCK_QUESTIONS, registerBiometricCredential, saveAppLock, updateAppLockOptions, type AppLockKind } from '@/lib/appLock';
+import { detectAndroidCapabilities, getNativeBatteryInfo, getNativeDeviceInfo, getNativeNetworkStatus, openExternalUrl } from '@/lib/androidBridge';
+import { PatternPad } from '@/components/AppLockGate';
+import { NovaLoadingScreen } from '@/components/LoadingScreen';
+import { USEFUL_LINKS, VERIFIED_LINKS } from '@/data/knowledge';
+import { MODULES, resolvedModeSet } from './registry';
+import { addXp } from '@/lib/xp';
+import { dayKey, fmtBytes, fmtClock, toast, uid } from '@/lib/utils';
+import { Accordion, Btn, Chip, Modal, ModuleShell, Slider, Tabs, Toggle, useLocalState, type ModuleProps } from '@/components/ui';
+import { cn } from '@/utils/cn';
+import { auditContent } from '@/lib/contentAudit';
+import { ActivityHub } from './Activity';
+import { SettingsExperimentsSection } from './settings/SettingsExperimentsSection';
+import { SettingsNotificationsSection } from './settings/SettingsNotificationsSection';
+import { SettingsBackupSection } from './settings/SettingsBackupSection';
+export { LiveEarth } from './LiveEarth';
+
+/* ================= System & Habits ================= */
+export function SystemHabits({ onBack, target }: ModuleProps) {
+  const [tab, setTab] = useState<'pomodoro' | 'habits' | 'activity' | 'device'>(target === 'activity' ? 'activity' : 'pomodoro');
+  return (
+    <ModuleShell title="System & Habits" sub="Focus timer · habit matrix · device" onBack={onBack} icon={<Settings2 size={17} />}>
+      <Tabs tabs={[{ id: 'pomodoro', label: 'Pomodoro' }, { id: 'habits', label: 'Habits' }, { id: 'activity', label: 'Activity' }, { id: 'device', label: 'Device' }]} active={tab} onChange={setTab} />
+      {tab === 'pomodoro' && <Pomodoro />}
+      {tab === 'habits' && <Habits />}
+      {tab === 'activity' && <ActivityHub />}
+      {tab === 'device' && <DeviceInfo />}
+    </ModuleShell>
+  );
+}
+function Pomodoro() {
+  const [workMin, setWorkMin] = useState(25);
+  const [breakMin, setBreakMin] = useState(5);
+  const [mode, setMode] = useState<'work' | 'break'>('work');
+  const [left, setLeft] = useState(25 * 60);
+  const [running, setRunning] = useState(false);
+  const [ambient, setAmbient] = useState(false);
+  const audioRef = useRef<{ ctx: AudioContext; stop: () => void } | null>(null);
+  const [stats, setStats] = useLocalState('nova_pomo_stats', { day: dayKey(), count: 0, totalMin: 0 });
+  const todayCount = stats.day === dayKey() ? stats.count : 0;
+
+  useEffect(() => {
+    if (!ambient) {
+      audioRef.current?.stop();
+      audioRef.current = null;
+      return;
+    }
+    try {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AC();
+      const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < data.length; i++) {
+        const white = Math.random() * 2 - 1;
+        lastOut = (lastOut + 0.03 * white) / 1.03;
+        data[i] = lastOut * 2.2;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 520;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.25;
+      src.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+      src.start();
+      audioRef.current = { ctx, stop: () => { try { src.stop(); void ctx.close(); } catch { /* ignore */ } } };
+    } catch { setAmbient(false); }
+    return () => { audioRef.current?.stop(); audioRef.current = null; };
+  }, [ambient]);
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setLeft(l => {
+      if (l > 1) return l - 1;
+      clearInterval(t);
+      setRunning(false);
+      if (mode === 'work') {
+        const s = stats.day === dayKey() ? stats : { day: dayKey(), count: 0, totalMin: 0 };
+        setStats({ day: dayKey(), count: s.count + 1, totalMin: s.totalMin + workMin });
+        addXp(10, 'Pomodoro completed');
+        toast('Focus block complete · +10 XP', { body: `Break for ${breakMin} minutes — stand up, water, eyes far away.`, urgency: 'hard' });
+        setMode('break');
+        return breakMin * 60;
+      }
+      toast('Break over', { body: 'Ready for another block? No pressure — start when you are.' });
+      setMode('work');
+      return workMin * 60;
+    }), 1000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, mode, workMin, breakMin]);
+  const total = (mode === 'work' ? workMin : breakMin) * 60;
+  const frac = left / total;
+  const C = 2 * Math.PI * 54;
+  return (
+    <div className="flex flex-col items-center">
+      <Chip tone={mode === 'work' ? 'accent' : 'ok'} className="mb-3">{mode === 'work' ? 'Focus block' : 'Break'} · {todayCount} today · {stats.day === dayKey() ? stats.totalMin : 0} min total</Chip>
+      <div className="relative mb-3">
+        <svg width="200" height="200" viewBox="0 0 120 120" aria-label="Pomodoro progress ring">
+          <circle cx="60" cy="60" r="54" fill="none" stroke="rgba(255,255,255,.07)" strokeWidth="5" />
+          <circle cx="60" cy="60" r="54" fill="none" stroke={mode === 'work' ? 'var(--accent)' : 'var(--ok)'} strokeWidth="5" strokeLinecap="round"
+            strokeDasharray={C} strokeDashoffset={C * (1 - frac)} transform="rotate(-90 60 60)" style={{ transition: 'stroke-dashoffset 1s linear' }} />
+        </svg>
+        <div className="absolute inset-0 grid place-items-center">
+          <div className="text-center">
+            <p className="text-[34px] font-bold tabular">{fmtClock(left)}</p>
+            <p className="text-[9px] uppercase tracking-widest text-[var(--muted)]">{running ? 'running' : 'paused'}</p>
+          </div>
+        </div>
+      </div>
+      <div className="mb-3 flex flex-wrap gap-2">
+        <Btn variant="grad" onClick={() => setRunning(!running)}>{running ? <Pause size={14} /> : <Play size={14} />} {running ? 'Pause' : 'Start'}</Btn>
+        <Btn onClick={() => { setRunning(false); setLeft(total); }}><RotateCcw size={13} /> Reset</Btn>
+        <Btn onClick={() => { const m = mode === 'work' ? 'break' : 'work'; setMode(m); setRunning(false); setLeft((m === 'work' ? workMin : breakMin) * 60); }}>Skip → {mode === 'work' ? 'break' : 'focus'}</Btn>
+        <Btn variant={ambient ? 'soft' : 'ghost'} onClick={() => setAmbient(a => !a)} ariaLabel="Toggle ambient brown noise">
+          {ambient ? <Volume2 size={13} /> : <VolumeX size={13} />} {ambient ? 'Rain noise ON' : 'Rain noise'}
+        </Btn>
+      </div>
+      <div className="mb-2 flex w-full gap-1.5">
+        {([['Classic 25/5', 25, 5], ['Deep 50/10', 50, 10], ['Sprint 15/3', 15, 3]] as const).map(([label, w, b]) => (
+          <button key={label} disabled={running} onClick={() => { setWorkMin(w); setBreakMin(b); setMode('work'); setLeft(w * 60); }} aria-pressed={workMin === w && breakMin === b}
+            className={cn('min-h-9 flex-1 rounded-lg border text-[10.5px] font-bold disabled:opacity-40', workMin === w && breakMin === b ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>{label}</button>
+        ))}
+      </div>
+      <div className="bento w-full space-y-2 p-3">
+        <Slider label="Focus minutes" value={workMin} min={10} max={60} step={5} onChange={v => { setWorkMin(v); if (mode === 'work' && !running) setLeft(v * 60); }} />
+        <Slider label="Break minutes" value={breakMin} min={3} max={15} onChange={v => { setBreakMin(v); if (mode === 'break' && !running) setLeft(v * 60); }} />
+      </div>
+      <p className="mt-2 text-center text-[9px] text-[var(--muted)]">While NOVA is open, completion fires an in-app toast. Closed-app alerts need the native bridge (see Settings).</p>
+    </div>
+  );
+}
+interface Habit { id: string; name: string; log: Record<string, boolean> }
+function Habits() {
+  const [habits, setHabits] = useLocalState<Habit[]>('nova_habits', []);
+  const [name, setName] = useState('');
+  const days = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - (6 - i)); return { k: dayKey(d), label: 'SMTWTFS'[d.getDay()], today: i === 6 }; });
+  const toggle = (h: Habit, k: string) => {
+    const on = !h.log[k];
+    setHabits(habits.map(x => x.id === h.id ? { ...x, log: { ...x.log, [k]: on } } : x));
+    if (on && k === dayKey()) addXp(3, 'Habit checked');
+  };
+  const streakOf = (h: Habit) => {
+    let n = 0; const d = new Date();
+    if (!h.log[dayKey(d)]) d.setDate(d.getDate() - 1);
+    while (h.log[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  };
+  return (
+    <div>
+      <form onSubmit={e => { e.preventDefault(); if (name.trim()) { setHabits([...habits, { id: uid(), name: name.trim(), log: {} }]); setName(''); } }} className="mb-3 flex gap-2">
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="New habit (e.g. Fajr on time)" className="field flex-1" aria-label="New habit name" maxLength={32} />
+        <Btn variant="grad" onClick={() => { if (name.trim()) { setHabits([...habits, { id: uid(), name: name.trim(), log: {} }]); setName(''); } }}><Plus size={13} /></Btn>
+      </form>
+      {habits.length === 0 && <p className="bento p-4 text-center text-[11px] text-[var(--muted)]">Add one small habit. One. The matrix grows with you.</p>}
+      <div className="mb-1 grid grid-cols-[1fr_repeat(7,30px)_28px] items-center gap-1 px-1">
+        <span />
+        {days.map(d => <span key={d.k} className={cn('text-center text-[8.5px] font-bold', d.today ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}>{d.label}</span>)}
+        <span />
+      </div>
+      {habits.map(h => (
+        <div key={h.id} className="bento mb-1.5 grid grid-cols-[1fr_repeat(7,30px)_28px] items-center gap-1 p-2">
+          <div className="min-w-0 pr-1">
+            <p className="truncate text-[11px] font-semibold">{h.name}</p>
+            <p className="text-[8.5px] text-[var(--muted)]">{streakOf(h)}-day streak</p>
+          </div>
+          {days.map(d => (
+            <button key={d.k} onClick={() => toggle(h, d.k)} role="checkbox" aria-checked={!!h.log[d.k]} aria-label={`${h.name} on ${d.k}`}
+              className={cn('grid h-[30px] w-[30px] place-items-center rounded-md border text-[11px]', h.log[d.k] ? 'grad border-transparent text-white' : d.today ? 'border-[var(--accent)]/50' : 'border-white/10')}>
+              {h.log[d.k] ? '✓' : ''}
+            </button>
+          ))}
+          <button onClick={() => setHabits(habits.filter(x => x.id !== h.id))} aria-label={`Delete ${h.name}`} className="grid h-8 w-7 place-items-center text-[var(--muted)]"><Trash2 size={12} /></button>
+        </div>
+      ))}
+    </div>
+  );
+}
+function DeviceInfo() {
+  const [estimate, setEstimate] = useState<{ usage: number; quota: number } | null>(null);
+  const [online, setOnline] = useState(navigator.onLine);
+  const [nativeDev, setNativeDev] = useState<{ model?: string; manufacturer?: string; osVersion?: string; platform?: string; webViewVersion?: string } | null>(null);
+  const [nativeBat, setNativeBat] = useState<{ levelPct: number; charging: boolean } | null>(null);
+  const [nativeNet, setNativeNet] = useState<{ connected: boolean; connectionType: string } | null>(null);
+  useEffect(() => {
+    void navigator.storage?.estimate?.().then(e => setEstimate({ usage: e.usage ?? 0, quota: e.quota ?? 0 }));
+    void getNativeDeviceInfo().then(d => { if (d) setNativeDev(d); });
+    void getNativeBatteryInfo().then(b => { if (b) setNativeBat(b); });
+    void getNativeNetworkStatus().then(n => { if (n) setNativeNet(n); });
+    const on = () => setOnline(true), off = () => setOnline(false);
+    window.addEventListener('online', on); window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
+  const lsTotal = allNovaKeys().reduce((a, k) => a + keyBytes(k), 0);
+  const localHealth = storageHealth();
+  const contentHealth = useMemo(() => auditContent(), []);
+  const caps = useMemo(() => detectAndroidCapabilities(), []);
+  const activeBridges = [
+    caps.hasLocalNotifications && 'Notifications',
+    caps.hasNativeBiometric && 'Biometric',
+    caps.hasFilesystem && 'Filesystem',
+    caps.hasFileViewer && 'Viewer',
+    caps.hasBrowserPlugin && 'CustomTab',
+    caps.hasPrivacyScreen && 'PrivacyScreen',
+    caps.hasKeepAwake && 'KeepAwake',
+    caps.hasStatusBar && 'StatusBar',
+    caps.hasShare && 'Share',
+    caps.hasScreenOrientation && 'Orientation',
+  ].filter(Boolean) as string[];
+  const rows: [string, string][] = [
+    ['App version', `v${(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')}`],
+    ['Content bank', `${contentHealth.stats.mcqs} MCQs · ${contentHealth.stats.shortQ + contentHealth.stats.longQ} written · ${contentHealth.ok ? 'verified' : `${contentHealth.issues.length} issue(s)`}`],
+    ['Runtime host', caps.hasCapacitor ? 'Capacitor Android WebView APK' : caps.hasAppMint ? 'AppMint Android APK' : caps.hasWebToApk ? 'WebToApk Hybrid APK' : caps.isAndroidWebView ? 'Android WebView' : 'Desktop / Mobile Browser'],
+    ['Device / OS', nativeDev?.model ? `${nativeDev.manufacturer ? `${nativeDev.manufacturer} ` : ''}${nativeDev.model} · Android ${nativeDev.osVersion ?? ''}${nativeDev.webViewVersion ? ` (WV ${nativeDev.webViewVersion})` : ''}` : navigator.platform || 'unknown'],
+    ['Battery telemetry', nativeBat ? `${nativeBat.levelPct}%${nativeBat.charging ? ' · charging' : ''}` : 'Managed via Event Triggers / Web API'],
+    ['Native APK bridges', activeBridges.length ? activeBridges.join(' · ') : 'WebView / Browser fallbacks'],
+    ['Device memory / Save-Data', `${caps.deviceMemoryGb ? `${caps.deviceMemoryGb} GB RAM` : 'not reported'}${caps.saveData ? ' · Save-Data ON' : ''}${caps.isLowEndDevice ? ' · Lite suggested' : ''}`],
+    ['Network', nativeNet ? `${nativeNet.connected ? 'connected' : 'offline'} (${nativeNet.connectionType})` : online ? 'available · used by online features only' : 'offline · local features still work'],
+    ['Language', navigator.language],
+    ['CPU threads', String(caps.hardwareThreads ?? '—')],
+    ['Screen', `${screen.width}×${screen.height} @ ${window.devicePixelRatio}x`],
+    ['Viewport', `${window.innerWidth}×${window.innerHeight}`],
+    ['NOVA localStorage', fmtBytes(lsTotal)],
+    ['Persistence mode', localHealth.mode === 'persistent' ? 'persistent on this device' : 'session-only fallback'],
+    ['In-memory fallback keys', String(localHealth.memoryKeys)],
+    ['Origin storage estimate', estimate ? `${fmtBytes(estimate.usage)} of ${fmtBytes(estimate.quota)}` : 'unavailable in this WebView'],
+    ['Touch points', String(navigator.maxTouchPoints)],
+    ['Cookies', 'none used'],
+  ];
+  return (
+    <div>
+      <div className={cn('bento mb-3 flex items-center gap-2 p-3', !online && 'border-[color-mix(in_srgb,var(--ok)_40%,transparent)]')}>
+        {online ? <Wifi size={15} className="text-[var(--muted)]" /> : <WifiOff size={15} className="text-[var(--ok)]" />}
+        <p className="text-[11px]">{online ? 'Online features may connect to their named providers when opened or refreshed; core study and local tools stay on-device.' : 'Offline: local study and tools remain available; weather, news, Wikipedia and web pages need a connection.'}</p>
+      </div>
+      <div className="bento divide-y divide-white/[.05]">
+        {rows.map(([l, v]) => <div key={l} className="flex justify-between gap-3 px-3 py-2.5"><span className="text-[10.5px] text-[var(--muted)]">{l}</span><span className="text-right text-[10.5px] font-semibold">{v}</span></div>)}
+      </div>
+      {localHealth.lastError && <p className="mt-2 rounded-lg border border-[color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[color-mix(in_srgb,var(--warn)_8%,transparent)] p-2 text-[9px] leading-relaxed text-[var(--warn)]">Persistent storage is unavailable: {localHealth.lastError}. Export any accessible data before closing this app; memory-fallback changes will be lost when the app closes.</p>}
+      <p className="mt-2 text-[9px] text-[var(--muted)]">User agent: <span className="break-all">{navigator.userAgent}</span></p>
+    </div>
+  );
+}
+
+/* ================= Link directories ================= */
+function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true), off = () => setOnline(false);
+    window.addEventListener('online', on); window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
+  return online;
+}
+const ALL_LINKS = [...USEFUL_LINKS, ...VERIFIED_LINKS.filter(v => !USEFUL_LINKS.some(u => u.url === v.url)).map(v => ({ ...v, c: 'Verified: ' + v.c }))];
+export function UsefulLinks({ onBack }: ModuleProps) {
+  const online = useOnline();
+  const [q, setQ] = useState('');
+  const [cat, setCat] = useState('All');
+  const [pins, setPins] = useLocalState<string[]>('nova_links_pins', []);
+  const togglePin = (url: string) => setPins(p => p.includes(url) ? p.filter(x => x !== url) : [...p, url]);
+  const cats = ['All', ...(pins.length ? ['Pinned'] : []), ...new Set(ALL_LINKS.map(l => l.c))];
+  const list = ALL_LINKS.filter(l => (cat === 'All' || (cat === 'Pinned' ? (pins.length === 0 || pins.includes(l.url)) : l.c === cat)) && (l.t + (l.d ?? '') + l.url).toLowerCase().includes(q.toLowerCase()));
+  return (
+    <ModuleShell title="Useful & Verified Links" sub={`${ALL_LINKS.length} destinations · needs network`} onBack={onBack} icon={<Link2 size={17} />}>
+      <div className={cn('bento mb-3 flex items-center gap-2 p-3', online ? 'border-[color-mix(in_srgb,var(--info)_40%,transparent)]' : 'border-[color-mix(in_srgb,var(--warn)_40%,transparent)]')}>
+        {online ? <Wifi size={15} className="text-[var(--info)]" /> : <WifiOff size={15} className="text-[var(--warn)]" />}
+        <p className="text-[10.5px] leading-snug">{online ? 'You are online — links will open in your browser.' : 'You are offline. Links are saved here, but opening them needs a connection. Everything else in NOVA still works.'}</p>
+      </div>
+      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search links…" className="field mb-2" aria-label="Search links" />
+      <div className="no-scrollbar mb-3 flex gap-1.5 overflow-x-auto">
+        {cats.map(c => <button key={c} onClick={() => setCat(c)} className={cn('min-h-9 shrink-0 rounded-lg border px-3 text-[10.5px] font-bold', cat === c ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>{c}{c !== 'All' && c !== 'Pinned' ? ` · ${ALL_LINKS.filter(l => l.c === c).length}` : ''}</button>)}
+      </div>
+      <p className="mb-2 text-[9px] leading-snug text-[var(--muted)]">{list.length} shown. Sites change over time — if one fails, search its name or try the Wayback Machine. Tap ★ to pin favourites.</p>
+      <div className="space-y-1.5">
+        {list.map(l => (
+          <div key={l.url} className="bento bento-row">
+            <a href={l.url} target="_blank" rel="noopener noreferrer" onClick={e => { e.preventDefault(); void openExternalUrl(l.url); }} className="min-w-0 flex-1" aria-label={`Open ${l.t}`}>
+              <p className="truncate text-[12px] font-semibold text-[var(--accent-2)]">{l.t}</p>
+              <p className="truncate text-[9px] text-[var(--muted)]">{l.d ?? l.url.replace(/^https?:\/\//, '')}</p>
+            </a>
+            <button onClick={() => togglePin(l.url)} aria-label={pins.includes(l.url) ? `Unpin ${l.t}` : `Pin ${l.t}`} aria-pressed={pins.includes(l.url)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg"><Star size={15} className={pins.includes(l.url) ? 'fill-current text-[var(--warn)]' : 'text-[var(--muted)]'} /></button>
+          </div>
+        ))}
+      </div>
+    </ModuleShell>
+  );
+}
+export function SettingsModule({ onBack, target }: ModuleProps) {
+  const [settings, setSettingsState] = useState<NovaSettings>(getSettings);
+  const [backupPass, setBackupPass] = useState('');
+  const [bridge, setBridge] = useState(detectBridge());
+  const [reminders, setReminders] = useState<Reminder[]>(getReminders());
+  const [remTitle, setRemTitle] = useState('Revise physics electrostatics');
+  const [remMin, setRemMin] = useState(30);
+  const [remUrg, setRemUrg] = useState<'soft' | 'hard' | 'emotional'>('soft');
+  const [remModule, setRemModule] = useState('review');
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [idbInfo, setIdbInfo] = useState<IdbDatasetSummary>({ keys: 0, bytes: 0, bootDone: true, lastError: null, state: 'healthy', failedWrites: 0 });
+  const [storageSafety, setStorageSafety] = useState(getStorageSafetyStatus);
+  const [preRestore, setPreRestore] = useState(getPreRestoreMeta);
+  const [editMode, setEditMode] = useState<ContentMode>('study');
+  const [modeSearch, setModeSearch] = useState('');
+  const [lockCfg, setLockCfg] = useState(getAppLock);
+  const [lockKind, setLockKind] = useState<AppLockKind>(() => getAppLock().kind);
+  const [lockSecret, setLockSecret] = useState('');
+  const [lockQ, setLockQ] = useState(() => getAppLock().question || LOCK_QUESTIONS[0]);
+  const [lockA, setLockA] = useState('');
+  const [bioAvail, setBioAvail] = useState(false);
+  const [lockMsg, setLockMsg] = useState<string | null>(null);
+  const [backupStatus, setBackupStatus] = useState<{ ok: boolean; title: string; detail: string } | null>(null);
+  const [backupPreview, setBackupPreview] = useState<BackupInspection | null>(null);
+  const [persistInfo, setPersistInfo] = useState<StoragePersistenceInfo>({ supported: false, persisted: false });
+  const [checkpoint, setCheckpoint] = useState<PreRestoreSnapshot | null>(null);
+  const [nudgePrefs, setNudgePrefs] = useState<Record<string, SmartNudgePref>>(getSmartNudgePrefs);
+  const [eventTriggers, setEventTriggers] = useState<EventTriggerRule[]>(getEventTriggers);
+  const [batInfo, setBatInfo] = useState(getLiveBatteryInfo);
+  const [customBatPct, setCustomBatPct] = useState('26');
+  const [customBatMode, setCustomBatMode] = useState<'battery_drop' | 'battery_charge'>('battery_drop');
+  const [interestTick, setInterestTick] = useState(0);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const avatarUrl = useAvatarUrl();
+  useEffect(() => {
+    hydrateReminderEngine();
+    const refreshIdb = () => {
+      void getIdbDatasetSummary().then(setIdbInfo);
+      void getStoragePersistenceInfo().then(setPersistInfo);
+      void loadManualCheckpointFromIdb().then(setCheckpoint);
+      setStorageSafety(getStorageSafetyStatus());
+    };
+    refreshIdb();
+    void biometricSupported().then(setBioAvail);
+    const onLock = () => setLockCfg(getAppLock());
+    const onInterest = () => setInterestTick(x => x + 1);
+    const sync = () => {
+      setReminders(getReminders());
+      setEventTriggers(getEventTriggers());
+      setBatInfo(getLiveBatteryInfo());
+      setBridge(detectBridge());
+      setPreRestore(getPreRestoreMeta());
+      refreshIdb();
+    };
+    const batTimer = window.setInterval(() => setBatInfo(getLiveBatteryInfo()), 10000);
+    window.addEventListener('nova:ls', sync);
+    window.addEventListener('nova:idb-status', refreshIdb);
+    window.addEventListener('nova:reminder', sync);
+    window.addEventListener('nova:lock-change', onLock);
+    window.addEventListener('nova:interests', onInterest);
+    return () => {
+      window.clearInterval(batTimer);
+      window.removeEventListener('nova:ls', sync);
+      window.removeEventListener('nova:idb-status', refreshIdb);
+      window.removeEventListener('nova:reminder', sync);
+      window.removeEventListener('nova:lock-change', onLock);
+      window.removeEventListener('nova:interests', onInterest);
+    };
+  }, []);
+  const update = (patch: Partial<NovaSettings>) => {
+    const next = { ...settings, ...patch };
+    setSettingsState(next); saveSettings(next);
+  };
+  const exp = { ...DEFAULT_EXPERIMENTAL, ...(settings.experimental ?? {}) };
+  const updateExp = (patch: Partial<typeof DEFAULT_EXPERIMENTAL>) => update({ experimental: { ...exp, ...patch } });
+  const scheduleTest = async () => {
+    addReminder({ title: 'NOVA test reminder', body: 'Notification delivery active — scheduled background and foreground alerts work on your device.', at: new Date(Date.now() + 60000).toISOString(), urgency: 'soft', moduleId: 'settings', target: 'reminders' });
+    const kind = await syncNativeReminders();
+    setReminders(getReminders());
+    toast('Test scheduled · 1 minute', {
+      body: kind === 'capacitor' ? 'We registered this with Capacitor LocalNotifications for closed-app alarms.' : kind === 'web' ? 'We scheduled a background notification while NOVA stays open or minimized. Add .ics Calendar Alarm for closed-app alarms.' : 'Scheduled in NOVA for active/background sessions. Export a .ics Calendar Alarm if you swipe the APK closed.',
+      urgency: 'hard', moduleId: 'settings', target: 'reminders',
+    });
+  };
+  return (
+    <ModuleShell title="Settings" sub="Themes · access · data · reminders" onBack={onBack} icon={<SettingsIcon size={17} />}>
+      <Accordion title="Appearance & themes" defaultOpen={target === 'theme'}>
+        {(() => {
+          const darkThemes = THEMES.filter(t => t.mode === 'dark');
+          const lightThemes = THEMES.filter(t => t.mode === 'light');
+          const curTheme = THEMES.find(t => t.id === settings.theme);
+          return (
+            <>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="micro">Theme mode · {curTheme?.mode === 'light' ? 'Light' : 'Dark'}</span>
+                <div className="flex gap-1">
+                  <button
+                    onClick={() => update({ theme: 'nebula' })}
+                    className={cn('rounded-lg border px-2 py-1 text-[9px] font-bold', curTheme?.mode !== 'light' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-white/10 text-[var(--muted)]')}
+                  >
+                    Dark ({darkThemes.length})
+                  </button>
+                  <button
+                    onClick={() => update({ theme: 'daylight' })}
+                    className={cn('rounded-lg border px-2 py-1 text-[9px] font-bold', curTheme?.mode === 'light' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-white/10 text-[var(--muted)]')}
+                  >
+                    Light ({lightThemes.length})
+                  </button>
+                </div>
+              </div>
+              <p className="micro mb-1">Dark themes</p>
+              <div className="mb-2.5 grid grid-cols-5 gap-1.5">
+                {darkThemes.map(t => (
+                  <button key={t.id} onClick={() => update({ theme: t.id })} aria-label={`${t.name} theme`}
+                    className={cn('flex min-h-[48px] flex-col items-center justify-end gap-1 rounded-xl border-2 p-1.5', settings.theme === t.id ? 'border-[var(--accent)]' : 'border-white/10')}
+                    style={{ background: `linear-gradient(135deg, ${t.bg}, ${t.a}33)` }}>
+                    <span className="h-3.5 w-3.5 rounded-full" style={{ background: `linear-gradient(135deg, ${t.a}, ${t.b})` }} />
+                    <span className="truncate w-full text-center text-[7.5px] font-bold text-[#e8ebf4]">{t.name}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="micro mb-1">Light themes</p>
+              <div className="mb-3 grid grid-cols-4 gap-1.5">
+                {lightThemes.map(t => (
+                  <button key={t.id} onClick={() => update({ theme: t.id })} aria-label={`${t.name} theme`}
+                    className={cn('flex min-h-[48px] flex-col items-center justify-end gap-1 rounded-xl border-2 p-1.5', settings.theme === t.id ? 'border-[var(--accent)]' : 'border-white/15')}
+                    style={{ background: `linear-gradient(135deg, ${t.surface}, ${t.a}22)` }}>
+                    <span className="h-3.5 w-3.5 rounded-full" style={{ background: `linear-gradient(135deg, ${t.a}, ${t.b})` }} />
+                    <span className="truncate w-full text-center text-[7.5px] font-bold text-[#0f172a]">{t.name}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[.03] px-2.5 py-2">
+                <span className="text-[10px] text-[var(--muted)]">See news, weather &amp; boot loader in your selected palette</span>
+                <Btn small variant="soft" onClick={() => setLoadingPreview(true)}>Preview Loading Screen</Btn>
+              </div>
+              {loadingPreview && <NovaLoadingScreen mode="overlay" onClose={() => setLoadingPreview(false)} />}
+            </>
+          );
+        })()}
+        <Slider label="Font scale" value={settings.fontScale} min={80} max={130} step={5} onChange={v => update({ fontScale: v })} fmt={v => `${v}%`} />
+        <div className="mt-2 space-y-2.5">
+          <div className="flex items-center justify-between"><span className="text-[11.5px]">High contrast</span><Toggle checked={settings.contrast === 'high'} onChange={v => update({ contrast: v ? 'high' : 'normal' })} label="High contrast" /></div>
+          <div className="flex items-center justify-between"><span className="text-[11.5px]">Reduce motion</span><Toggle checked={settings.motion === 'reduced'} onChange={v => update({ motion: v ? 'reduced' : 'full' })} label="Reduce motion" /></div>
+          <div className="flex items-center justify-between"><span className="text-[11.5px]">Haptic feedback</span><Toggle checked={settings.haptics} onChange={v => update({ haptics: v })} label="Haptics" /></div>
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[.06]">
+            <div>
+              <span className="block text-[11.5px] font-semibold">Show player controls in Study mode</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Keep floating mini-player visible during study sessions</span>
+            </div>
+            <Toggle checked={settings.showPlayerInStudy} onChange={v => update({ showPlayerInStudy: v })} label="Show player in Study mode" />
+          </div>
+          {!settings.purposeLock && (
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[.06]">
+              <div>
+                <span className="block text-[11.5px] font-semibold">Study only (Academic focus mode)</span>
+                <span className="text-[9.5px] text-[var(--muted)]">Synced with top bar: All · Study · Tools · Entertainment</span>
+              </div>
+              <Toggle checked={settings.contentMode === 'study'} onChange={v => update({ contentMode: v ? 'study' : 'all', focusMode: v })} label="Academic focus mode" />
+            </div>
+          )}
+        </div>
+      </Accordion>
+
+      {!settings.purposeLock && (
+      <Accordion title={<span className="flex items-center gap-1.5"><Sliders size={13} className="text-[var(--accent-2)]" /> Customize Modes &amp; Collect Modules</span>} defaultOpen={target === 'modes'}>
+        <p className="mb-2 text-[10px] leading-relaxed text-[var(--muted)]">
+          Collect the sections you want inside Study, Tools, Entertainment, or All mode. Toggle any section below to include or hide it in that mode.
+        </p>
+        <div className="mb-2 grid grid-cols-4 gap-1">
+          {([
+            ['study', 'Study'],
+            ['tools', 'Tools'],
+            ['entertainment', 'Fun'],
+            ['all', 'All'],
+          ] as [ContentMode, string][]).map(([m, label]) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setEditMode(m)}
+              className={cn('min-h-8 rounded-lg border text-[10px] font-bold', editMode === m ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {(() => {
+          const activeSet = resolvedModeSet(editMode, settings);
+          const customActive = Array.isArray(settings.customModes?.[editMode]);
+          const editableMods = MODULES.filter(m => m.id !== 'home' && m.id !== 'more' && m.id !== 'settings' && (!modeSearch.trim() || `${m.name} ${m.group}`.toLowerCase().includes(modeSearch.trim().toLowerCase())));
+          const toggleModule = (modId: string) => {
+            const nextSet = new Set(activeSet);
+            if (nextSet.has(modId)) nextSet.delete(modId);
+            else nextSet.add(modId);
+            update({ customModes: { ...(settings.customModes ?? {}), [editMode]: [...nextSet] } });
+          };
+          return (
+            <>
+              <div className="mb-2 flex items-center gap-1.5">
+                <input value={modeSearch} onChange={e => setModeSearch(e.target.value)} placeholder={`Filter modules for ${editMode}…`} aria-label="Filter mode modules" className="field flex-1 text-[11px]" />
+                {customActive && (
+                  <Btn small onClick={() => {
+                    const copy = { ...(settings.customModes ?? {}) };
+                    delete copy[editMode];
+                    update({ customModes: copy });
+                    toast(`${editMode} mode reset to defaults`);
+                  }}>Reset</Btn>
+                )}
+              </div>
+              <p className="mb-1.5 text-[9.5px] text-[var(--muted)]">{activeSet.size} sections active in <b>{editMode}</b> mode{customActive ? ' (customised)' : ' (default)'}</p>
+              <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
+                {editableMods.map(m => {
+                  const on = activeSet.has(m.id);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => toggleModule(m.id)}
+                      className={cn('bento flex min-h-10 w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left', on ? 'border-[var(--accent)]/40' : 'opacity-65')}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <m.icon size={14} className="shrink-0 text-[var(--accent-2)]" />
+                        <span className="truncate text-[11px] font-semibold">{m.name}</span>
+                      </span>
+                      <Chip tone={on ? 'ok' : 'warn'}>{on ? 'Included' : 'Hidden'}</Chip>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          );
+        })()}
+      </Accordion>
+      )}
+
+      <Accordion title={<span className="flex items-center gap-1.5"><Lock size={13} className="text-[var(--accent-2)]" /> App Lock Barrier &amp; Privacy <Chip tone={lockCfg.enabled ? 'ok' : 'warn'}>{lockCfg.enabled ? lockCfg.kind : 'Off'}</Chip></span>} defaultOpen={target === 'applock'}>
+        <p className="mb-1.5 text-[10px] leading-relaxed text-[var(--muted)]">
+          Application access barrier using 4-digit PIN, 6-digit PIN, 3×3 pattern, mixed passcode, optional biometric gate, and single-question recovery.
+        </p>
+        <p className="mb-2 rounded-lg border border-[var(--warn)]/30 bg-[color-mix(in_srgb,var(--warn)_8%,transparent)] p-2 text-[9.5px] leading-relaxed text-[var(--warn)]">
+          {APP_LOCK_SECURITY_NOTE} {!isWebCryptoSubtleAvailable() && 'Note: WebCrypto subtle is unavailable in this insecure context; using 10,000-round JS HMAC-SHA256 fallback.'} Future upgrade path: Capacitor native Android Keystore + BiometricPrompt.
+        </p>
+        <div className="mb-2 grid grid-cols-4 gap-1">
+          {([
+            ['pattern', 'Pattern'],
+            ['pin4', '4 Digits'],
+            ['pin6', '6 Digits'],
+            ['mixed', 'Mixed'],
+          ] as [AppLockKind, string][]).map(([k, lbl]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => { setLockKind(k); setLockSecret(''); setLockMsg(null); }}
+              className={cn('min-h-8 rounded-lg border text-[10px] font-bold', lockKind === k ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+        {lockKind === 'pattern' ? (
+          <div className="bento mb-2.5 p-2.5 text-center">
+            <PatternPad value={lockSecret} onChange={setLockSecret} />
+            <div className="mt-1 flex items-center justify-center gap-2">
+              <span className="text-[9.5px] text-[var(--muted)]">{lockSecret ? `${lockSecret.split('-').length} dots selected` : 'Connect 4+ dots'}</span>
+              {lockSecret && <button type="button" onClick={() => setLockSecret('')} className="text-[9.5px] font-bold text-[var(--accent-2)]">Clear</button>}
+            </div>
+          </div>
+        ) : (
+          <input
+            type="password"
+            inputMode={lockKind === 'mixed' ? 'text' : 'numeric'}
+            maxLength={lockKind === 'pin4' ? 4 : lockKind === 'pin6' ? 6 : 48}
+            value={lockSecret}
+            onChange={e => setLockSecret(lockKind === 'mixed' ? e.target.value : e.target.value.replace(/\D/g, ''))}
+            placeholder={lockKind === 'pin4' ? 'Enter 4-digit PIN' : lockKind === 'pin6' ? 'Enter 6-digit PIN' : 'Enter mixed passcode (letters, digits, symbols)'}
+            aria-label="New App Lock secret"
+            className="field mb-2"
+          />
+        )}
+        <label className="micro mb-1 block">Forgot-password single question</label>
+        <select value={LOCK_QUESTIONS.includes(lockQ) ? lockQ : '__custom'} onChange={e => setLockQ(e.target.value === '__custom' ? '' : e.target.value)} className="field mb-1.5" aria-label="Preset recovery question">
+          {LOCK_QUESTIONS.map(q => <option key={q} value={q}>{q}</option>)}
+          <option value="__custom">Write my own custom question…</option>
+        </select>
+        {!LOCK_QUESTIONS.includes(lockQ) && (
+          <input value={lockQ} onChange={e => setLockQ(e.target.value)} placeholder="Type your single recovery question…" aria-label="Custom recovery question" className="field mb-1.5" />
+        )}
+        <input value={lockA} onChange={e => setLockA(e.target.value)} placeholder="Single recovery answer (required if forgotten)" aria-label="Recovery question answer" className="field mb-2.5" />
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11px] font-semibold"><Fingerprint size={13} className="text-[var(--accent-2)]" /> Fingerprint / Biometric unlock</span>
+            <span className="text-[9px] text-[var(--muted)]">{bioAvail ? 'Hardware platform biometric supported on this device' : 'Unavailable in this WebView — PIN/Pattern stays primary'}</span>
+          </div>
+          <Btn
+            small
+            disabled={!bioAvail || !lockCfg.enabled}
+            onClick={async () => {
+              if (lockCfg.biometricEnabled) {
+                setLockCfg(updateAppLockOptions({ biometricEnabled: false, biometricCredId: undefined }));
+                toast('Fingerprint unlock disabled');
+                return;
+              }
+              const r = await registerBiometricCredential(settings.name);
+              if (r.ok && r.credId) {
+                setLockCfg(updateAppLockOptions({ biometricEnabled: true, biometricCredId: r.credId, biometricMethod: r.method }));
+                toast('Fingerprint enrolled');
+              } else {
+                setLockMsg(r.error ?? 'Could not enrol fingerprint.');
+              }
+            }}
+          >
+            {lockCfg.biometricEnabled ? 'Disable Bio' : 'Enrol'}
+          </Btn>
+        </div>
+        {lockCfg.enabled && (
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="text-[11px]">Auto-lock when hiding / switching apps</span>
+            <Toggle checked={lockCfg.autoLockOnHide} onChange={v => setLockCfg(updateAppLockOptions({ autoLockOnHide: v }))} label="Auto-lock on hide" />
+          </div>
+        )}
+        {lockMsg && <p className="mb-2 text-[10.5px] font-semibold text-[var(--warn)]">{lockMsg}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Btn
+            variant="grad"
+            className="flex-1"
+            onClick={async () => {
+              const r = await saveAppLock({ kind: lockKind, secret: lockSecret, question: lockQ, answer: lockA, biometricEnabled: lockCfg.biometricEnabled, biometricCredId: lockCfg.biometricCredId, biometricMethod: lockCfg.biometricMethod, autoLockOnHide: lockCfg.autoLockOnHide });
+              if (!r.ok) { setLockMsg(r.error ?? 'Could not enable App Lock'); return; }
+              setLockSecret(''); setLockA(''); setLockMsg('App Lock saved cleanly on device.');
+              setLockCfg(getAppLock());
+              toast('App Lock active', { body: 'Single recovery question saved.' });
+            }}
+          >
+            {lockCfg.enabled ? 'Update Lock' : 'Enable App Lock'}
+          </Btn>
+          {lockCfg.enabled && (
+            <>
+              <Btn small onClick={() => window.dispatchEvent(new CustomEvent('nova:lock-now'))}>Lock now</Btn>
+              <Btn small variant="danger" onClick={() => { disableAppLock(); setLockCfg(getAppLock()); setLockMsg('App Lock turned off.'); }}>Turn off</Btn>
+            </>
+          )}
+        </div>
+      </Accordion>
+
+      <Accordion title="What’s new in v11.50">
+        <ul className="space-y-1.5 text-[11.5px] leading-relaxed">
+          <li>• <b>NOVA Team · Built by Sami · v11.50 Reliability &amp; Quality Upgrade:</b> IndexedDB lifecycle hardening (<code>onblocked</code> / <code>onversionchange</code> / quota recovery), automatic localStorage restoration on failed writes, persistent storage warning banners, and strict incomplete-backup blocking.</li>
+          <li>• <b>Backup &amp; Network Clarity:</b> Plain JSON backups clearly labeled as <b>Checksum JSON (integrity-checked)</b>; <b>AES-256-GCM</b> retained as the sole cryptographically authenticated &amp; encrypted format. External fetches centralized in <code>netClient.ts</code> with provider disclosures &amp; online/offline indicators.</li>
+          <li>• <b>Academic Provenance &amp; Modes:</b> Per-question FBISE chapter, syllabus SLO, formative/summative stage &amp; honest <code>verified / unverified / ambiguous</code> badges; written-answer SLO feedback loop; 4 content modes (All · Study · Tools · Entertainment) and 17 Dark/Light themes.</li>
+          <li>• <b>Media Controls, Live Earth Formatting &amp; Wave 7 Expansion:</b> Kept lock-screen/shade playback controls (<code>MediaSession</code> + native bridges) without popup Playing/Paused banner alerts, upgraded <code>fmtNum</code> + Live Earth card wrapping (<code>Qa / T / ×10ⁿ</code>) for extreme values in Climate &amp; Oceans, and added Wave 7 + Live Earth counters across domains.</li>
+          <li>• <b>Wave 11 Hardening &amp; Architecture:</b> Pre-read backup size enforcement, durable snapshot verification, Life OS audio backup sync, strict private-LAN bounds &amp; streamed download limits, How-To Mastery blueprints, and modular Settings sections.</li>
+        </ul>
+      </Accordion>
+
+      <SettingsExperimentsSection
+        defaultOpen={target === 'experimental'}
+        exp={exp}
+        updateExp={updateExp}
+        persistInfo={persistInfo}
+        setPersistInfo={setPersistInfo}
+        checkpoint={checkpoint}
+        setCheckpoint={setCheckpoint}
+        setSettingsState={setSettingsState}
+        setReminders={setReminders}
+      />
+
+      <SettingsNotificationsSection
+        defaultOpen={target === 'reminders'}
+        bridge={bridge}
+        setBridge={setBridge}
+        reminders={reminders}
+        setReminders={setReminders}
+        remTitle={remTitle}
+        setRemTitle={setRemTitle}
+        remMin={remMin}
+        setRemMin={setRemMin}
+        remUrg={remUrg}
+        setRemUrg={setRemUrg}
+        remModule={remModule}
+        setRemModule={setRemModule}
+        scheduleTest={scheduleTest}
+        nudgePrefs={nudgePrefs}
+        setNudgePrefs={setNudgePrefs}
+        eventTriggers={eventTriggers}
+        setEventTriggers={setEventTriggers}
+        batInfo={batInfo}
+        customBatPct={customBatPct}
+        setCustomBatPct={setCustomBatPct}
+        customBatMode={customBatMode}
+        setCustomBatMode={setCustomBatMode}
+        interestTick={interestTick}
+        setInterestTick={setInterestTick}
+      />
+
+      <SettingsBackupSection
+        defaultOpen={target === 'backup'}
+        settings={settings}
+        setSettingsState={setSettingsState}
+        setReminders={setReminders}
+        avatarUrl={avatarUrl}
+        backupPass={backupPass}
+        setBackupPass={setBackupPass}
+        idbInfo={idbInfo}
+        setIdbInfo={setIdbInfo}
+        storageSafety={storageSafety}
+        setStorageSafety={setStorageSafety}
+        preRestore={preRestore}
+        setPreRestore={setPreRestore}
+        backupStatus={backupStatus}
+        setBackupStatus={setBackupStatus}
+        backupPreview={backupPreview}
+        setBackupPreview={setBackupPreview}
+        setConfirmClear={setConfirmClear}
+      />
+
+      <Accordion title="About NOVA ✦">
+        <div className="space-y-1.5 text-[10.5px] leading-relaxed text-[var(--muted)]">
+          <p><b className="text-[var(--ink)]">NOVA ✦</b> — Everything you need. Nothing you don’t. <span className="font-semibold text-[var(--accent-2)]">· NOVA Team · Built by Sami</span></p>
+          <p>v{(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')} · Maintained by the NOVA Team (Built by Sami) · Schema v{NOVA_SCHEMA_VERSION} · {MODULES.length} modules · single-file build · no NOVA account or cloud tracking, no cookies, no analytics, no ads. Optional online features route through our centralized client to disclosed third-party providers (Open-Meteo, Wikipedia, RSS2JSON, USGS, WhereTheISS, ipify, and Cloudflare DoH). Core study content and tools run locally.</p>
+          <p>Extending NOVA? See <code className="text-[var(--accent-2)]">APP-ARCHITECTURE.md</code> and <code className="text-[var(--accent-2)]">AGENT.md</code> in the repo for the module registry, storage keys, and additive data-pack patterns.</p>
+          <p>Storage: {storageBlocked() ? <span className="text-[var(--warn)]">A localStorage write failed in this session. New changes may be held in memory; older saved data may still exist on this device, so export any available backup before clearing app data.</span> : 'localStorage (nova_*) + IndexedDB (datasets, media & profile picture), stored on this device. Online providers process requests according to their own policies.'}</p>
+        </div>
+      </Accordion>
+      <p className="pt-1 text-center text-[9.5px] font-semibold tracking-wider text-[var(--muted)]">NOVA ✦ v11.50 · NOVA Team · Built by Sami</p>
+
+      <Modal open={confirmClear} onClose={() => setConfirmClear(false)} title="Clear all NOVA data?">
+        <p className="mb-3 text-[11.5px] leading-relaxed text-[var(--muted)]">This deletes every nova_* key and all stored media on this device. XP, cards, notes, results — everything. Export a backup first if there is anything you love.</p>
+        <div className="flex gap-2">
+          <Btn className="flex-1" onClick={() => setConfirmClear(false)}>Keep my data</Btn>
+          <Btn variant="danger" className="flex-1" onClick={async () => {
+            const n = clearCache();
+            await wipeMedia();
+            await wipeSubjectFiles();
+            await wipeLifeAudioBlobs();
+            await wipeIdbDatasets();
+            await removeAvatar();
+            const fresh = getSettings();
+            applySettings(fresh); setSettingsState(fresh); setReminders([]);
+            setConfirmClear(false);
+            window.dispatchEvent(new CustomEvent('nova:settings'));
+            toast(`${n} keys cleared`, { body: 'A clean slate. Backup → restore brings it all back.' });
+          }}>Yes, clear everything</Btn>
+        </div>
+      </Modal>
+    </ModuleShell>
+  );
+}

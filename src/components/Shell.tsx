@@ -1,0 +1,653 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// NOVA ✦ · APP SHELL — the chrome around every module.
+// MAP:  Shell()        → header (avatar/greeting/XP bar) + bottom nav + overlays
+//       More page      → the full module directory (registry.ts drives it)
+//       CommandPalette → Ctrl+K search over modules + quick actions (add yours
+//                        to the `entries` array below)
+//       XpSheet / ProfileModal / Toasts / Confetti
+// Profile picture logic lives in src/lib/profile.ts (IndexedDB, device-only).
+// ─────────────────────────────────────────────────────────────────────────────
+import { AlertTriangle, ArrowRight, ArrowUp, BatteryCharging, BookOpenCheck, CalendarDays, Camera, Code2, Compass, Crown, Dices, Flame, Gamepad2, Globe2, Home, Layers, BookOpen, History, Library, Link2, MoonStar, Network, NotebookPen, Settings2, Timer, Grid3X3, Search, Settings, Sparkles, TerminalSquare, Trash2, Wrench, X, Zap } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { cn } from '@/utils/cn';
+import { DEFAULT_STUDIO_PREFS, getSettings, getStorageSafetyStatus, saveSettings, storageBlocked, type ContentMode, type NovaSettings, type StudioPrefs } from '@/lib/storage';
+import { OPEN_PURPOSE_VAULT_EVENT, openPurposeVault, PURPOSE_TRIGGER_CODE } from '@/lib/purposeVault';
+import { PurposeVaultModal } from './PurposeVaultModal';
+import { removeAvatar, saveAvatarFromFile, useAvatarUrl } from '@/lib/profile';
+import { getBatterySaverStatus } from '@/lib/reminders';
+import { getStreak, levelOf, levelProgress, xpToNext } from '@/lib/xp';
+import { dayKey, daysUntil, haptic, uid } from '@/lib/utils';
+import { MiniPlayer } from '@/lib/mediaPlayer';
+
+import { Btn, Modal, Progress, useLocalState } from './ui';
+import { SaveAsModal } from './SaveAsModal';
+import { buildSearchIndex, getRecentSearches, rememberSearch, searchIndex, type SearchKind, type SearchResult } from '@/lib/search';
+import { getModeTabs, isModuleAllowedInMode } from '@/modules/registry';
+
+const GREETING_LINES = {
+  morning: ['Assalam o Alaikum', 'Good morning · fresh start', 'Rise, focus & begin', 'Morning clarity mode'],
+  afternoon: ['Good afternoon', 'Steady afternoon flow', 'Keep your momentum going', 'Midday focus window'],
+  evening: ['Good evening', 'Evening revision hour', 'Calm evening focus', 'Finish strong today'],
+  night: ['Late-night focus', 'Quiet night study', 'Deep night owl mode', 'Still waters run deep'],
+} as const;
+
+function greetingList(): readonly string[] {
+  const h = new Date().getHours();
+  if (h >= 5 && h < 12) return GREETING_LINES.morning;
+  if (h >= 12 && h < 17) return GREETING_LINES.afternoon;
+  if (h >= 17 && h < 23) return GREETING_LINES.evening;
+  return GREETING_LINES.night;
+}
+
+const TAB_ICONS: Record<string, typeof Home> = {
+  home: Home,
+  review: Layers,
+  subjects: BookOpen,
+  exam: Timer,
+  more: Grid3X3,
+  toolbox: Wrench,
+  network: Network,
+  pythonlab: Code2,
+  arcade: Gamepad2,
+  chess: Crown,
+  ludo: Dices,
+  gk: BookOpenCheck,
+  worldmap: Globe2,
+  timelines: History,
+  worlddesk: Globe2,
+  browser: Link2,
+  links: Link2,
+  terminal: TerminalSquare,
+  lifeos: Compass,
+  system: Settings2,
+  quran: MoonStar,
+};
+
+function hasScrollableHorizontalAncestor(el: EventTarget | null, stopAt: HTMLElement | null): boolean {
+  let node = el instanceof Element ? el : null;
+  while (node && node !== stopAt) {
+    const tag = node.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'CANVAS') return true;
+    if (node.hasAttribute('data-no-swipe') || node.classList.contains('no-swipe')) return true;
+    if (node instanceof HTMLElement && node.scrollWidth > node.clientWidth + 6) {
+      const style = window.getComputedStyle(node);
+      if (style.overflowX === 'auto' || style.overflowX === 'scroll') return true;
+    }
+    node = node.parentElement;
+  }
+  return false;
+}
+
+export function Shell({
+  current,
+  onNavigate,
+  onBack,
+  slideClass = 'anim-fade',
+  routeKey = '',
+  children,
+}: {
+  current: string;
+  onNavigate: (id: string, target?: string) => void;
+  onBack?: () => void;
+  slideClass?: string;
+  routeKey?: string;
+  children: ReactNode;
+}) {
+  const [settings, setSettings] = useState<NovaSettings>(getSettings);
+  const [greetShift, setGreetShift] = useState(() => new Date().getDate() % 4);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [purposeOpen, setPurposeOpen] = useState(false);
+  const [xpOpen, setXpOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const total = useLocalState('nova_xp_total', 0)[0];
+  const studioPrefs = useLocalState<StudioPrefs>('nova_studio_prefs', DEFAULT_STUDIO_PREFS)[0];
+  const [storageSafety, setStorageSafety] = useState(getStorageSafetyStatus);
+  const [batterySaver, setBatterySaver] = useState(getBatterySaverStatus);
+  const streak = getStreak();
+  const avatarUrl = useAvatarUrl();
+  const mainRef = useRef<HTMLElement>(null);
+  const touchStartRef = useRef<{ x: number; y: number; at: number; blocked: boolean } | null>(null);
+  const [rulerY, setRulerY] = useState(260);
+  const modeTabs = getModeTabs(settings.contentMode, settings);
+
+  const onTouchStartSwipe = (e: TouchEvent<HTMLElement>) => {
+    if (settings.experimental?.swipeNav === false || e.touches.length !== 1) {
+      touchStartRef.current = null;
+      return;
+    }
+    const t = e.touches[0];
+    touchStartRef.current = {
+      x: t.clientX,
+      y: t.clientY,
+      at: Date.now(),
+      blocked: hasScrollableHorizontalAncestor(e.target, mainRef.current),
+    };
+  };
+
+  const onTouchEndSwipe = (e: TouchEvent<HTMLElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || start.blocked || e.changedTouches.length !== 1) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    const dt = Date.now() - start.at;
+    if (dt > 650 || Math.abs(dx) < 64 || Math.abs(dx) <= Math.abs(dy) * 1.75) return;
+    const tabIdx = modeTabs.findIndex(([id]) => id === current);
+    if (tabIdx !== -1) {
+      if (dx < 0 && tabIdx + 1 < modeTabs.length) {
+        haptic(6);
+        onNavigate(modeTabs[tabIdx + 1][0]);
+      } else if (dx > 0 && tabIdx - 1 >= 0) {
+        haptic(6);
+        onNavigate(modeTabs[tabIdx - 1][0]);
+      }
+      return;
+    }
+    if (dx > 0) {
+      haptic(6);
+      if (onBack) onBack();
+      else onNavigate('home');
+    }
+  };
+
+  useEffect(() => {
+    const fn = () => { setSettings(getSettings()); setBatterySaver(getBatterySaverStatus()); };
+    const syncStorage = () => setStorageSafety(getStorageSafetyStatus());
+    const syncSaver = () => setBatterySaver(getBatterySaverStatus());
+    const onOpenPurpose = () => setPurposeOpen(true);
+    window.addEventListener('nova:settings', fn);
+    window.addEventListener('nova:idb-status', syncStorage);
+    window.addEventListener('nova:ls', syncStorage);
+    window.addEventListener('nova:battery-saver', syncSaver);
+    window.addEventListener('nova:battery', syncSaver);
+    window.addEventListener(OPEN_PURPOSE_VAULT_EVENT, onOpenPurpose);
+    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); setPaletteOpen(o => !o); } };
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('nova:settings', fn);
+      window.removeEventListener('nova:idb-status', syncStorage);
+      window.removeEventListener('nova:ls', syncStorage);
+      window.removeEventListener('nova:battery-saver', syncSaver);
+      window.removeEventListener('nova:battery', syncSaver);
+      window.removeEventListener(OPEN_PURPOSE_VAULT_EVENT, onOpenPurpose);
+      window.removeEventListener('keydown', key);
+    };
+  }, []);
+
+  const level = levelOf(total);
+  return (
+    <div className="relative mx-auto min-h-dvh w-full max-w-[430px]">
+      <div className="aurora left-[-60px] top-[-40px] h-52 w-52 opacity-40" style={{ background: 'var(--accent)' }} />
+      <div className="aurora right-[-70px] top-[30%] h-60 w-60 opacity-20" style={{ background: 'var(--accent-2)', animationDelay: '-7s' }} />
+
+      {/* Header */}
+      <header className="fixed left-1/2 top-0 z-40 w-full max-w-[430px] -translate-x-1/2 border-b border-white/[.06] bg-[color-mix(in_srgb,var(--bg)_95%,transparent)]">
+        <div className="flex items-center gap-2.5 px-3 pb-1.5 pt-[max(.625rem,env(safe-area-inset-top))]">
+          <button onClick={() => setProfileOpen(true)} aria-label="Open profile" className="grad relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl text-[14px] font-bold text-white shadow-lg">
+            {avatarUrl
+              ? <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
+              : settings.name.slice(0, 1).toUpperCase()}
+          </button>
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => setGreetShift(s => (s + 1) % 4)}
+              aria-label="Cycle greeting line"
+              className="block truncate text-left text-[10px] text-[var(--muted)] hover:text-[var(--accent-2)]"
+            >
+              {(() => { const list = greetingList(); return list[greetShift % list.length]; })()},
+            </button>
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-[15px] font-[650] tracking-tight">{settings.name}</span>
+              <span className="rounded border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1 py-px text-[8px] font-bold tracking-[.1em]">{(studioPrefs.appTitle || 'NOVA')} · ICS</span>
+            </div>
+          </div>
+          {batterySaver.active && (
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              aria-label="Battery Saver active"
+              title="Battery Saver active — tap to manage in Settings"
+              className="shrink-0 flex items-center gap-1 rounded-lg border border-[var(--ok)]/45 bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] px-1.5 py-1 text-[9px] font-bold text-[var(--ok)] tabular"
+            >
+              <BatteryCharging size={10} /> {batterySaver.levelPct !== null ? `${batterySaver.levelPct}%` : 'Saver'}
+            </button>
+          )}
+          {settings.experimental?.showExamCountdownPill !== false && isModuleAllowedInMode('examprep', settings.contentMode, settings) && (
+            <button
+              type="button"
+              onClick={() => onNavigate('examprep')}
+              aria-label="Board exam countdown"
+              className="nova-zen-hide shrink-0 flex items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--accent-2)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent-2)_10%,transparent)] px-2 py-1 text-[9px] font-bold text-[var(--accent-2)] tabular"
+            >
+              <CalendarDays size={10} /> {daysUntil(settings.examDate)}d
+            </button>
+          )}
+          <button onClick={() => setPaletteOpen(true)} aria-label="Search everything" className="bento bento-tile grid h-10 w-10 place-items-center"><Search size={16} /></button>
+          <button onClick={() => onNavigate('settings')} aria-label="Open settings" className="bento bento-tile grid h-10 w-10 place-items-center"><Settings size={16} /></button>
+        </div>
+        {/* XP bar */}
+        <button onClick={() => setXpOpen(true)} aria-label="Open XP details" className="nova-zen-hide block w-full px-3 pb-1.5 text-left">
+          <div className="mb-1 flex items-center justify-between text-[9px] font-semibold uppercase tracking-[.12em] text-[var(--muted)]">
+            <span className="flex items-center gap-1"><Sparkles size={10} className="text-[var(--accent-2)]" /> Level {level} · {total.toLocaleString()} XP</span>
+            <span className="flex items-center gap-1"><Flame size={10} className={streak.count > 0 ? 'text-[var(--warn)]' : ''} /> {streak.count}-day streak</span>
+          </div>
+          <Progress value={levelProgress(total)} />
+        </button>
+        {/* Top-bar content mode switch: hidden cleanly when Dedicated Purpose Lock is active */}
+        {!settings.purposeLock && (
+          <div className="px-3 pb-2">
+            <div className="grid grid-cols-4 gap-1 rounded-xl border border-white/[.08] bg-white/[.03] p-0.5" role="group" aria-label="Top bar content filter">
+              {([
+                ['all', 'All'],
+                ['study', 'Study'],
+                ['tools', 'Tools'],
+                ['entertainment', 'Entertainment'],
+              ] as [ContentMode, string][]).map(([mode, label]) => {
+                const active = settings.contentMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      haptic(6);
+                      const next = { ...settings, contentMode: mode, focusMode: mode === 'study' };
+                      saveSettings(next);
+                      setSettings(next);
+                      if (!isModuleAllowedInMode(current, mode, next)) onNavigate('home');
+                    }}
+                    className={cn(
+                      'min-h-7 truncate rounded-lg px-1 text-[9px] font-bold transition',
+                      active ? 'grad text-white shadow-sm' : 'text-[var(--muted)] hover:text-[var(--ink)]',
+                    )}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* Content */}
+      <main
+        ref={mainRef}
+        id="main-content"
+        tabIndex={-1}
+        onTouchStart={onTouchStartSwipe}
+        onTouchEnd={onTouchEndSwipe}
+        className={cn(
+          'relative z-10 overflow-x-hidden pb-[calc(8rem+env(safe-area-inset-bottom))]',
+          settings.purposeLock ? 'pt-[calc(104px+env(safe-area-inset-top))]' : 'pt-[calc(138px+env(safe-area-inset-top))]',
+        )}
+      >
+        {storageSafety.hasIssue && (
+          <div role="status" className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--bad)]/45 bg-[color-mix(in_srgb,var(--bad)_12%,transparent)] px-3 py-2">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1.5 text-[10.5px] font-bold text-[var(--bad)]">
+                <AlertTriangle size={13} className="shrink-0" /> Storage warning ({storageSafety.idbState !== 'healthy' ? storageSafety.idbState : 'fallback'})
+              </p>
+              <p className="truncate text-[9.5px] text-[var(--muted)]">
+                {storageSafety.failedWriteKeys.length > 0
+                  ? `${storageSafety.failedWriteKeys.length} dataset write(s) fell back to localStorage/memory.`
+                  : storageSafety.failedHydrationKeys.length > 0
+                    ? `${storageSafety.failedHydrationKeys.length} dataset(s) failed IndexedDB load.`
+                    : storageSafety.idbLastError || storageSafety.lastStorageError || 'Persistent storage reported an issue.'}
+              </p>
+            </div>
+            <button type="button" onClick={() => onNavigate('settings', 'backup')} className="shrink-0 rounded-lg border border-[var(--bad)]/40 bg-[var(--bad)]/15 px-2.5 py-1.5 text-[9.5px] font-bold text-[var(--ink)]">
+              Recover
+            </button>
+          </div>
+        )}
+        <div key={current + ':' + routeKey} className={slideClass} onMouseMove={e => { if (settings.experimental?.readingRuler) setRulerY(e.clientY); }} onTouchMove={e => { if (settings.experimental?.readingRuler && e.touches[0]) setRulerY(e.touches[0].clientY); }}>
+          {children}
+        </div>
+        {settings.experimental?.readingRuler && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed left-1/2 z-30 h-9 w-full max-w-[430px] -translate-x-1/2 -translate-y-1/2 border-y border-[var(--accent-2)]/35 bg-[color-mix(in_srgb,var(--accent-2)_9%,transparent)]"
+            style={{ top: `${Math.max(120, Math.min(760, rulerY))}px` }}
+          />
+        )}
+      </main>
+
+      <MiniPlayer onOpen={() => onNavigate('media')} hidden={current === 'media' || !isModuleAllowedInMode('media', settings.contentMode, settings) || (settings.contentMode === 'study' && !settings.showPlayerInStudy)} />
+
+      {settings.experimental?.showFloatingFab && (
+        <div
+          className="fixed bottom-[78px] right-3 z-30 flex flex-col gap-1.5"
+          style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          {isModuleAllowedInMode('notes', settings.contentMode, settings) && (
+            <button
+              type="button"
+              onClick={() => onNavigate('notes', 'new')}
+              aria-label="Quick capture sticky note"
+              className="grad grid h-10 w-10 place-items-center rounded-full text-white shadow-lg active:scale-95"
+            >
+              <NotebookPen size={16} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            aria-label="Scroll to top"
+            className="bento grid h-10 w-10 place-items-center rounded-full text-[var(--accent-2)] shadow-lg active:scale-95"
+          >
+            <ArrowUp size={16} />
+          </button>
+        </div>
+      )}
+
+      {/* Bottom nav */}
+      <nav className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-white/[.07] bg-[color-mix(in_srgb,var(--bg)_96%,transparent)]" style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 4px)' }} aria-label="Primary">
+        <div className="grid grid-cols-5">
+          {modeTabs.map(([id, label]) => {
+            const Icon = id === 'more' && settings.contentMode === 'study'
+              ? Library
+              : id === 'more' && settings.contentMode === 'entertainment'
+                ? Sparkles
+                : (TAB_ICONS[id] ?? Grid3X3);
+            return (
+              <button key={id} onClick={() => { haptic(6); onNavigate(id); }} aria-label={label}
+                aria-current={current === id ? 'page' : undefined}
+                className={cn('flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[8.5px] font-semibold uppercase tracking-wider', current === id ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}>
+                <Icon size={18} strokeWidth={current === id ? 2.4 : 1.8} />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={(id, t) => { setPaletteOpen(false); onNavigate(id, t); }} />
+      <PurposeVaultModal open={purposeOpen} onClose={() => setPurposeOpen(false)} onAfterChange={() => onNavigate('home')} />
+      <XpSheet open={xpOpen} onClose={() => setXpOpen(false)} />
+      <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} settings={settings} />
+      <Toasts onNavigate={onNavigate} />
+      <SaveAsModal />
+      <Confetti />
+    </div>
+  );
+}
+
+interface PaletteAction { id: string; label: string; hint: string; go: [string, string?] }
+const PALETTE_ACTIONS: PaletteAction[] = [
+  { id: 'a1', label: 'Add a review card', hint: 'Action · SRS', go: ['review', 'add'] },
+  { id: 'a2', label: 'Load starter deck', hint: 'Action · SRS', go: ['review', 'starter'] },
+  { id: 'a3', label: 'New sticky note', hint: 'Action · Notes', go: ['notes', 'new'] },
+  { id: 'a4', label: 'Schedule a test reminder', hint: 'Action · Settings', go: ['settings', 'reminders'] },
+  { id: 'a5', label: 'Backup, AES-256-GCM & Rollback', hint: 'Action · Settings', go: ['settings', 'backup'] },
+  { id: 'a6', label: 'App Lock (PIN / Pattern / Biometric)', hint: 'Security · Settings', go: ['settings', 'applock'] },
+  { id: 'a7', label: 'Customize Modes & Sections', hint: 'Action · Settings', go: ['settings', 'modes'] },
+  { id: 'a8', label: 'YouTube Video & Audio Downloader (Arroxy)', hint: 'Media · Arroxy', go: ['arroxy'] },
+  { id: 'a9', label: 'Media Player & Extension Scanner', hint: 'Media · Offline', go: ['media'] },
+  { id: 'a10', label: 'Block Smash Game (Arcade)', hint: 'Game · Arcade', go: ['arcade', 'blocksmash'] },
+  { id: 'a11', label: 'Quran reading goal', hint: 'Action · Faith', go: ['quran', 'goal'] },
+  { id: 'a12', label: 'Daily cyber challenge', hint: 'Action · Cyber Hub', go: ['cyber', 'daily'] },
+  { id: 'a13', label: 'Start a Pomodoro', hint: 'Action · System', go: ['system', 'pomodoro'] },
+  { id: 'a14', label: 'Change theme', hint: 'Action · Settings', go: ['settings', 'theme'] },
+  { id: 'a15', label: 'Formula practice arena', hint: 'Action · Formula Vault', go: ['formulas', 'arena'] },
+  { id: 'a16', label: 'Formula memory techniques', hint: 'Action · Formula Vault', go: ['formulas', 'tricks'] },
+  { id: 'a17', label: 'General Knowledge atlas & quiz', hint: 'Study · GK', go: ['gk'] },
+  { id: 'a18', label: 'Offline World Map & straits', hint: 'Study · Atlas', go: ['worldmap'] },
+  { id: 'a19', label: 'Visual Concept Graphs (Subject & Chapter)', hint: 'Study · Interactive Graphs', go: ['graphexplainer'] },
+  { id: 'a20', label: 'Skills Studio (8 Life & Tech Skills)', hint: 'Skills · Playbooks & Drills', go: ['skills'] },
+];
+function CommandPalette({ open, onClose, onNavigate }: { open: boolean; onClose: () => void; onNavigate: (id: string, t?: string) => void }) {
+  const [q, setQ] = useState('');
+  const [idx, setIdx] = useState(0);
+  const [kind, setKind] = useState<SearchKind | 'all'>('all');
+  const [refresh, setRefresh] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const index = useMemo(() => (open ? buildSearchIndex() : []), [open, refresh]);
+  const recent = useMemo(() => getRecentSearches(), [open, refresh]);
+  const contentResults = useMemo(() => searchIndex(index, q, kind, 35), [index, q, kind]);
+  const actionResults = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    if (kind !== 'all' && kind !== 'action') return [];
+    return PALETTE_ACTIONS.filter(a => !term || `${a.label} ${a.hint}`.toLowerCase().includes(term))
+      .map(a => ({ id: a.id, title: a.label, detail: a.hint, module: a.go[0], target: a.go[1], kind: 'action' as const, score: term ? 5 : 1 }));
+  }, [q, kind]);
+  const results = useMemo(() => {
+    const s = getSettings();
+    return [...contentResults, ...actionResults]
+      .filter(r => isModuleAllowedInMode(r.module, s.contentMode, s))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 35);
+  }, [contentResults, actionResults, open]);
+  useEffect(() => { setIdx(0); }, [q, kind]);
+  useEffect(() => {
+    if (open) {
+      setQ(''); setKind('all');
+      const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
+      const refreshIndex = (event: Event) => {
+        const key = (event as CustomEvent<string>).detail;
+        if (key === 'nova_stickies') setRefresh(v => v + 1);
+      };
+      window.addEventListener('nova:ls', refreshIndex);
+      return () => { window.clearTimeout(timer); window.removeEventListener('nova:ls', refreshIndex); };
+    }
+  }, [open]);
+  const openResult = (result: SearchResult | (typeof actionResults)[number]) => {
+    if (q.trim()) rememberSearch(q);
+    onNavigate(result.module, result.target);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const fn = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowDown') { e.preventDefault(); setIdx(i => Math.min(results.length - 1, i + 1)); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setIdx(i => Math.max(0, i - 1)); }
+      if (e.key === 'Enter' && results[idx]) openResult(results[idx]);
+    };
+    window.addEventListener('keydown', fn);
+    return () => window.removeEventListener('keydown', fn);
+  }, [open, results, idx, onClose]);
+  if (!open) return null;
+  const filters: { id: SearchKind | 'all'; label: string }[] = [
+    { id: 'all', label: 'All' }, { id: 'module', label: 'Modules' }, { id: 'content', label: 'Library' }, { id: 'note', label: 'Notes' }, { id: 'action', label: 'Actions' },
+  ];
+  return (
+    <div className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm anim-fade" onClick={onClose}>
+      <div className="mx-auto mt-[8dvh] w-full max-w-[400px] px-3" onClick={e => e.stopPropagation()}>
+        <div role="dialog" aria-modal="true" aria-label="Universal search" className="anim-pop overflow-hidden rounded-2xl border border-white/10 bg-[var(--surface,#0c0f16)] shadow-2xl">
+          <div className="flex items-center gap-2 border-b border-white/[.07] px-3">
+            <Search size={15} className="text-[var(--muted)]" />
+            <input
+              ref={inputRef}
+              value={q}
+              onChange={e => {
+                const v = e.target.value;
+                if (v.trim() === PURPOSE_TRIGGER_CODE) {
+                  setQ('');
+                  onClose();
+                  openPurposeVault();
+                  return;
+                }
+                setQ(v);
+              }}
+              placeholder="Search modules, subjects, solved answers, quotes…"
+              aria-label="Search NOVA"
+              className="h-12 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[var(--muted)]"
+            />
+            {q && <button type="button" onClick={() => setQ('')} className="rounded-md bg-white/[.06] px-2 py-1 text-[9.5px] font-bold text-[var(--muted)]">Clear</button>}
+            <button onClick={onClose} aria-label="Close search" className="grid h-10 w-8 place-items-center text-[var(--muted)]"><X size={15} /></button>
+          </div>
+          <div className="flex gap-1 overflow-x-auto border-b border-white/[.06] px-2 py-2">
+            {filters.map(filter => <button key={filter.id} onClick={() => setKind(filter.id)} aria-pressed={kind === filter.id}
+              className={cn('shrink-0 rounded-full px-2.5 py-1 text-[9px] font-semibold', kind === filter.id ? 'bg-[var(--accent)] text-white' : 'bg-white/[.05] text-[var(--muted)]')}>{filter.label}</button>)}
+          </div>
+          <div className="max-h-[55dvh] overflow-y-auto p-1.5">
+            {!q.trim() && recent.length > 0 && <div className="px-2 pb-2 pt-1"><p className="mb-1.5 text-[9px] font-bold uppercase tracking-wider text-[var(--muted)]">Recent searches</p><div className="flex flex-wrap gap-1">{recent.map(term => <button key={term} onClick={() => setQ(term)} className="rounded-full border border-white/10 px-2 py-1 text-[9px] text-[var(--muted)]">{term}</button>)}</div></div>}
+            {results.length === 0 && <p className="p-4 text-center text-[11px] text-[var(--muted)]">Nothing matches “{q}”. Try another keyword or category.</p>}
+            {results.map((result, i) => (
+              <button key={result.id} onClick={() => openResult(result)} onMouseEnter={() => setIdx(i)}
+                className={cn('flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 text-left', i === idx ? 'bg-[color-mix(in_srgb,var(--accent)_18%,transparent)]' : '')}>
+                <div className="min-w-0 flex-1"><p className="truncate text-[12px] font-semibold">{result.title}</p><p className="truncate text-[9px] text-[var(--muted)]">{result.detail}</p></div>
+                <ArrowRight size={13} className={i === idx ? 'text-[var(--accent-2)]' : 'text-transparent'} />
+              </button>
+            ))}
+          </div>
+          <div className="border-t border-white/[.06] px-3 py-2 text-[8px] text-[var(--muted)]">Local search · Content stays on this device · ↑↓ navigate · Enter open · Esc close</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function XpSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const total = useLocalState('nova_xp_total', 0)[0];
+  const hist = useLocalState<Record<string, number>>('nova_xp_history', {})[0];
+  const streak = getStreak();
+  const days = [...Array(14)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - (13 - i)); return { k: dayKey(d), label: d.getDate() }; });
+  const max = Math.max(1, ...days.map(d => hist[d.k] ?? 0));
+  const level = levelOf(total);
+  return (
+    <Modal open={open} onClose={onClose} title="Progress">
+      <div className="bento-hero mb-3 p-4 text-center">
+        <p className="micro mb-1">Level</p>
+        <p className="grad-text text-[42px] font-bold leading-none">{level}</p>
+        <p className="mt-2 text-[11px] text-[var(--muted)]">{xpToNext(total)} XP to level {level + 1}</p>
+        <Progress value={levelProgress(total)} className="mt-2" />
+      </div>
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        <div className="bento bento-stat"><p className="micro">Total XP</p><p className="text-[18px] font-bold tabular">{total.toLocaleString()}</p></div>
+        <div className="bento bento-stat"><p className="micro">Streak</p><p className="text-[18px] font-bold tabular">{streak.count} days</p></div>
+      </div>
+      <h3 className="micro mb-1.5">Last 14 days</h3>
+      <div className="bento mb-3 flex h-24 items-end gap-1 p-3">
+        {days.map(d => (
+          <div key={d.k} className="flex flex-1 flex-col items-center gap-1">
+            <div className="grad w-full rounded-sm" style={{ height: `${Math.max(3, ((hist[d.k] ?? 0) / max) * 64)}px`, opacity: hist[d.k] ? 1 : 0.15 }} title={`${hist[d.k] ?? 0} XP`} />
+            <span className="text-[7px] text-[var(--muted)]">{d.label}</span>
+          </div>
+        ))}
+      </div>
+      <p className="text-[10px] leading-relaxed text-[var(--muted)]">
+        Every point here comes from your own reviews, drills, games and check-ins on this device. Level = ⌊√(XP ÷ 100)⌋ + 1. Missed days never subtract anything — streaks encourage, they don’t punish.
+        {storageBlocked() && ' Storage is blocked in this WebView, so progress lasts for this session only.'}
+      </p>
+    </Modal>
+  );
+}
+
+function ProfileModal({ open, onClose, settings }: { open: boolean; onClose: () => void; settings: NovaSettings }) {
+  const [name, setName] = useState(settings.name);
+  const [bio, setBio] = useState(settings.bio);
+  const [examDate, setExamDate] = useState(settings.examDate);
+  const avatarUrl = useAvatarUrl();
+  useEffect(() => { setName(settings.name); setBio(settings.bio); setExamDate(settings.examDate); }, [settings, open]);
+  const pickPicture = async (f: File | undefined) => {
+    if (!f) return;
+    const okSave = await saveAvatarFromFile(f);
+    window.dispatchEvent(new CustomEvent('nova:toast', {
+      detail: okSave
+        ? { title: 'Profile picture updated', body: 'Cropped and stored on this device only.' }
+        : { title: 'Could not read that image', body: 'Try a JPG or PNG from your gallery.' },
+    }));
+  };
+  return (
+    <Modal open={open} onClose={onClose} title="Your profile">
+      <div className="mb-4 flex items-center gap-3.5">
+        <div className="relative shrink-0">
+          <div className="grad grid h-[72px] w-[72px] place-items-center overflow-hidden rounded-2xl text-[28px] font-bold text-white shadow-xl">
+            {avatarUrl
+              ? <img src={avatarUrl} alt="Profile picture" className="h-full w-full object-cover" />
+              : (name || 'S').slice(0, 1).toUpperCase()}
+          </div>
+          <label className="absolute -bottom-1.5 -right-1.5 grid h-8 w-8 cursor-pointer place-items-center rounded-full border-2 border-[var(--surface,#0c0f16)] bg-[var(--accent)] text-white shadow-lg transition active:scale-90">
+            <Camera size={13} />
+            <input type="file" accept="image/*" className="hidden" aria-label="Upload profile picture" onChange={e => { void pickPicture(e.target.files?.[0]); e.target.value = ''; }} />
+          </label>
+        </div>
+        <div className="min-w-0">
+          <p className="truncate text-[16px] font-[650] tracking-tight">{name.trim() || 'Student'}</p>
+          <p className="truncate text-[10px] text-[var(--muted)]">{bio || 'ICS · FBISE 2026–27'}</p>
+          <div className="mt-1 flex items-center gap-2">
+            <span className="text-[9px] font-semibold uppercase tracking-[.1em] text-[var(--accent-2)]">Single user · this device</span>
+            {avatarUrl && (
+              <button onClick={() => void removeAvatar()} className="flex min-h-6 items-center gap-0.5 text-[9px] font-bold text-[var(--bad)]" aria-label="Remove profile picture">
+                <Trash2 size={10} /> Remove
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      <label className="micro mb-1 block">User name</label>
+      <input value={name} onChange={e => setName(e.target.value)} className="field mb-3" aria-label="Your name" maxLength={24} placeholder="What should NOVA call you?" />
+      <label className="micro mb-1 block">Subtitle</label>
+      <input value={bio} onChange={e => setBio(e.target.value)} className="field mb-3" aria-label="Profile subtitle" maxLength={48} />
+      <label className="micro mb-1 block">Board exam date</label>
+      <input type="date" value={examDate} onChange={e => setExamDate(e.target.value)} className="field mb-4" aria-label="Exam date" />
+      <Btn variant="grad" className="w-full" onClick={() => { saveSettings({ ...settings, name: name.trim() || 'Student', bio, examDate }); onClose(); }}>Save profile</Btn>
+      <p className="mt-3 text-center text-[9.5px] text-[var(--muted)]">Picture is cropped to 256×256 and kept in IndexedDB. No account, no cloud — it never leaves your device.</p>
+      <p className="mt-1 text-center text-[8.5px] font-semibold tracking-wider text-[var(--muted)]">NOVA ✦ v11.50 · NOVA Team · Built by Sami</p>
+    </Modal>
+  );
+}
+
+interface ToastItem { id: string; title: string; body?: string; moduleId?: string; target?: string; urgency?: 'soft' | 'hard' | 'emotional' }
+function Toasts({ onNavigate }: { onNavigate: (id: string, t?: string) => void }) {
+  const [items, setItems] = useState<ToastItem[]>([]);
+  const lastRef = useRef<{ title: string; at: number }>({ title: '', at: 0 });
+  useEffect(() => {
+    const add = (d: Omit<ToastItem, 'id'>) => {
+      const now = Date.now();
+      if (lastRef.current.title === d.title && now - lastRef.current.at < 1500) return;
+      lastRef.current = { title: d.title, at: now };
+      const t: ToastItem = { ...d, id: uid() };
+      setItems(prev => [...prev.slice(-2), t]);
+      const life = d.urgency === 'hard' || d.urgency === 'emotional' ? 9000 : 4500;
+      setTimeout(() => setItems(prev => prev.filter(x => x.id !== t.id)), life);
+    };
+    const onToast = (e: Event) => add((e as CustomEvent).detail);
+    const onReminder = (e: Event) => { const r = (e as CustomEvent).detail; add({ title: r.title, body: r.body, moduleId: r.moduleId, target: r.target, urgency: r.urgency }); };
+    window.addEventListener('nova:toast', onToast);
+    window.addEventListener('nova:reminder', onReminder);
+    return () => { window.removeEventListener('nova:toast', onToast); window.removeEventListener('nova:reminder', onReminder); };
+  }, []);
+  return (
+    <div className="pointer-events-none fixed left-1/2 top-2 z-[90] flex w-full max-w-[410px] -translate-x-1/2 flex-col gap-1.5 px-3" aria-live="polite">
+      {items.map(t => (
+        <div key={t.id} className="anim-pop pointer-events-auto flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--surface,#10131c)_96%,transparent)] p-2.5 shadow-2xl backdrop-blur">
+          <div className="grad grid h-8 w-8 shrink-0 place-items-center rounded-lg text-white"><Zap size={13} /></div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[11.5px] font-bold">{t.title}</p>
+            {t.body && <p className="line-clamp-2 text-[10px] leading-snug text-[var(--muted)]">{t.body}</p>}
+          </div>
+          {t.moduleId && (
+            <button onClick={() => { onNavigate(t.moduleId!, t.target); setItems(prev => prev.filter(x => x.id !== t.id)); }} aria-label="Open target" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[var(--accent-2)]"><ArrowRight size={15} /></button>
+          )}
+          <button onClick={() => setItems(prev => prev.filter(x => x.id !== t.id))} aria-label="Dismiss" className="grid h-9 w-7 shrink-0 place-items-center text-[var(--muted)]"><X size={13} /></button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Confetti() {
+  const [pieces, setPieces] = useState<{ id: number; x: number; delay: number; color: string; size: number }[]>([]);
+  useEffect(() => {
+    const fn = () => {
+      if (document.documentElement.getAttribute('data-motion') === 'reduced') return;
+      const colors = ['#8b5cf6', '#22d3ee', '#f59e0b', '#34d399', '#f472b6', '#facc15'];
+      setPieces([...Array(28)].map((_, i) => ({ id: Date.now() + i, x: Math.random() * 100, delay: Math.random() * 0.4, color: colors[i % colors.length], size: 5 + Math.random() * 6 })));
+      setTimeout(() => setPieces([]), 2400);
+    };
+    window.addEventListener('nova:confetti', fn);
+    return () => window.removeEventListener('nova:confetti', fn);
+  }, []);
+  if (!pieces.length) return null;
+  return (
+    <div className="pointer-events-none fixed inset-0 z-[95] overflow-hidden">
+      {pieces.map(p => (
+        <span key={p.id} className="absolute top-0 block rounded-sm" style={{ left: `${p.x}%`, width: p.size, height: p.size * 0.6, background: p.color, animation: `confettiFall 1.9s ${p.delay}s ease-in forwards` }} />
+      ))}
+    </div>
+  );
+}

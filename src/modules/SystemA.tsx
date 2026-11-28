@@ -1,0 +1,700 @@
+import { ArrowDown, ArrowUp, FolderSearch, Maximize2, Music, GraduationCap, HeartPulse, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { addMediaFiles, engine, getSavedPosition, getTracks, moveTrack, removeTrack, reorderTrack, resolveTrackCategory, scanApkMediaDirectory, scanDirectoryHandle, setTrackCategory, sortTracks, useMediaState, wipeMedia, type TrackCategory } from '@/lib/mediaPlayer';
+import { detectAndroidCapabilities, lockOrientationNative } from '@/lib/androidBridge';
+import { getSettings, saveSettings } from '@/lib/storage';
+import { UNIVERSITIES, AID_CHECKLIST } from '@/data/knowledge';
+import { fmtBytes, fmtClock, haptic, timeAgo, toast, weekKey, dayKey } from '@/lib/utils';
+import { addXp } from '@/lib/xp';
+import { Accordion, Btn, Chip, Empty, ModuleShell, Progress, Section, Tabs, Toggle, useLocalState, type ModuleProps } from '@/components/ui';
+import { cn } from '@/utils/cn';
+import { HealthGuides } from '@/components/HealthGuides';
+
+/* ================= Media Player ================= */
+const SCAN_PRESETS: { id: string; label: string }[] = [
+  { id: 'all-media', label: 'All Audio & Video' },
+  { id: 'all-audio', label: 'All Audio' },
+  { id: 'all-video', label: 'All Video' },
+  { id: '.mp3', label: '.mp3' },
+  { id: '.mp4', label: '.mp4' },
+  { id: '.m4a', label: '.m4a' },
+  { id: '.wav', label: '.wav' },
+  { id: '.flac', label: '.flac' },
+  { id: '.webm', label: '.webm' },
+  { id: '.mkv', label: '.mkv' },
+];
+
+export function MediaPlayer({ onBack }: ModuleProps) {
+  const s = useMediaState();
+  const tracks = getTracks();
+  const hostRef = useRef<HTMLDivElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const [sleepMin, setSleepMin] = useState(0);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [overIdx, setOverIdx] = useState<number | null>(null);
+  const [extFilter, setExtFilter] = useState('all-media');
+  const [customExt, setCustomExt] = useState('');
+  const [scanStatus, setScanStatus] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [listKind, setListKind] = useState<'all' | 'song' | 'other' | 'audio' | 'video'>('all');
+  const [importCategory, setImportCategory] = useState<'auto' | TrackCategory>('auto');
+  const [listQuery, setListQuery] = useState('');
+  const [settings, setSettings] = useState(getSettings);
+  const [landscapeMode, setLandscapeMode] = useState(false);
+  const caps = detectAndroidCapabilities();
+  useEffect(() => () => { if (landscapeMode) void lockOrientationNative('unlock'); }, [landscapeMode]);
+  const filteredTracks = tracks.filter(t => {
+    const cat = resolveTrackCategory(t);
+    const kindOk =
+      listKind === 'all' ||
+      (listKind === 'song' && cat === 'song') ||
+      (listKind === 'other' && cat === 'other') ||
+      (listKind === 'audio' && t.kind === 'audio') ||
+      (listKind === 'video' && t.kind === 'video');
+    return kindOk && (!listQuery.trim() || t.name.toLowerCase().includes(listQuery.trim().toLowerCase()));
+  });
+  useEffect(() => {
+    const sync = () => setSettings(getSettings());
+    window.addEventListener('nova:settings', sync);
+    return () => window.removeEventListener('nova:settings', sync);
+  }, []);
+  useEffect(() => {
+    engine.videoHost = hostRef.current;
+    engine.attachVideo();
+    return () => { engine.videoHost = null; };
+  }, [s.track?.id, s.track?.kind]);
+  const effectiveFilter = customExt.trim() || extFilter;
+  const add = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const { added, scanned } = await addMediaFiles(files, effectiveFilter, importCategory);
+    setScanStatus(`Scanned ${scanned} file${scanned === 1 ? '' : 's'} · imported ${added} matching (${effectiveFilter})`);
+    toast(added ? `${added} file${added > 1 ? 's' : ''} added` : 'No matching audio/video files found', { body: added ? 'Stored locally in IndexedDB.' : `No files matched ${effectiveFilter}.` });
+  };
+  const scanFolder = async () => {
+    setScanning(true);
+    setScanStatus('Scanning folder…');
+    try {
+      const bridge = (window as unknown as { NovaMediaBridge?: { scanFiles?: (filter: string) => Promise<{ count?: number; message?: string }> } }).NovaMediaBridge;
+      if (bridge?.scanFiles) {
+        const res = await bridge.scanFiles(effectiveFilter);
+        setScanStatus(res.message || `Native scanner matched ${res.count ?? 0} file(s).`);
+        setScanning(false);
+        return;
+      }
+      if (caps.hasFilesystem) {
+        const apkRes = await scanApkMediaDirectory(effectiveFilter);
+        if (apkRes.supported && apkRes.added > 0) {
+          setScanStatus(`Scanned ${apkRes.scanned} files on device · imported ${apkRes.added} (${effectiveFilter}).`);
+          toast(`${apkRes.added} media file${apkRes.added > 1 ? 's' : ''} added`);
+          setScanning(false);
+          return;
+        }
+      }
+      const res = await scanDirectoryHandle(effectiveFilter);
+      if (res.cancelled) {
+        setScanStatus('Folder scan cancelled.');
+      } else if (res.supported) {
+        setScanStatus(`Scanned ${res.scanned} files in folder · added ${res.added} matching (${effectiveFilter}).`);
+        if (res.added) toast(`${res.added} media file${res.added > 1 ? 's' : ''} added`);
+      } else {
+        folderInputRef.current?.click();
+      }
+    } finally {
+      setScanning(false);
+    }
+  };
+  return (
+    <ModuleShell title="Media Player" sub={`${tracks.length} local files · IndexedDB`} onBack={onBack} icon={<Music size={17} />}>
+      <div className="bento mb-2.5 space-y-2 px-3 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-bold">Offline Songs, Movies &amp; Other Media</p>
+            <p className="text-[9.5px] text-[var(--muted)]">{tracks.length ? `${tracks.filter(t => resolveTrackCategory(t) === 'song').length} songs · ${tracks.filter(t => resolveTrackCategory(t) === 'other').length} movies/other` : 'Import MP3 songs, MP4 movies, or lectures'}</p>
+          </div>
+          <label className="grad inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-[11px] font-bold text-white shadow">
+            <Plus size={13} /> Add media
+            <input type="file" accept="audio/*,video/*" multiple className="hidden" aria-label="Add media files" onChange={e => { void add(e.target.files); e.target.value = ''; }} />
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
+          <span className="text-[9.5px] text-[var(--muted)]">Import as:</span>
+          <div className="flex flex-wrap gap-1">
+            {([
+              ['auto', 'Auto detect'],
+              ['song', 'Songs (0:00 start)'],
+              ['other', 'Other / Movies (Resume)'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setImportCategory(id)}
+                className={cn('rounded-lg border px-2 py-1 text-[9px] font-bold', importCategory === id ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="bento mb-2.5 flex items-center justify-between gap-2 px-3 py-2">
+        <div>
+          <p className="text-[11px] font-semibold">Show mini player in Study mode</p>
+          <p className="text-[9px] text-[var(--muted)]">Keep background audio/lecture bar visible while studying · last track auto-saves to floating controls.</p>
+        </div>
+        <Toggle
+          checked={settings.showPlayerInStudy}
+          onChange={v => {
+            const next = { ...settings, showPlayerInStudy: v };
+            saveSettings(next);
+            setSettings(next);
+          }}
+          label="Show mini player in Study mode"
+        />
+      </div>
+
+      <Accordion title={<span className="flex items-center gap-1.5"><FolderSearch size={13} className="text-[var(--accent-2)]" /> Scan Phone / Folder by Extension</span>}>
+        <p className="mb-2 text-[10px] leading-relaxed text-[var(--muted)]">
+          Pick a file filter (<code>.mp3</code>, <code>.mp4</code>, All Audio, All Video, or custom extension) and scan any selected folder on your device.
+        </p>
+        <div className="mb-2 flex flex-wrap gap-1">
+          {SCAN_PRESETS.map(p => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => { setExtFilter(p.id); setCustomExt(''); }}
+              className={cn('rounded-lg border px-2 py-1 text-[9.5px] font-bold', extFilter === p.id && !customExt.trim() ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <div className="mb-2 flex gap-1.5">
+          <input
+            value={customExt}
+            onChange={e => setCustomExt(e.target.value)}
+            placeholder="Custom extension e.g. .opus or .aac"
+            aria-label="Custom media extension"
+            className="field flex-1 text-[11px]"
+          />
+        </div>
+        <div className="flex gap-2">
+          <Btn variant="grad" className="flex-1" disabled={scanning} onClick={() => void scanFolder()}>
+            <FolderSearch size={13} /> {scanning ? 'Scanning…' : 'Scan folder'}
+          </Btn>
+          <label className="bento bento-tile inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 text-[11px] font-semibold">
+            <FileUp size={13} /> Filter-pick files
+            <input
+              type="file"
+              accept={effectiveFilter === 'all-audio' ? 'audio/*' : effectiveFilter === 'all-video' ? 'video/*' : effectiveFilter === 'all-media' ? 'audio/*,video/*' : effectiveFilter}
+              multiple
+              className="hidden"
+              onChange={e => { void add(e.target.files); e.target.value = ''; }}
+            />
+          </label>
+          <input
+            ref={folderInputRef}
+            type="file"
+            multiple
+            // @ts-expect-error webkitdirectory is standard in Chromium/Android WebView folder pickers
+            webkitdirectory=""
+            directory=""
+            className="hidden"
+            onChange={e => { void add(e.target.files); e.target.value = ''; }}
+          />
+        </div>
+        {scanStatus && <p className="mt-2 text-[10px] font-semibold text-[var(--accent-2)]">{scanStatus}</p>}
+      </Accordion>
+      {s.track?.kind === 'video' && <div ref={hostRef} className="mb-3 overflow-hidden rounded-xl border border-white/10 bg-black" />}
+      {s.track ? (
+        <div className="bento-hero mb-3 p-4">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <p className="min-w-0 flex-1 truncate text-[13.5px] font-bold">{s.track.name}</p>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const nextCat: TrackCategory = resolveTrackCategory(s.track) === 'other' ? 'song' : 'other';
+                  setTrackCategory(s.track!.id, nextCat);
+                  toast(nextCat === 'other' ? 'Moved to Movies / Other' : 'Moved to Songs', {
+                    body: nextCat === 'other' ? '“Start where you left” resume is ON for this track.' : 'Songs always start cleanly from 0:00.',
+                  });
+                }}
+                className="rounded-lg border border-white/15 bg-white/[.06] px-2 py-0.5 text-[9.5px] font-bold text-[var(--accent-2)]"
+              >
+                {resolveTrackCategory(s.track) === 'other' ? 'Other · Start where you left' : 'Song · Plays from 0:00'}
+              </button>
+              <Chip tone="accent">{s.track.kind}</Chip>
+            </div>
+          </div>
+          <input type="range" min={0} max={s.duration || 0} step={0.5} value={s.time} onChange={e => engine.seek(Number(e.target.value))} className="w-full" aria-label="Seek" />
+          <div className="flex justify-between text-[9.5px] text-[var(--muted)] tabular"><span>{fmtClock(s.time)}</span><span>{fmtClock(s.duration)}</span></div>
+          <div className="mt-2 flex items-center justify-center gap-1.5">
+            <button onClick={() => engine.toggleShuffle()} aria-label="Shuffle" className={cn('grid h-9 w-9 place-items-center rounded-lg', s.shuffle ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}><Shuffle size={15} /></button>
+            <button onClick={() => engine.prev()} aria-label="Previous" className="grid h-10 w-10 place-items-center rounded-lg"><SkipBack size={18} /></button>
+            <button onClick={() => engine.skipBy(-10)} aria-label="Rewind 10 seconds" className="grid h-9 w-9 place-items-center rounded-lg text-[10px] font-bold text-[var(--muted)] hover:text-[var(--ink)]"><RotateCcw size={14} /></button>
+            <button onClick={() => engine.toggle()} aria-label={s.playing ? 'Pause' : 'Play'} className="grad grid h-14 w-14 place-items-center rounded-full text-white shadow-xl">{s.playing ? <Pause size={22} /> : <Play size={22} className="ml-0.5" />}</button>
+            <button onClick={() => engine.skipBy(10)} aria-label="Forward 10 seconds" className="grid h-9 w-9 place-items-center rounded-lg text-[10px] font-bold text-[var(--muted)] hover:text-[var(--ink)]"><RotateCw size={14} /></button>
+            <button onClick={() => engine.next()} aria-label="Next" className="grid h-10 w-10 place-items-center rounded-lg"><SkipForward size={18} /></button>
+            <button onClick={() => engine.cycleRepeat()} aria-label={`Repeat ${s.repeat}`} className={cn('grid h-9 w-9 place-items-center rounded-lg', s.repeat !== 'off' ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}>
+              {s.repeat === 'one' ? <Repeat1 size={15} /> : <Repeat size={15} />}
+            </button>
+          </div>
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
+            <div className="flex items-center gap-1">
+              <Btn small variant={s.loopA !== null ? 'soft' : 'ghost'} onClick={() => engine.setLoopA()}>
+                Set A{s.loopA !== null ? ` (${fmtClock(s.loopA)})` : ''}
+              </Btn>
+              <Btn small variant={s.loopB !== null ? 'soft' : 'ghost'} onClick={() => engine.setLoopB()}>
+                Set B{s.loopB !== null ? ` (${fmtClock(s.loopB)})` : ''}
+              </Btn>
+              {(s.loopA !== null || s.loopB !== null) && (
+                <Btn small variant="ghost" onClick={() => engine.clearLoop()}>Clear Loop</Btn>
+              )}
+            </div>
+            <div className="flex items-center gap-1">
+              {s.track.kind === 'video' && (
+                <Btn small onClick={() => {
+                  const next = !landscapeMode;
+                  setLandscapeMode(next);
+                  void lockOrientationNative(next ? 'landscape' : 'unlock');
+                }}>
+                  <Maximize2 size={11} /> {landscapeMode ? 'Portrait' : 'Landscape'}
+                </Btn>
+              )}
+              {s.track.kind === 'video' && typeof document !== 'undefined' && document.pictureInPictureEnabled && !caps.isAndroidWebView && (
+                <Btn small onClick={() => {
+                  if (engine.el instanceof HTMLVideoElement) {
+                    if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => undefined);
+                    else void engine.el.requestPictureInPicture?.().catch(() => undefined);
+                  }
+                }}>PiP</Btn>
+              )}
+            </div>
+          </div>
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <Btn small onClick={() => engine.cycleRate()}>Speed {s.rate}×</Btn>
+            <div className="flex items-center gap-1.5">
+              <Moon size={12} className="text-[var(--muted)]" />
+              <select value={sleepMin} aria-label="Sleep timer" className="field h-9 w-28 py-0 text-[10.5px]"
+                onChange={e => { const v = Number(e.target.value); setSleepMin(v); engine.setSleep(v || null); if (v) toast(`Sleep timer: ${v} min`, { body: 'Media will pause gently. Rest well.' }); }}>
+                <option value={0}>Sleep off</option><option value={15}>15 min</option><option value={30}>30 min</option><option value={60}>60 min</option>
+              </select>
+            </div>
+          </div>
+          {s.sleepAt && <p className="mt-1.5 text-center text-[9px] text-[var(--warn)]">Pausing at {new Date(s.sleepAt).toLocaleTimeString()}</p>}
+          <p className="mt-2.5 border-t border-white/10 pt-2 text-[9.5px] text-[var(--muted)]">
+            Lock-screen &amp; notification shade media controls active
+          </p>
+        </div>
+      ) : (
+        tracks.length > 0 && <div className="bento mb-3 p-4 text-center"><p className="text-[12px] text-[var(--muted)]">Pick a track below — one plays at a time, guaranteed.</p></div>
+      )}
+      <Section
+        title={`Playlist (${filteredTracks.length}/${tracks.length})`}
+        right={tracks.length > 0 ? (
+          <div className="flex gap-1">
+            {tracks.length > 1 && <button type="button" onClick={() => sortTracks('name')} className="rounded-md border border-white/10 px-2 py-0.5 text-[9px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]">A–Z</button>}
+            {tracks.length > 1 && <button type="button" onClick={() => sortTracks('newest')} className="rounded-md border border-white/10 px-2 py-0.5 text-[9px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]">Newest</button>}
+            <button type="button" onClick={() => void wipeMedia().then(() => toast('Playlist cleared'))} className="rounded-md border border-[var(--bad)]/30 px-2 py-0.5 text-[9px] font-semibold text-[var(--bad)]">Clear</button>
+          </div>
+        ) : undefined}
+      >
+        {tracks.length > 0 && (
+          <div className="mb-2 space-y-1.5">
+            <div className="relative">
+              <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
+              <input value={listQuery} onChange={e => setListQuery(e.target.value)} placeholder="Filter tracks…" aria-label="Filter media playlist" className="field h-8 pl-8 py-0 text-[10.5px]" />
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {([
+                ['all', `All (${tracks.length})`],
+                ['song', `Songs (${tracks.filter(t => resolveTrackCategory(t) === 'song').length})`],
+                ['other', `Movies & Other (${tracks.filter(t => resolveTrackCategory(t) === 'other').length})`],
+                ['audio', 'Audio'],
+                ['video', 'Video'],
+              ] as const).map(([k, label]) => (
+                <button key={k} type="button" onClick={() => setListKind(k)} className={cn('h-7 rounded-lg border px-2 text-[9.5px] font-bold', listKind === k ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>{label}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {tracks.length === 0 ? (
+          <Empty icon={<Music size={20} />} title="No media yet — honestly empty"
+            body="Add songs, movies, lectures, or podcasts from your device. Movies & Other remember “Start where you left”; songs always start from 0:00."
+            action={<label className="bento bento-tile mt-1 inline-flex min-h-10 cursor-pointer items-center gap-1.5 px-4 text-[12px] font-bold"><FileUp size={14} /> Add your first media<input type="file" accept="audio/*,video/*" multiple className="hidden" aria-label="Add first media file" onChange={e => { void add(e.target.files); e.target.value = ''; }} /></label>} />
+        ) : filteredTracks.length === 0 ? (
+          <p className="bento p-4 text-center text-[11px] text-[var(--muted)]">No matching tracks for this filter.</p>
+        ) : filteredTracks.map((t, idx) => {
+          const cat = resolveTrackCategory(t);
+          const resumeSec = cat === 'other' ? getSavedPosition(t.id) : 0;
+          return (
+            <div
+              key={t.id}
+              draggable={tracks.length > 1 && listKind === 'all' && !listQuery}
+              onDragStart={() => setDragIdx(idx)}
+              onDragOver={e => { if (dragIdx !== null) { e.preventDefault(); setOverIdx(idx); } }}
+              onDragLeave={() => setOverIdx(cur => cur === idx ? null : cur)}
+              onDrop={e => {
+                e.preventDefault();
+                if (dragIdx !== null && dragIdx !== idx) reorderTrack(dragIdx, idx);
+                setDragIdx(null); setOverIdx(null);
+              }}
+              onDragEnd={() => { setDragIdx(null); setOverIdx(null); }}
+              className={cn(
+                'bento bento-row mb-1.5 transition',
+                s.track?.id === t.id && 'border-[var(--accent)]',
+                overIdx === idx && dragIdx !== idx && 'border-[var(--accent-2)] bg-[color-mix(in_srgb,var(--accent-2)_10%,transparent)]',
+              )}
+            >
+              {tracks.length > 1 && <span className="cursor-grab text-[var(--muted)] active:cursor-grabbing" aria-hidden="true"><GripVertical size={13} /></span>}
+              <button onClick={() => s.track?.id === t.id ? engine.toggle() : void engine.play(t.id)} aria-label={`Play ${t.name}`}
+                className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-lg', s.track?.id === t.id ? 'grad text-white' : 'bg-white/[.05] text-[var(--muted)]')}>
+                {s.track?.id === t.id && s.playing ? <Pause size={15} /> : <Play size={15} />}
+              </button>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12px] font-semibold">{t.name}</p>
+                <p className="text-[9px] text-[var(--muted)]">
+                  {t.kind} · {cat === 'other' ? 'Other' : 'Song'} · {fmtBytes(t.size)} · {timeAgo(t.added)}
+                  {cat === 'other' && resumeSec > 3 ? ` · Start where you left: ${fmtClock(resumeSec)}` : cat === 'song' ? ' · starts 0:00' : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextCat: TrackCategory = cat === 'other' ? 'song' : 'other';
+                  setTrackCategory(t.id, nextCat);
+                  toast(nextCat === 'other' ? 'Set to Other (Resume ON)' : 'Set to Song (Starts 0:00)');
+                }}
+                aria-label={`Switch ${t.name} category`}
+                className={cn(
+                  'shrink-0 rounded-lg border px-2 py-1 text-[9px] font-bold',
+                  cat === 'other'
+                    ? 'border-[var(--accent)]/40 bg-[var(--accent)]/12 text-[var(--accent-2)]'
+                    : 'border-white/15 bg-white/[.04] text-[var(--muted)]',
+                )}
+              >
+                {cat === 'other' ? 'Other' : 'Song'}
+              </button>
+              {tracks.length > 1 && (
+                <div className="flex shrink-0 items-center">
+                  <button type="button" onClick={() => moveTrack(t.id, -1)} disabled={idx === 0} aria-label={`Move ${t.name} up`} className="grid h-9 w-7 place-items-center text-[var(--muted)] disabled:opacity-25"><ArrowUp size={13} /></button>
+                  <button type="button" onClick={() => moveTrack(t.id, 1)} disabled={idx === filteredTracks.length - 1} aria-label={`Move ${t.name} down`} className="grid h-9 w-7 place-items-center text-[var(--muted)] disabled:opacity-25"><ArrowDown size={13} /></button>
+                </div>
+              )}
+              <button onClick={() => void removeTrack(t.id)} aria-label={`Remove ${t.name}`} className="grid h-9 w-8 place-items-center text-[var(--muted)]"><Trash2 size={13} /></button>
+            </div>
+          );
+        })}
+      </Section>
+      <p className="text-[9px] leading-relaxed text-[var(--muted)]">Switching tracks forcefully unloads the previous element (pause → src removed → load → revoked URL), so two tracks can never overlap. Background playback depends on your WebView shell.</p>
+    </ModuleShell>
+  );
+}
+
+/* ================= Future Path ================= */
+export function FuturePath({ onBack }: ModuleProps) {
+  const [checked, setChecked] = useLocalState<number[]>('nova_aid_checklist', []);
+  return (
+    <ModuleShell title="Future Path" sub="After HSSC-II: universities, tests, aid" onBack={onBack} icon={<GraduationCap size={17} />}>
+      <div className="bento-hero mb-3 p-3.5">
+        <p className="micro mb-1">Timeline that matters</p>
+        <ul className="space-y-1 text-[11px] leading-relaxed">
+          <li>• <b>Dec–Jan:</b> NUST NET-1 (best odds, syllabus fresh)</li>
+          <li>• <b>Mar–May:</b> PIEAS & GIKI deadlines · NTS NAT monthly</li>
+          <li>• <b>May–Jul:</b> Boards → ECAT / university tests</li>
+          <li>• <b>Aug–Sep:</b> Merit lists, fee vouchers, hostel forms</li>
+        </ul>
+        <p className="mt-2 text-[9px] text-[var(--muted)]">Fees are rough per-semester figures for planning — always confirm on official sites (bookmarked in Verified Links).</p>
+      </div>
+      <Section title={`Universities (${UNIVERSITIES.length})`}>
+        {UNIVERSITIES.map(u => (
+          <Accordion key={u.name} title={<span className="flex items-center gap-2">{u.name}<span className="text-[9px] font-normal text-[var(--muted)]">{u.city}</span></span>}>
+            <div className="space-y-1 text-[11px]">
+              <p><span className="font-bold text-[var(--accent-2)]">Entry:</span> {u.test}</p>
+              <p><span className="font-bold text-[var(--warn)]">Fees:</span> {u.fee}</p>
+              <p className="text-[var(--muted)]">{u.note}</p>
+            </div>
+          </Accordion>
+        ))}
+      </Section>
+      <Section title={`Scholarship & aid checklist (${checked.length}/${AID_CHECKLIST.length})`}>
+        <Progress value={checked.length / AID_CHECKLIST.length} className="mb-2" />
+        <div className="space-y-1">
+          {AID_CHECKLIST.map((c, i) => (
+            <button key={i} onClick={() => setChecked(checked.includes(i) ? checked.filter(x => x !== i) : [...checked, i])}
+              role="checkbox" aria-checked={checked.includes(i)}
+              className="bento bento-tile flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-left">
+              <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded border text-[10px]', checked.includes(i) ? 'grad border-transparent text-white' : 'border-white/20')}>{checked.includes(i) ? '✓' : ''}</span>
+              <span className={cn('text-[11px]', checked.includes(i) && 'line-through opacity-60')}>{c}</span>
+            </button>
+          ))}
+        </div>
+      </Section>
+    </ModuleShell>
+  );
+}
+
+/* ================= Health & Fitness ================= */
+interface HealthProgress { week: string; pushups: number; squats: number; water: number; sleep: number; steps: number }
+const DESK_FLOW = [
+  { name: 'Shoulder Rolls & Neck Release', cues: '20 slow shoulder circles backward + gentle neck tilts.' },
+  { name: 'Bodyweight Squats', cues: '15 controlled squats with chest tall and heels grounded.' },
+  { name: 'Wall or Desk Pushups', cues: '10 crisp reps tightening your core.' },
+  { name: '20-20-20 Eye Far-Focus', cues: 'Look 6 metres away out a window and blink relaxedly.' },
+  { name: 'Standing Spine & Hamstring Stretch', cues: 'Reach overhead cleanly, then fold gently to release lower back.' },
+];
+
+export function Health({ onBack }: ModuleProps) {
+  const [tab, setTab] = useState<'goals' | 'tools' | 'nutrition' | 'fitness' | 'mind' | 'guides'>('goals');
+  const [goals, setGoals] = useLocalState('nova_health_goals', { pushups: 100, squats: 120, water: 56, sleep: 56, steps: 42000 });
+  const [prog, setProg] = useLocalState<HealthProgress>('nova_health_progress', { week: weekKey(), pushups: 0, squats: 0, water: 0, sleep: 0, steps: 0 });
+  const [profile, setProfile] = useLocalState<{ weightKg: number; heightCm: number; wakeTime: string; activeDay: boolean }>('nova_health_profile', {
+    weightKg: 62,
+    heightCm: 170,
+    wakeTime: '06:00',
+    activeDay: false,
+  });
+  const [flowStep, setFlowStep] = useState(0);
+  const [flowSec, setFlowSec] = useState(60);
+  const [flowRunning, setFlowRunning] = useState(false);
+
+  useEffect(() => {
+    if (prog.week !== weekKey()) setProg({ week: weekKey(), pushups: 0, squats: 0, water: 0, sleep: 0, steps: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!flowRunning) return;
+    const t = window.setInterval(() => {
+      setFlowSec(prev => {
+        if (prev > 1) return prev - 1;
+        if (flowStep + 1 < DESK_FLOW.length) {
+          setFlowStep(s => s + 1);
+          haptic(20);
+          return 60;
+        }
+        setFlowRunning(false);
+        addXp(6, 'Desk reset routine');
+        toast('5-min Desk Reset complete · +6 XP');
+        return 60;
+      });
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [flowRunning, flowStep]);
+
+  const bump = (k: keyof Omit<HealthProgress, 'week'>, n: number) => {
+    const next = { ...prog, [k]: Math.max(0, prog[k] + n) };
+    setProg(next);
+    if (n > 0) addXp(1, 'Health log');
+    if (prog[k] < goals[k] && next[k] >= goals[k]) toast('Weekly goal reached', { body: `${k} target done before Sunday. Strong.` });
+  };
+  const rows: { k: keyof Omit<HealthProgress, 'week'>; label: string; unit: string; step: number }[] = [
+    { k: 'pushups', label: 'Pushups', unit: 'reps', step: 10 },
+    { k: 'squats', label: 'Squats', unit: 'reps', step: 10 },
+    { k: 'water', label: 'Water', unit: 'glasses', step: 1 },
+    { k: 'sleep', label: 'Sleep', unit: 'hours', step: 1 },
+    { k: 'steps', label: 'Steps', unit: 'steps', step: 1000 },
+  ];
+  const overallPct = Math.round(rows.reduce((sum, r) => sum + Math.min(1, prog[r.k] / Math.max(1, goals[r.k])), 0) / rows.length * 100);
+  const waterLitres = Number(((profile.weightKg * 0.033) + (profile.activeDay ? 0.5 : 0)).toFixed(1));
+  const waterGlasses = Math.max(6, Math.round(waterLitres / 0.25));
+  const bmi = profile.heightCm > 50 ? Number((profile.weightKg / ((profile.heightCm / 100) ** 2)).toFixed(1)) : 0;
+  const bmiBand = bmi < 18.5 ? 'Underweight' : bmi < 25 ? 'Normal range' : bmi < 30 ? 'Overweight' : 'Obese range';
+  const wakeBedtime = (hoursBack: number) => {
+    const [hh, mm] = profile.wakeTime.split(':').map(Number);
+    const total = (((hh || 6) * 60 + (mm || 0)) - hoursBack * 60 - 15 + 1440 * 2) % 1440;
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  };
+
+  return (
+    <ModuleShell title="Health & Fitness" sub="Weekly goals · sleep & hydration tools · 5-min reset" onBack={onBack} icon={<HeartPulse size={17} />}>
+      <Tabs tabs={[{ id: 'goals', label: 'Weekly goals' }, { id: 'tools', label: 'Tools & Timer' }, { id: 'nutrition', label: 'Nutrition' }, { id: 'fitness', label: 'Fitness' }, { id: 'mind', label: 'Mind' }, { id: 'guides', label: 'Guides' }]} active={tab} onChange={setTab} />
+      {tab === 'goals' && (
+        <>
+          <div className="bento-hero mb-3 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="micro text-[var(--accent-2)]">Weekly Health Score</p>
+                <p className="text-[19px] font-bold tabular">{overallPct}% of target</p>
+              </div>
+              <div className="flex gap-1">
+                <Btn small variant="soft" onClick={() => setGoals({ pushups: 70, squats: 90, water: 56, sleep: 56, steps: 35000 })}>Exam Week</Btn>
+                <Btn small variant="soft" onClick={() => setGoals({ pushups: 150, squats: 200, water: 63, sleep: 56, steps: 56000 })}>Active</Btn>
+              </div>
+            </div>
+            <Progress value={overallPct / 100} className="mt-2" />
+            <p className="mt-1 text-[9.5px] text-[var(--muted)]">Week of {prog.week} · resets Sunday 00:00 · presets adjust weekly targets in 1 tap</p>
+          </div>
+          {rows.map(r => (
+            <div key={r.k} className="bento mb-2 p-3">
+              <div className="mb-1 flex items-center justify-between">
+                <p className="text-[12px] font-bold">{r.label}</p>
+                <p className="text-[11px] tabular text-[var(--muted)]">{prog[r.k].toLocaleString()} / {goals[r.k].toLocaleString()} {r.unit}</p>
+              </div>
+              <Progress value={prog[r.k] / goals[r.k]} className="mb-2" />
+              <div className="flex gap-1.5">
+                <Btn small onClick={() => bump(r.k, -r.step)} ariaLabel={`Remove ${r.step} ${r.unit}`}>−{r.step}</Btn>
+                <Btn small variant="grad" onClick={() => bump(r.k, r.step)} ariaLabel={`Add ${r.step} ${r.unit}`}>+{r.step}</Btn>
+                <Btn small variant="soft" onClick={() => bump(r.k, r.step * 2)} ariaLabel={`Add ${r.step * 2} ${r.unit}`}>+{r.step * 2}</Btn>
+                <input type="number" value={goals[r.k]} aria-label={`Weekly ${r.label} goal`} onChange={e => setGoals({ ...goals, [r.k]: Math.max(1, Number(e.target.value) || 1) })} className="field ml-auto w-20 py-1 text-center text-[11px] tabular" />
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+      {tab === 'tools' && (
+        <div className="space-y-3">
+          <div className="bento p-3.5">
+            <p className="micro text-[var(--accent-2)]">Guided 5-Min Desk Reset</p>
+            <p className="mt-1 text-[13px] font-bold">{flowStep + 1}. {DESK_FLOW[flowStep].name}</p>
+            <p className="mt-0.5 text-[10.5px] text-[var(--muted)]">{DESK_FLOW[flowStep].cues}</p>
+            <div className="mt-2.5 flex items-center justify-between gap-2">
+              <span className="text-[22px] font-bold tabular text-[var(--accent-2)]">00:{String(flowSec).padStart(2, '0')}</span>
+              <div className="flex gap-1.5">
+                <Btn small variant="grad" onClick={() => setFlowRunning(v => !v)}>{flowRunning ? 'Pause' : 'Start reset'}</Btn>
+                <Btn small onClick={() => { setFlowStep(s => (s + 1) % DESK_FLOW.length); setFlowSec(60); }}>Next move</Btn>
+              </div>
+            </div>
+          </div>
+
+          <div className="bento space-y-2.5 p-3.5">
+            <p className="micro text-[var(--accent-2)]">Daily Hydration &amp; Body Mass Reference</p>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-[10px]">Weight (kg)
+                <input type="number" min={25} max={220} value={profile.weightKg} onChange={e => setProfile({ ...profile, weightKg: Math.max(25, Math.min(220, Number(e.target.value) || 60)) })} className="field mt-1 tabular" />
+              </label>
+              <label className="text-[10px]">Height (cm)
+                <input type="number" min={100} max={230} value={profile.heightCm} onChange={e => setProfile({ ...profile, heightCm: Math.max(100, Math.min(230, Number(e.target.value) || 170)) })} className="field mt-1 tabular" />
+              </label>
+            </div>
+            <label className="flex items-center gap-2 text-[10.5px]">
+              <input type="checkbox" checked={profile.activeDay} onChange={e => setProfile({ ...profile, activeDay: e.target.checked })} className="accent-[var(--accent)]" />
+              Hot weather or sport / brisk workout day (+0.5 L)
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl bg-white/[.04] p-2.5">
+                <p className="micro">Hydration Estimate</p>
+                <p className="text-[16px] font-bold tabular text-[var(--accent-2)]">{waterLitres} L / day</p>
+                <p className="text-[9.5px] text-[var(--muted)]">~{waterGlasses} glasses (250 mL)</p>
+              </div>
+              <div className="rounded-xl bg-white/[.04] p-2.5">
+                <p className="micro">Adult BMI Band</p>
+                <p className="text-[16px] font-bold tabular">{bmi}</p>
+                <p className="text-[9.5px] text-[var(--muted)]">{bmiBand}</p>
+              </div>
+            </div>
+            <p className="text-[9px] text-[var(--muted)]">Informational only — for adolescents under 19 or any health concern, consult a doctor rather than relying on adult BMI cutoffs.</p>
+          </div>
+
+          <div className="bento space-y-2 p-3.5">
+            <p className="micro text-[var(--accent-2)]">Sleep Cycle Bedtime Planner</p>
+            <label className="block text-[10px]">Target wake-up time
+              <input type="time" value={profile.wakeTime} onChange={e => setProfile({ ...profile, wakeTime: e.target.value || '06:00' })} className="field mt-1" />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl border border-[var(--ok)]/30 bg-[color-mix(in_srgb,var(--ok)_8%,transparent)] p-2.5">
+                <p className="micro text-[var(--ok)]">Best Exam Recovery (9h · 6 cycles)</p>
+                <p className="text-[17px] font-bold tabular">{wakeBedtime(9)}</p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[.03] p-2.5">
+                <p className="micro">Standard Rest (7.5h · 5 cycles)</p>
+                <p className="text-[17px] font-bold tabular">{wakeBedtime(7.5)}</p>
+              </div>
+            </div>
+            <p className="text-[9px] text-[var(--muted)]">Includes ~15 minutes to unwind and fall asleep cleanly.</p>
+          </div>
+        </div>
+      )}
+      {tab === 'nutrition' && (
+        <>
+          {[
+            { t: 'The student plate', p: ['Half plate: sabzi/salad. Quarter: protein (daal, anda, chicken). Quarter: roti/rice.', 'Daal + roti is a complete protein combo — cheap and excellent.', 'Fruit beats packaged juice. Chana beats chips. Water beats everything fizzy.'] },
+            { t: 'Exam-season fuel', p: ['Slow carbs before study blocks: oats, roti, bananas.', 'Nuts and dates for 4pm crashes instead of a third chai.', 'Heavy fried dinners wreck sleep and morning focus.'] },
+            { t: 'Hydration', p: ['~8 glasses/day; more in summer or after exercise.', 'Keep a bottle on the desk — visible water gets drunk.', 'Headache + tired at 11am? Usually water, not caffeine.'] },
+          ].map(s => <Accordion key={s.t} title={s.t} defaultOpen><ul className="space-y-1.5">{s.p.map((x, i) => <li key={i} className="text-[11.5px] leading-relaxed">• {x}</li>)}</ul></Accordion>)}
+        </>
+      )}
+      {tab === 'fitness' && (
+        <>
+          {[
+            { t: 'Desk-break routine (5 min, every 90)', p: ['20 shoulder rolls, 10 neck tilts each side.', '15 bodyweight squats + 10 wall pushups.', 'Look 6 metres away for 60 seconds — your eyes need it.'] },
+            { t: 'Beginner week', p: ['Mon/Thu: pushups 3×8, squats 3×12, plank 3×20s.', 'Tue/Fri: 25-min brisk walk (counts toward steps).', 'Wed: mobility + stretch. Sat: sport or long walk. Sun: rest.'] },
+            { t: 'Eye & posture care (every 20 minutes)', p: ['20-20-20: look at something 20 feet (6 m) away for 20 seconds.', 'Screen at arm’s length, top of the screen near eye level.', 'Feet flat, back supported, shoulders relaxed.'] },
+            { t: 'Progression rule', p: ['Add 1–2 reps per set per week, not 10.', 'Perfect form at 8 reps beats sloppy form at 20.', 'Soreness is feedback, not a trophy.'] },
+          ].map(s => <Accordion key={s.t} title={s.t} defaultOpen><ul className="space-y-1.5">{s.p.map((x, i) => <li key={i} className="text-[11.5px] leading-relaxed">• {x}</li>)}</ul></Accordion>)}
+        </>
+      )}
+      {tab === 'mind' && (
+        <>
+          <MoodCheckIn />
+          <Breathing />
+          {[
+            { t: 'Sleep hygiene for board year', p: ['Same wake time daily — even Sunday. Anchor the rhythm.', 'Screens off 30 min before bed; the syllabus will wait.', 'Bed = sleep. Study at a desk, not under the blanket.'] },
+            { t: 'Exam anxiety toolkit', p: ['4-7-8 breathing (above) before the paper starts.', 'Write the worry down, then write the next tiny action.', 'A hard question is not a verdict — skip, return, breathe.'] },
+          ].map(s => <Accordion key={s.t} title={s.t}><ul className="space-y-1.5">{s.p.map((x, i) => <li key={i} className="text-[11.5px] leading-relaxed">• {x}</li>)}</ul></Accordion>)}
+        </>
+      )}
+      {tab === 'guides' && <HealthGuides />}
+    </ModuleShell>
+  );
+}
+const MOODS = [['😞', 'Low'], ['😕', 'Meh'], ['😐', 'Okay'], ['🙂', 'Good'], ['😄', 'Great']] as const;
+function MoodCheckIn() {
+  const [log, setLog] = useLocalState<Record<string, number>>('nova_mood_log', {});
+  const today = dayKey();
+  const days = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - (6 - i)); return dayKey(d); });
+  return (
+    <div className="bento mb-3 p-3">
+      <p className="mb-2 text-[12px] font-bold">How are you today?</p>
+      <div className="mb-3 flex gap-1.5">
+        {MOODS.map(([emoji, label], i) => (
+          <button key={label} onClick={() => setLog({ ...log, [today]: i + 1 })} aria-pressed={log[today] === i + 1} aria-label={label}
+            className={cn('grid min-h-11 flex-1 place-items-center rounded-lg border text-[18px]', log[today] === i + 1 ? 'grad border-transparent' : 'border-white/10')}>{emoji}</button>
+        ))}
+      </div>
+      <div className="flex items-end justify-between gap-1" aria-label="Mood for the last 7 days">
+        {days.map(d => (
+          <div key={d} className="flex flex-1 flex-col items-center gap-1">
+            <div className="flex w-full flex-col justify-end rounded bg-white/[.06]" style={{ height: 36 }}><div className="w-full rounded grad" style={{ height: `${(log[d] || 0) * 20}%` }} /></div>
+            <span className="text-[8px] text-[var(--muted)]">{d.slice(8)}</span>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-[9px] text-[var(--muted)]">Private, stored on this device only. If low days keep piling up, talk to someone you trust.</p>
+    </div>
+  );
+}
+function Breathing() {
+  const [phase, setPhase] = useState<'idle' | 'in' | 'hold' | 'out'>('idle');
+  const [round, setRound] = useState(0);
+  const timerRef = useRef<number[]>([]);
+  const stop = () => { timerRef.current.forEach(clearTimeout); timerRef.current = []; setPhase('idle'); };
+  useEffect(() => () => stop(), []);
+  const start = () => {
+    stop(); setRound(0);
+    const cycle = (r: number) => {
+      if (r >= 4) { setPhase('idle'); addXp(4, 'Breathing exercise'); toast('Four rounds done', { body: 'Nervous system: calmer. Well done.' }); return; }
+      setRound(r + 1);
+      setPhase('in');
+      timerRef.current.push(window.setTimeout(() => setPhase('hold'), 4000));
+      timerRef.current.push(window.setTimeout(() => setPhase('out'), 11000));
+      timerRef.current.push(window.setTimeout(() => cycle(r + 1), 19000));
+    };
+    cycle(0);
+  };
+  return (
+    <div className="bento-hero mb-3 flex flex-col items-center p-5">
+      <Wind size={18} className="mb-2 text-[var(--accent-2)]" />
+      <div className={cn('grid h-28 w-28 place-items-center rounded-full border-2 border-[var(--accent)] transition-transform duration-[3900ms] ease-in-out', phase === 'in' || phase === 'hold' ? 'scale-125' : 'scale-90')}
+        style={{ boxShadow: phase !== 'idle' ? '0 0 40px var(--glow)' : undefined }}>
+        <div className="text-center">
+          <p className="text-[13px] font-bold capitalize">{phase === 'idle' ? '4·7·8' : phase === 'in' ? 'Breathe in' : phase === 'hold' ? 'Hold' : 'Breathe out'}</p>
+          {phase !== 'idle' && <p className="text-[9px] text-[var(--muted)]">round {round}/4</p>}
+        </div>
+      </div>
+      <Btn small variant="grad" className="mt-4" onClick={phase === 'idle' ? start : stop}>{phase === 'idle' ? 'Start breathing exercise' : 'Stop'}</Btn>
+    </div>
+  );
+}

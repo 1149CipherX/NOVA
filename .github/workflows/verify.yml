@@ -1,0 +1,24 @@
+name: Verify NOVA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run appmint:build
+      - run: npm run test:chapters
+      - run: npm run test:fbise-accuracy
+      - run: npm run test:content-audit
+      - run: npm run test:storage
+      - run: npm run test:security

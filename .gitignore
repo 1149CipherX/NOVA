@@ -1,0 +1,21 @@
+# Dependencies & build output
+node_modules/
+dist/
+coverage/
+
+# Environment & logs
+*.log
+.env
+.env.*
+!.env.example
+
+# Packaged binaries & archives (attach to GitHub Releases instead of Git history)
+*.zip
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db

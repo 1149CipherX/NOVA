@@ -1,0 +1,319 @@
+import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, ExternalLink, Globe2, History, Newspaper, RefreshCw, Search, Sparkles, Sun, Trash2, Wind, BookOpen, Navigation, ArrowUpRight, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { bootWorldDesk, fetchCityWeather, fetchWorldHeadlines, refreshWeather, requestGpsWeather, type LiveWeather, type WorldHeadline, wikiArticle, wikiSearch, type WikiArticle, type WikiHit } from '@/lib/online';
+import { openExternalUrl } from '@/lib/androidBridge';
+import { trackInterestSignal } from '@/lib/interestEngine';
+import { clearWikiHistory, computeWikiSuggestions, filterWikiTypeahead, getWikiHistory, recordWikiSearch, removeWikiHistory, type WikiHistoryEntry } from '@/lib/wikiSuggestions';
+import { Btn, Chip, Empty, ErrorAlert, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
+
+type DeskTab = 'weather' | 'news' | 'wiki';
+
+function weatherView(code: number): { label: string; Icon: typeof Sun } {
+  if (code === 0) return { label: 'Clear sky', Icon: Sun };
+  if (code === 1 || code === 2) return { label: 'Mostly clear', Icon: Sun };
+  if (code === 3) return { label: 'Overcast', Icon: Cloud };
+  if (code === 45 || code === 48) return { label: 'Fog', Icon: CloudFog };
+  if ([51, 53, 55, 56, 57].includes(code)) return { label: 'Drizzle', Icon: CloudDrizzle };
+  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return { label: 'Rain', Icon: CloudRain };
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return { label: 'Snow', Icon: CloudSnow };
+  if ([95, 96, 99].includes(code)) return { label: 'Thunderstorm', Icon: CloudLightning };
+  return { label: 'Current conditions', Icon: Cloud };
+}
+
+function dateLabel(value?: string): string {
+  if (!value) return '';
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/.exec(value);
+  const date = match ? new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}Z`) : new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
+  useEffect(() => { bootWorldDesk(); }, []);
+  const [tab, setTab] = useState<DeskTab>('weather');
+  const [weather, setWeather] = useLocalState<LiveWeather[]>('nova_world_weather', []);
+  const [news, setNews] = useLocalState<WorldHeadline[]>('nova_world_news', []);
+  const [newsUpdated, setNewsUpdated] = useLocalState<string>('nova_world_news_updated', '');
+  const [cityQuery, setCityQuery] = useState('');
+  const [cityBusy, setCityBusy] = useState(false);
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const [weatherRefreshId, setWeatherRefreshId] = useState('');
+  const [newsBusy, setNewsBusy] = useState(false);
+  const [weatherError, setWeatherError] = useState('');
+  const [newsError, setNewsError] = useState('');
+  const [wikiQuery, setWikiQuery] = useState('');
+  const [wikiBusy, setWikiBusy] = useState(false);
+  const [wikiError, setWikiError] = useState('');
+  const [wikiHits, setWikiHits] = useState<WikiHit[]>([]);
+  const [wikiPage, setWikiPage] = useState<WikiArticle | null>(null);
+  const [wikiHistory, setWikiHistory] = useState<WikiHistoryEntry[]>(() => getWikiHistory());
+  const wikiSuggestions = useMemo(() => computeWikiSuggestions(8), [wikiHistory]);
+  const wikiTypeahead = useMemo(
+    () => (wikiQuery.trim().length >= 1 ? filterWikiTypeahead(wikiQuery, wikiHistory, wikiSuggestions) : []),
+    [wikiQuery, wikiHistory, wikiSuggestions],
+  );
+
+  const searchCity = async () => {
+    const q = cityQuery.trim();
+    if (!q) { setWeatherError('Enter a city name (for example Islamabad, Lahore, or Tokyo) before searching.'); return; }
+    setCityBusy(true); setWeatherError('');
+    try {
+      const result = await fetchCityWeather(q);
+      setWeather(prev => [result, ...prev.filter(w => w.id !== result.id)]);
+      setCityQuery('');
+    } catch (error) { setWeatherError(error instanceof Error ? error.message : 'Weather lookup failed.'); }
+    finally { setCityBusy(false); }
+  };
+  const locate = async () => {
+    setGpsBusy(true); setWeatherError('');
+    try {
+      const result = await requestGpsWeather();
+      setWeather(prev => [result, ...prev.filter(w => w.id !== result.id)]);
+    } catch (error) { setWeatherError(error instanceof Error ? error.message : 'Could not read your location.'); }
+    finally { setGpsBusy(false); }
+  };
+  const refreshPlace = async (place: LiveWeather) => {
+    setWeatherRefreshId(place.id); setWeatherError('');
+    try {
+      const result = await refreshWeather(place);
+      setWeather(prev => [result, ...prev.filter(w => w.id !== place.id && w.id !== result.id)]);
+    } catch (error) { setWeatherError(error instanceof Error ? error.message : 'Weather refresh failed.'); }
+    finally { setWeatherRefreshId(''); }
+  };
+  const refreshNews = async () => {
+    setNewsBusy(true); setNewsError('');
+    try {
+      const items = await fetchWorldHeadlines();
+      setNews(items); const at = new Date().toISOString(); setNewsUpdated(at);
+    } catch (error) { setNewsError(error instanceof Error ? error.message : 'Could not fetch international headlines.'); }
+    finally { setNewsBusy(false); }
+  };
+  const searchWiki = async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? wikiQuery).trim();
+    if (overrideQuery !== undefined) setWikiQuery(q);
+    if (q.length < 2) { setWikiError('Type at least 2 characters to search Wikipedia.'); return; }
+    setWikiHistory(recordWikiSearch(q));
+    trackInterestSignal('review', q);
+    setWikiBusy(true); setWikiError(''); setWikiPage(null);
+    try { setWikiHits(await wikiSearch('en', q)); }
+    catch (error) { setWikiHits([]); setWikiError(error instanceof Error ? error.message : 'Wikipedia search failed.'); }
+    finally { setWikiBusy(false); }
+  };
+  const openWiki = async (title: string) => {
+    setWikiHistory(recordWikiSearch(wikiQuery.trim() || title, title));
+    trackInterestSignal('review', title);
+    setWikiBusy(true); setWikiError('');
+    try { setWikiPage(await wikiArticle('en', title)); }
+    catch (error) { setWikiError(error instanceof Error ? error.message : 'Could not open this article.'); }
+    finally { setWikiBusy(false); }
+  };
+
+  return (
+    <ModuleShell title="World Desk" sub="Weather · international headlines · Wikipedia" onBack={onBack} icon={<Globe2 size={17} />}>
+      <Tabs tabs={[{ id: 'weather', label: 'Weather' }, { id: 'news', label: 'World news' }, { id: 'wiki', label: 'Wikipedia' }]} active={tab} onChange={setTab} />
+
+      {tab === 'weather' && <>
+        <div className="bento-hero mb-3 flex items-center gap-3 p-3.5">
+          <div className="grad grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white"><Cloud size={20} /></div>
+          <div className="min-w-0 flex-1"><p className="text-[13px] font-bold">Weather on World Desk open</p><p className="text-[10px] leading-relaxed text-[var(--muted)]">Major cities refresh in the background when you open this module, not at app launch. GPS is used only after permission is granted.</p></div>
+          <Chip tone="info">LIVE</Chip>
+        </div>
+        <form className="mb-2 flex gap-1.5" onSubmit={e => { e.preventDefault(); void searchCity(); }}>
+          <input className="field min-w-0 flex-1" value={cityQuery} onChange={e => setCityQuery(e.target.value)} placeholder="Find any city…" aria-label="Search weather for a city" />
+          <Btn variant="grad" disabled={cityBusy || cityQuery.trim().length < 2} ariaLabel="Search city"><Search size={14} />{cityBusy ? 'Searching' : 'Add'}</Btn>
+        </form>
+        <Btn className="mb-3 w-full" disabled={gpsBusy} onClick={() => void locate()}><Navigation size={13} />{gpsBusy ? 'Finding your location…' : 'Use my current location'}</Btn>
+        {(cityBusy || gpsBusy || !!weatherRefreshId) && (
+          <p className="bento mb-2 flex items-center gap-2 px-3 py-2 text-[10.5px] text-[var(--muted)]">
+            <RefreshCw size={12} className="spin text-[var(--accent-2)]" />
+            <span>Fetching live weather…</span>
+          </p>
+        )}
+        {weatherError && (
+          <ErrorAlert
+            title="Weather lookup paused"
+            message={weatherError}
+            actions={[
+              { label: 'Retry', variant: 'grad', onClick: () => weather.length ? void refreshPlace(weather[0]) : void searchCity() },
+              { label: 'World Map (Offline)', onClick: () => onNavigate('worldmap') },
+              { label: 'Dismiss', onClick: () => setWeatherError('') },
+            ]}
+          />
+        )}
+        <Section title={`Current conditions${weather.length ? ` · ${weather.length} places` : ''}`} right={<button onClick={() => window.dispatchEvent(new CustomEvent('nova:toast', { detail: { title: 'Weather refreshes on app open', body: 'Use city search or location above to load another place.' } }))} className="text-[9px] text-[var(--accent-2)]">About</button>}>
+          {weather.length === 0 ? <Empty icon={<Cloud size={20} />} title="No weather loaded yet" body="Weather loads in the background after startup. If the service is slow, search for a city to retry; check your connection if it still fails." action={<Btn small disabled={cityBusy} onClick={() => cityQuery.trim().length >= 2 ? void searchCity() : setWeatherError('Enter a city name above, then tap Add to retry weather lookup.')}>Retry weather</Btn>} /> : (
+            <div className="grid grid-cols-2 gap-2">
+              {weather.map(place => {
+                const { label, Icon } = weatherView(place.code);
+                return <article key={place.id} className="bento p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0"><p className="truncate text-[11.5px] font-bold">{place.city}</p><p className="truncate text-[9px] text-[var(--muted)]">{place.country}</p></div>
+                    <div className="flex shrink-0 items-center gap-1"><button aria-label={`Refresh ${place.city} weather`} disabled={!!weatherRefreshId} onClick={() => void refreshPlace(place)} className="grid h-7 w-7 place-items-center rounded-lg text-[var(--accent-2)] disabled:opacity-50"><RefreshCw size={12} className={weatherRefreshId === place.id ? 'spin' : ''} /></button><Icon size={18} className="text-[var(--accent-2)]" /></div>
+                  </div>
+                  <p className="mt-3 text-[26px] font-bold leading-none tabular">{Math.round(place.temperature)}°<span className="text-[12px] font-medium text-[var(--muted)]">C</span></p>
+                  <p className="mt-1 text-[9px] text-[var(--muted)]">{label} · feels {Math.round(place.feelsLike)}°</p>
+                  <div className="mt-2 flex items-center justify-between gap-1 text-[8.5px] text-[var(--muted)]"><span className="flex items-center gap-1"><Cloud size={10} />{place.humidity}%</span><span className="flex items-center gap-1"><Wind size={10} />{Math.round(place.windKph)} km/h</span></div>
+                  {(place.highC !== undefined || place.lowC !== undefined || place.rainChance !== undefined) && <p className="mt-2 text-[8.5px] text-[var(--muted)]">Today {place.highC !== undefined ? `↑${Math.round(place.highC)}°` : ''}{place.lowC !== undefined ? ` ↓${Math.round(place.lowC)}°` : ''}{place.rainChance !== undefined ? ` · Rain ${place.rainChance}%` : ''}</p>}
+                  {(place.sunrise || place.sunset) && <p className="mt-1 text-[8px] text-[var(--muted)]">{place.sunrise ? `Sunrise ${dateLabel(place.sunrise)}` : ''}{place.sunrise && place.sunset ? ' · ' : ''}{place.sunset ? `Sunset ${dateLabel(place.sunset)}` : ''}</p>}
+                  <p className="mt-1.5 truncate text-[8px] text-[var(--muted)]">Updated {dateLabel(place.observedAt)}{place.isGps ? ' · location not saved' : ''}</p>
+                </article>;
+              })}
+            </div>
+          )}
+        </Section>
+        <p className="text-[9px] leading-relaxed text-[var(--muted)]">Conditions provided by Open-Meteo. GPS coordinates are sent only to retrieve your local forecast and are not stored by NOVA. Weather may be delayed or unavailable offline.</p>
+      </>}
+
+      {tab === 'news' && <>
+        <div className="bento-hero mb-3 flex items-center gap-3 p-3.5">
+          <div className="grad grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white"><Newspaper size={19} /></div>
+          <div className="min-w-0 flex-1"><p className="text-[13px] font-bold">International brief</p><p className="text-[10px] leading-relaxed text-[var(--muted)]">English-language updates from international publishers and Google News World.</p></div>
+          <Btn small disabled={newsBusy} onClick={() => void refreshNews()}><RefreshCw size={12} className={newsBusy ? 'spin' : ''} />Refresh</Btn>
+        </div>
+        {newsUpdated && <p className="mb-2 text-right text-[8.5px] text-[var(--muted)]">Updated {dateLabel(newsUpdated)} · Google News RSS bridge</p>}
+        {newsBusy && (
+          <p className="bento mb-2 flex items-center gap-2 px-3 py-2 text-[10.5px] text-[var(--muted)]">
+            <RefreshCw size={12} className="spin text-[var(--accent-2)]" />
+            <span>Refreshing world headlines…</span>
+          </p>
+        )}
+        {newsError && (
+          <ErrorAlert
+            title="News feed unreachable"
+            message={newsError}
+            actions={[
+              { label: 'Retry', variant: 'grad', onClick: () => void refreshNews() },
+              { label: 'Useful Links', onClick: () => onNavigate('links') },
+              { label: 'Offline GK', onClick: () => onNavigate('gk') },
+            ]}
+          />
+        )}
+        {news.length === 0 ? <Empty icon={<Newspaper size={20} />} title={newsBusy ? 'Loading world headlines…' : 'No headlines available'} body="Headlines refresh when the app opens. A connection is needed to fetch current reporting." action={!newsBusy ? <Btn small onClick={() => void refreshNews()}>Try now</Btn> : undefined} /> : (
+          <div className="space-y-1.5">
+            {news.slice(0, 24).map((item, i) => <a key={`${item.url}-${i}`} href={item.url} target="_blank" rel="noreferrer noopener" onClick={e => { e.preventDefault(); void openExternalUrl(item.url); }} className="bento bento-tile block p-3">
+              <div className="mb-1.5 flex items-center gap-1.5"><Chip tone="accent">{item.country || 'International'}</Chip><span className="truncate text-[9px] text-[var(--muted)]">{item.source}</span><ArrowUpRight size={12} className="ml-auto shrink-0 text-[var(--accent-2)]" /></div>
+              <p className="text-[11.5px] font-semibold leading-snug">{item.title}</p>
+              {item.publishedAt && <p className="mt-1 text-[8.5px] text-[var(--muted)]">{dateLabel(item.publishedAt)}</p>}
+            </a>)}
+          </div>
+        )}
+        <p className="mt-3 text-[9px] leading-relaxed text-[var(--muted)]">Headlines link to their publishers. NOVA does not verify or endorse third-party reporting; compare sources and read beyond a headline.</p>
+      </>}
+
+      {tab === 'wiki' && <>
+        <div className="bento mb-3 p-3">
+          <p className="mb-2 text-[11.5px] font-bold">Search the free encyclopedia</p>
+          <form className="flex gap-1.5" onSubmit={e => { e.preventDefault(); void searchWiki(); }}>
+            <input className="field min-w-0 flex-1" value={wikiQuery} onChange={e => setWikiQuery(e.target.value)} placeholder="A topic, person, or idea…" aria-label="Search Wikipedia" />
+            <Btn variant="grad" disabled={wikiBusy || wikiQuery.trim().length < 2} ariaLabel="Search Wikipedia"><Search size={14} /></Btn>
+          </form>
+          {wikiTypeahead.length > 0 && !wikiPage && (
+            <div className="mt-2 flex flex-wrap gap-1.5" role="listbox" aria-label="Wikipedia query suggestions">
+              {wikiTypeahead.map(item => (
+                <button
+                  key={`${item.kind}-${item.label}`}
+                  type="button"
+                  onClick={() => void searchWiki(item.label)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-2)]/35 bg-[color-mix(in_srgb,var(--accent-2)_10%,transparent)] px-2.5 py-1 text-[9.5px] font-semibold text-[var(--ink)] hover:border-[var(--accent)]"
+                >
+                  <Search size={9} className="text-[var(--accent-2)]" />
+                  <span>{item.label}</span>
+                  <span className="text-[8px] text-[var(--muted)]">· {item.kind}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <p className="mt-2 text-[8.5px] text-[var(--muted)]">Suggestions adapt from your searches, saved quotes, study gaps &amp; usage history on this device.</p>
+        </div>
+        {wikiError && (
+          <ErrorAlert
+            title="Wikipedia search paused"
+            message={wikiError}
+            actions={[
+              { label: 'Retry', variant: 'grad', onClick: () => void searchWiki() },
+              { label: 'Glossary (Offline)', onClick: () => onNavigate('glossary') },
+              { label: 'Search All App', onClick: () => onNavigate('more') },
+            ]}
+          />
+        )}
+        {wikiPage ? <article className="bento p-3.5">
+          <button onClick={() => setWikiPage(null)} className="mb-2 text-[9.5px] font-semibold text-[var(--accent-2)]">← Back to results</button>
+          <h2 className="text-[16px] font-bold">{wikiPage.title}</h2>
+          {wikiPage.description && <p className="mb-2 mt-1 text-[10px] text-[var(--muted)]">{wikiPage.description}</p>}
+          <p className="whitespace-pre-line text-[11px] leading-relaxed">{wikiPage.text.slice(0, 10000)}{wikiPage.text.length > 10000 ? '…' : ''}</p>
+          <a className="mt-3 inline-flex min-h-9 items-center gap-1 text-[10px] font-semibold text-[var(--accent-2)]" href={wikiPage.url} target="_blank" rel="noreferrer noopener" onClick={e => { e.preventDefault(); void openExternalUrl(wikiPage.url); }}>Read and check citations on Wikipedia <ExternalLink size={12} /></a>
+          <p className="mt-1 text-[8.5px] text-[var(--muted)]">Wikipedia content is available under CC BY-SA; this short display is for discovery.</p>
+        </article> : <div className="space-y-2">
+          {wikiBusy && (
+            <p className="bento flex items-center gap-2 px-3 py-2 text-[10.5px] text-[var(--muted)]">
+              <RefreshCw size={12} className="spin text-[var(--accent-2)]" />
+              <span>Searching Wikipedia…</span>
+            </p>
+          )}
+          {wikiHistory.length > 0 && (
+            <Section
+              title="Searched Before"
+              right={
+                <button
+                  type="button"
+                  onClick={() => setWikiHistory(clearWikiHistory())}
+                  className="flex items-center gap-1 text-[9px] font-bold text-[var(--muted)] hover:text-[var(--bad)]"
+                >
+                  <Trash2 size={10} /> Clear
+                </button>
+              }
+            >
+              <div className="flex flex-wrap gap-1.5">
+                {wikiHistory.slice(0, 10).map(item => (
+                  <div
+                    key={item.query}
+                    className="bento inline-flex items-center overflow-hidden rounded-full border border-white/10"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => (item.title ? void openWiki(item.title) : void searchWiki(item.query))}
+                      className="flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold hover:text-[var(--accent-2)]"
+                    >
+                      <History size={10} className="text-[var(--accent-2)]" />
+                      <span>{item.title || item.query}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${item.title || item.query} from history`}
+                      onClick={() => setWikiHistory(removeWikiHistory(item.query))}
+                      className="grid h-6 w-6 place-items-center border-l border-white/10 text-[var(--muted)] hover:text-[var(--bad)]"
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+          {wikiHits.map(hit => <button key={hit.pageid} onClick={() => void openWiki(hit.title)} className="bento bento-tile w-full p-3 text-left">
+            <span className="flex items-center gap-1.5 text-[11.5px] font-bold"><BookOpen size={13} className="text-[var(--accent-2)]" />{hit.title}</span>
+            <span className="mt-1 block line-clamp-2 text-[9.5px] leading-relaxed text-[var(--muted)]">{hit.snippet || `${hit.words.toLocaleString()} words`}</span>
+          </button>)}
+          <Section title="What You May Like · From Stored Data">
+            <div className="grid grid-cols-2 gap-1.5">
+              {wikiSuggestions.map(s => (
+                <button
+                  key={`${s.source}-${s.topic}`}
+                  type="button"
+                  onClick={() => void searchWiki(s.topic)}
+                  className="bento bento-tile flex flex-col items-start gap-1 p-2.5 text-left"
+                >
+                  <span className="inline-flex items-center gap-1 rounded bg-[color-mix(in_srgb,var(--accent-2)_14%,transparent)] px-1.5 py-0.5 text-[7.5px] font-bold text-[var(--accent-2)]">
+                    <Sparkles size={8} /> {s.reason}
+                  </span>
+                  <span className="line-clamp-1 w-full text-[11px] font-bold">{s.topic}</span>
+                  <span className="line-clamp-2 text-[8.5px] leading-snug text-[var(--muted)]">{s.sub}</span>
+                </button>
+              ))}
+            </div>
+          </Section>
+          {wikiHits.length === 0 && !wikiBusy && <Empty icon={<BookOpen size={20} />} title="Explore any suggestion above or search" body="Tap any suggestion from your study history & interests, or search Wikipedia directly." />}
+        </div>}
+      </>}
+    </ModuleShell>
+  );
+}

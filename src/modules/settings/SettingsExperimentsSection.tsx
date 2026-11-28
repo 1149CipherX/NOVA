@@ -1,0 +1,310 @@
+import { BatteryCharging, BellRing, BookOpen, Compass, Cpu, Eye, FlaskConical, Hand, HardDrive, Lock, Plus, RotateCcw, ShieldCheck, Sliders, Sparkles, Smartphone, Volume2, VolumeX, Zap } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { applySettings, capturePreRestoreSnapshot, DEFAULT_EXPERIMENTAL, getSettings, restoreExactSnapshot, type ExperimentalPrefs, type NovaSettings, type PreRestoreSnapshot } from '@/lib/storage';
+import { detectAndroidCapabilities } from '@/lib/androidBridge';
+import { getStoragePersistenceInfo, loadManualCheckpointFromIdb, requestPersistentStorage, saveManualCheckpointToIdb, type StoragePersistenceInfo } from '@/lib/idbDatasets';
+import { getBatterySaverStatus, getReminders, simulateBatteryEvent, type Reminder } from '@/lib/reminders';
+import { getAdaptiveActiveHours } from '@/lib/usageTracker';
+import { playChime, toast } from '@/lib/utils';
+import { Accordion, Btn, Chip, Toggle } from '@/components/ui';
+
+export interface SettingsExperimentsSectionProps {
+  defaultOpen: boolean;
+  exp: ExperimentalPrefs;
+  updateExp: (patch: Partial<ExperimentalPrefs>) => void;
+  persistInfo: StoragePersistenceInfo;
+  setPersistInfo: (v: StoragePersistenceInfo) => void;
+  checkpoint: PreRestoreSnapshot | null;
+  setCheckpoint: (v: PreRestoreSnapshot | null) => void;
+  setSettingsState: (v: NovaSettings) => void;
+  setReminders: (v: Reminder[]) => void;
+}
+
+export function SettingsExperimentsSection({
+  defaultOpen,
+  exp,
+  updateExp,
+  persistInfo,
+  setPersistInfo,
+  checkpoint,
+  setCheckpoint,
+  setSettingsState,
+  setReminders,
+}: SettingsExperimentsSectionProps) {
+  const [saverStatus, setSaverStatus] = useState(getBatterySaverStatus);
+  const caps = detectAndroidCapabilities();
+  useEffect(() => {
+    const sync = () => setSaverStatus(getBatterySaverStatus());
+    window.addEventListener('nova:battery-saver', sync);
+    window.addEventListener('nova:settings', sync);
+    return () => {
+      window.removeEventListener('nova:battery-saver', sync);
+      window.removeEventListener('nova:settings', sync);
+    };
+  }, []);
+  return (
+    <Accordion
+      title={
+        <span className="flex items-center gap-1.5">
+          <FlaskConical size={13} className="text-[var(--accent-2)]" /> Experimental Lab <Chip tone="accent">v11.50</Chip>
+        </span>
+      }
+      defaultOpen={defaultOpen}
+    >
+      <p className="mb-2.5 text-[10px] leading-relaxed text-[var(--muted)]">
+        Opt-in experimental workflow upgrades &amp; Android WebView/APK integrations. All 25 toggles run locally with zero network overhead.
+      </p>
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <span className="block text-[11.5px] font-semibold">Swipe left ↔ right navigation</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Swipe tabs horizontally or swipe right to go back cleanly</span>
+          </div>
+          <Toggle checked={exp.swipeNav} onChange={v => updateExp({ swipeNav: v })} label="Swipe left or right navigation" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="block text-[11.5px] font-semibold">Directional slide transitions</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Slide left-to-right / right-to-left between screens</span>
+          </div>
+          <Toggle checked={exp.slideTransitions} onChange={v => updateExp({ slideTransitions: v })} label="Directional slide transitions" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="block text-[11.5px] font-semibold">Screen Wake Lock in Study &amp; Exam</span>
+            <span className="text-[9.5px] text-[var(--muted)]">
+              {caps.hasKeepAwake
+                ? 'APK KeepAwake ready — keeps screen awake during active revision'
+                : caps.supportsWakeLock
+                  ? 'Supported — keeps screen awake during active revision'
+                  : 'Unsupported in this WebView'}
+            </span>
+          </div>
+          <Toggle checked={exp.studyWakeLock} onChange={v => updateExp({ studyWakeLock: v })} label="Screen Wake Lock during study" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="block text-[11.5px] font-semibold">Weak-Topic Smart Radar (Home)</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Highlights weak subjects/mistakes locally from exam results</span>
+          </div>
+          <Toggle checked={exp.smartWeakRadar} onChange={v => updateExp({ smartWeakRadar: v })} label="Weak-Topic Smart Radar" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="block text-[11.5px] font-semibold">Auto Persistent Storage Lock</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Requests OS eviction protection for IndexedDB datasets on boot</span>
+          </div>
+          <Toggle checked={exp.autoPersistStorage} onChange={v => updateExp({ autoPersistStorage: v })} label="Auto Persistent Storage Lock" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Cpu size={12} className="text-[var(--accent-2)]" /> Android Low-Power Lite Rendering</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Disables decorative blur glows &amp; heavy shadows for smooth budget WebViews</span>
+          </div>
+          <Toggle checked={!!exp.lowPowerMode} onChange={v => updateExp({ lowPowerMode: v })} label="Android Low-Power Lite Mode" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Sparkles size={12} className="text-[var(--accent-2)]" /> Adaptive Time-History Suggestions</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Tracks where you spend the most time and prioritizes related modules on Home</span>
+          </div>
+          <Toggle checked={!!exp.adaptiveHomeFeed} onChange={v => updateExp({ adaptiveHomeFeed: v })} label="Adaptive Time-History Suggestions" />
+        </div>
+        <div className="space-y-1.5 border-t border-white/[.06] pt-2">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <span className="flex items-center gap-1.5 text-[11.5px] font-semibold">
+                <BatteryCharging size={12} className="text-[var(--accent-2)]" /> Battery-Aware Auto Saver (≤26%)
+                <Chip tone={saverStatus.active ? 'ok' : 'muted'}>{saverStatus.active ? 'Saver ON' : 'Standby'}</Chip>
+              </span>
+              <span className="text-[9.5px] text-[var(--muted)]">Automatically reduces animations, disables visual blurs &amp; slows background timers when phone battery drops low</span>
+            </div>
+            <Toggle checked={exp.batteryAwareLite !== false} onChange={v => updateExp({ batteryAwareLite: v })} label="Battery-Aware Auto Saver" />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <Btn small variant="soft" onClick={() => { simulateBatteryEvent(22, false); setSaverStatus(getBatterySaverStatus()); }}>Test 22% Saver</Btn>
+            {saverStatus.auto && <Btn small onClick={() => { simulateBatteryEvent(85, true); setSaverStatus(getBatterySaverStatus()); }}>Plug Charger</Btn>}
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><BookOpen size={12} className="text-[var(--accent-2)]" /> Focus Reading Ruler</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Displays a translucent pointer-following reading guide line over dense notes</span>
+          </div>
+          <Toggle checked={!!exp.readingRuler} onChange={v => updateExp({ readingRuler: v })} label="Focus Reading Ruler" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Eye size={12} className="text-[var(--accent-2)]" /> Zen Study Chrome</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Hides header XP badge &amp; chrome clutter for distraction-free revision</span>
+          </div>
+          <Toggle checked={!!exp.zenStudyChrome} onChange={v => updateExp({ zenStudyChrome: v })} label="Zen Study Chrome" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><BookOpen size={12} className="text-[var(--accent-2)]" /> Dyslexia / Clarity Reading Spacing</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Adds extra letter, word &amp; line spacing across notes and questions</span>
+          </div>
+          <Toggle checked={!!exp.dyslexiaFont} onChange={v => updateExp({ dyslexiaFont: v })} label="Dyslexia Clarity Spacing" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Sliders size={12} className="text-[var(--accent-2)]" /> Ultra-Compact Card Density</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Tightens card padding &amp; gaps so more lists fit on compact phone screens</span>
+          </div>
+          <Toggle checked={!!exp.compactCards} onChange={v => updateExp({ compactCards: v })} label="Ultra-Compact Card Density" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><FlaskConical size={12} className="text-[var(--accent-2)]" /> Header Exam Countdown Pill</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Shows days-to-boards pill in top header bar for 1-tap Exam Prep jump</span>
+          </div>
+          <Toggle checked={exp.showExamCountdownPill !== false} onChange={v => updateExp({ showExamCountdownPill: v })} label="Header Exam Countdown Pill" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Plus size={12} className="text-[var(--accent-2)]" /> Floating Quick-Action Dock</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Corner shortcut buttons for 1-tap Quick Note &amp; smooth Back-to-Top scroll</span>
+          </div>
+          <Toggle checked={!!exp.showFloatingFab} onChange={v => updateExp({ showFloatingFab: v })} label="Floating Quick-Action Dock" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><VolumeX size={12} className="text-[var(--accent-2)]" /> Quiet Study Alerts (DND)</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Silences soft XP/celebration popups during Exam Hall, Subjects &amp; Review</span>
+          </div>
+          <Toggle checked={!!exp.quietStudyAlerts} onChange={v => updateExp({ quietStudyAlerts: v })} label="Quiet Study Alerts" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><ShieldCheck size={12} className="text-[var(--ok)]" /> Auto Streak Shield Protection</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Automatically freezes 1 missed day per week so healthy streaks survive busy days</span>
+          </div>
+          <Toggle checked={exp.streakShield !== false} onChange={v => updateExp({ streakShield: v })} label="Auto Streak Shield Protection" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><BellRing size={12} className="text-[var(--accent-2)]" /> Adaptive Notification Send-Time Learning</span>
+            <span className="text-[9.5px] text-[var(--muted)]">
+              Learns your peak active hours ({getAdaptiveActiveHours(2).map(x => x.label).join(', ') || 'collecting study rhythm'})
+            </span>
+          </div>
+          <Toggle checked={exp.adaptiveTiming !== false} onChange={v => updateExp({ adaptiveTiming: v })} label="Adaptive Notification Timing" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Zap size={12} className="text-[var(--warn)]" /> Live NOVA Engine &ldquo;Beat Me&rdquo; Challenges</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Personal-best Speed Math, Typing, Python, Chess &amp; Quick Quiz duels on Home</span>
+          </div>
+          <Toggle checked={exp.novaChallenges !== false} onChange={v => updateExp({ novaChallenges: v })} label="Live NOVA Engine Challenges" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Sparkles size={12} className="text-[var(--accent)]" /> Vibrant Category Color Badges</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Adds color-coded subject &amp; group icon chips for faster visual scanning</span>
+          </div>
+          <Toggle checked={exp.vibrantCategoryColors !== false} onChange={v => updateExp({ vibrantCategoryColors: v })} label="Vibrant Category Color Badges" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Hand size={12} className="text-[var(--accent-2)]" /> Comfort Touch Targets</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Enlarges minimum button &amp; input heights for crisp thumb tapping</span>
+          </div>
+          <Toggle checked={!!exp.largeTouchTargets} onChange={v => updateExp({ largeTouchTargets: v })} label="Comfort Touch Targets" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Eye size={12} className="text-[var(--accent)]" /> Auto-Dim Navigation Chrome</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Fades bottom navigation bar gently until hovered or focused while studying</span>
+          </div>
+          <Toggle checked={!!exp.focusDimInactive} onChange={v => updateExp({ focusDimInactive: v })} label="Auto-Dim Navigation Chrome" />
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+          <div>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Compass size={12} className="text-[var(--accent-2)]" /> Daily Course Spotlight Loop</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Surfaces an interactive Continue-Learning course sprint &amp; explorer card on Home</span>
+          </div>
+          <Toggle checked={exp.smartDailyCourseNudge !== false} onChange={v => updateExp({ smartDailyCourseNudge: v })} label="Daily Course Spotlight Loop" />
+        </div>
+        <div className="space-y-1.5 border-t border-white/[.06] pt-2">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Volume2 size={12} className="text-[var(--accent-2)]" /> Offline WebAudio Victory Chimes</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Plays gentle synthesized audio chimes on puzzle solves &amp; checkpoint clears</span>
+            </div>
+            <Toggle checked={!!exp.soundFx} onChange={v => { updateExp({ soundFx: v }); if (v) playChime('win', true); }} label="Offline WebAudio Victory Chimes" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Lock size={12} className="text-[var(--accent-2)]" /> Privacy Screen Guard (APK Screenshot Block)</span>
+              <span className="text-[9.5px] text-[var(--muted)]">
+                {caps.hasPrivacyScreen ? 'APK FLAG_SECURE active — blocks screenshots & Recents thumbnail' : 'Engages native Android PrivacyScreen automatically when wrapped as APK'}
+              </span>
+            </div>
+            <Toggle checked={!!exp.privacyScreenGuard} onChange={v => updateExp({ privacyScreenGuard: v })} label="Privacy Screen Guard" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Smartphone size={12} className="text-[var(--accent-2)]" /> Sync Android Status Bar with Theme</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Matches APK system status bar color &amp; light/dark icon contrast to your palette</span>
+            </div>
+            <Toggle checked={exp.nativeStatusBarSync !== false} onChange={v => updateExp({ nativeStatusBarSync: v })} label="Sync Android Status Bar with Theme" />
+          </div>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            <Btn small variant="soft" onClick={() => playChime('win', true)}>Test Chime</Btn>
+            <Btn small onClick={() => { updateExp(DEFAULT_EXPERIMENTAL); toast('Experimental Lab reset to recommended defaults'); }}>
+              <RotateCcw size={11} /> Reset Defaults
+            </Btn>
+          </div>
+        </div>
+      </div>
+      <div className="bento mt-3 p-2.5">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1 text-[10.5px] font-bold text-[var(--accent-2)]"><HardDrive size={12} /> Local Device Checkpoint (IndexedDB)</span>
+          <Chip tone={persistInfo.persisted ? 'ok' : 'warn'}>{persistInfo.persisted ? 'Storage Locked' : persistInfo.supported ? 'Standard' : 'Limited'}</Chip>
+        </div>
+        <p className="text-[9.5px] text-[var(--muted)]">
+          {checkpoint
+            ? `Saved: ${new Date(checkpoint.meta.createdAt).toLocaleString()} · ${checkpoint.meta.keyCount} keys`
+            : 'Save an instant offline checkpoint inside IndexedDB before testing changes.'}
+        </p>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <Btn small variant="grad" onClick={async () => {
+            try {
+              const snap = await capturePreRestoreSnapshot('Manual device checkpoint');
+              if (!snap.durablySaved) {
+                toast('Checkpoint save failed on storage', { urgency: 'hard' });
+                return;
+              }
+              const ok = await saveManualCheckpointToIdb(snap);
+              setCheckpoint(ok ? await loadManualCheckpointFromIdb() : null);
+              toast(ok ? 'Checkpoint saved in IndexedDB' : 'Checkpoint could not be stored in IndexedDB');
+            } catch (e) {
+              toast('Checkpoint failed', { body: e instanceof Error ? e.message : 'Storage read failed', urgency: 'hard' });
+            }
+          }}>Save checkpoint</Btn>
+          {checkpoint && (
+            <Btn small variant="soft" onClick={async () => {
+              const res = await restoreExactSnapshot(checkpoint);
+              if (res.ok) {
+                applySettings(getSettings());
+                setSettingsState(getSettings());
+                setReminders(getReminders());
+                toast(`Checkpoint restored (${res.restored} keys)`);
+              } else {
+                toast('Checkpoint restore failed', { body: res.error, urgency: 'hard' });
+              }
+            }}>Restore checkpoint</Btn>
+          )}
+          {persistInfo.supported && !persistInfo.persisted && (
+            <Btn small onClick={async () => {
+              const granted = await requestPersistentStorage();
+              setPersistInfo(await getStoragePersistenceInfo());
+              toast(granted ? 'Persistent storage granted by browser' : 'Browser declined persistence lock (install PWA for priority)');
+            }}>Lock storage</Btn>
+          )}
+        </div>
+      </div>
+    </Accordion>
+  );
+}

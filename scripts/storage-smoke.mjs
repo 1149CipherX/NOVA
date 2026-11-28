@@ -1,0 +1,428 @@
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+import ts from 'typescript';
+
+const source = readFileSync('src/lib/storage.ts', 'utf8');
+const compiled = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText;
+const values = new Map([['third_party_key', 'leave-me-alone']]);
+let denyWrites = false;
+let denyReads = false;
+let failOnKey = null;
+const localStorage = {
+  get length() { return values.size; },
+  key(i) { return [...values.keys()][i] ?? null; },
+  getItem(key) { if (denyReads) throw new Error('mock read denied'); return values.get(key) ?? null; },
+  setItem(key, value) { if (denyWrites || key === failOnKey) throw new Error('mock quota exceeded'); values.set(key, String(value)); },
+  removeItem(key) { values.delete(key); },
+};
+const events = [];
+class CustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } }
+const module = { exports: {} };
+const context = vm.createContext({
+  exports: module.exports, module, require: createRequire(import.meta.url), localStorage, CustomEvent,
+  window: { dispatchEvent: event => events.push(event) },
+  document: { documentElement: { setAttribute() {}, style: { setProperty() {} } } },
+  crypto: globalThis.crypto, TextEncoder, TextDecoder, Uint8Array, btoa, atob,
+  console, Date, JSON, Map, Set, Object, String, Number, Array, Math,
+});
+vm.runInContext(compiled, context, { filename: 'storage.cjs' });
+const storage = context.module.exports;
+
+storage.runMigrations();
+storage.lsSet('nova_smoke', { value: 42 });
+if (storage.lsGet('nova_smoke', null)?.value !== 42) throw new Error('persistent read/write failed');
+const backup = storage.exportBackup();
+storage.lsSet('nova_smoke', { value: 7 });
+const restored = storage.importBackup(backup);
+if (!restored.ok || storage.lsGet('nova_smoke', null)?.value !== 42) throw new Error('backup round-trip failed');
+if (values.get('third_party_key') !== 'leave-me-alone') throw new Error('foreign storage key was changed');
+if (storage.importBackup('{broken').ok) throw new Error('invalid backup was accepted');
+if (storage.importBackup(JSON.stringify({ app: 'NOVA', schema: 3, data: { third_party_key: 'bad' } })).ok) throw new Error('foreign storage key was accepted');
+if (storage.importBackup(JSON.stringify({ app: 'NOVA', schema: 99, data: { nova_smoke: 1 } })).ok) throw new Error('future schema was accepted');
+
+const signBackup = (schema, data, exportedAt = new Date().toISOString()) => JSON.stringify({
+  app: 'NOVA',
+  schema,
+  exportedAt,
+  integrity: storage.computeBackupTag(schema, exportedAt, JSON.stringify(data)),
+  data,
+});
+
+// Integrity-checksum JSON backups MUST be verified strictly; missing checksums MUST be rejected
+if (storage.importBackup(JSON.stringify({ app: 'NOVA', schema: 4, data: { nova_smoke: 1 } })).ok) {
+  throw new Error('backup without integrity checksum was accepted');
+}
+
+// A failure after the first write must roll back the earlier write.
+const rollbackBackup = signBackup(4, { nova_smoke: { value: 123 }, nova_smoke_second: { value: 456 } });
+failOnKey = 'nova_smoke_second';
+const failedRestore = storage.importBackup(rollbackBackup);
+failOnKey = null;
+if (failedRestore.ok || storage.lsGet('nova_smoke', null)?.value !== 42) throw new Error('failed restore did not roll back earlier writes');
+
+denyWrites = true;
+storage.lsSet('nova_smoke', { value: 99 });
+if (storage.lsGet('nova_smoke', null)?.value !== 99) throw new Error('memory fallback did not override stale persistent value');
+const health = storage.storageHealth();
+if (health.mode !== 'memory-fallback' || !health.lastError) throw new Error('storage health did not report fallback');
+const fallbackBackup = JSON.parse(storage.exportBackup());
+if (fallbackBackup.data.nova_smoke.value !== 99) throw new Error('fallback data was not included in backup');
+const fallbackRestore = storage.importBackup(signBackup(4, { nova_smoke: { value: 77 } }));
+if (!fallbackRestore.ok || storage.lsGet('nova_smoke', null)?.value !== 77) throw new Error('backup restore did not work in memory fallback mode');
+const cleared = storage.clearCache();
+if (cleared < 1 || values.get('third_party_key') !== 'leave-me-alone') throw new Error('NOVA-only clear failed or foreign key was removed');
+
+// Security & anti-fake-data checks
+storage.lsSet('nova_xp_total', 120);
+storage.lsSet('nova_xp_history', { '2026-11-21': 120 });
+storage.lsSet('nova_custom_material', [{ id: 'm1', title: 'User Upload' }]);
+const v4Raw = storage.exportBackup();
+const v4Obj = JSON.parse(v4Raw);
+if ('nova_custom_material' in v4Obj.data) throw new Error('User-uploaded material leaked into system backup');
+if (!v4Obj.integrity) throw new Error('Missing integrity checksum in v4 backup');
+if (!v4Obj.profile?.name || !v4Obj.quantitative) throw new Error('Missing profile name or quantitative data in backup');
+const tampered = JSON.parse(v4Raw);
+tampered.data.nova_xp_total = 99999;
+if (storage.importBackup(JSON.stringify(tampered)).ok) throw new Error('Tampered XP in v4 backup was accepted');
+if (storage.importBackup(signBackup(4, { nova_custom_material: [] })).ok) {
+  throw new Error('Excluded user-uploaded key was accepted in backup restore');
+}
+if (storage.importBackup(signBackup(4, { nova_xp_total: 50000, nova_xp_history: { '2026-11-21': 50 } })).ok) {
+  throw new Error('Fake inflated XP was accepted');
+}
+
+// Passphrase AES-256-GCM encrypted backup round-trip
+storage.lsSet('nova_media_meta', [{ id: 'vid1', name: 'Uploaded clip' }]);
+const enc = await storage.exportSecureBackup('NovaPass#1149');
+const encObj = JSON.parse(enc);
+if (!encObj.encrypted || encObj.alg !== 'AES-256-GCM') throw new Error('Encrypted backup header invalid');
+if ((await storage.importSecureBackup(enc, 'WrongPass')).ok) throw new Error('Wrong passphrase decrypted backup');
+if ((await storage.importSecureBackup(enc, '')).ok) throw new Error('Empty passphrase accepted encrypted backup');
+const decRes = await storage.importSecureBackup(enc, 'NovaPass#1149');
+if (!decRes.ok) throw new Error(`Encrypted round-trip failed: ${decRes.error}`);
+
+// Pre-restore snapshot & rollback check (persistent storage active)
+denyWrites = false;
+storage.lsSet('nova_xp_total', 350);
+storage.lsSet('nova_xp_history', { '2026-11-22': 350 });
+const incomingSigned = signBackup(4, { nova_xp_total: 40, nova_xp_history: { '2026-11-22': 40 } });
+const snapRes = await storage.importSecureBackup(incomingSigned);
+if (!snapRes.ok || !snapRes.preRestoreSaved || storage.lsGet('nova_xp_total', 0) !== 40) {
+  throw new Error('Secure restore did not save pre-restore snapshot');
+}
+const rb = await storage.rollbackLastRestore();
+if (!rb.ok || storage.lsGet('nova_xp_total', 0) !== 350) {
+  throw new Error(`Pre-restore rollback failed: ${rb.error}`);
+}
+
+// Storage quota telemetry, Tools mode & showPlayerInStudy settings check
+const quota = storage.storageQuotaStatus();
+if (typeof quota.usedBytes !== 'number' || quota.budgetBytes !== 5 * 1024 * 1024 || !['ok', 'warn', 'critical'].includes(quota.level)) {
+  throw new Error('storageQuotaStatus returned invalid telemetry');
+}
+storage.saveSettings({ ...storage.getSettings(), contentMode: 'tools', showPlayerInStudy: false });
+if (storage.getSettings().contentMode !== 'tools' || storage.getSettings().showPlayerInStudy !== false) {
+  throw new Error('tools contentMode or showPlayerInStudy toggle did not persist');
+}
+storage.saveSettings({ ...storage.getSettings(), contentMode: 'study', focusMode: true, showPlayerInStudy: true });
+if (storage.getSettings().contentMode !== 'study' || storage.getSettings().focusMode !== true) throw new Error('study contentMode did not persist');
+storage.saveSettings({ ...storage.getSettings(), contentMode: 'entertainment' });
+
+// Centralized StudioPrefs checks (accent, surface, radius clamping, density)
+const savedStudio = storage.saveStudioPrefs({ accent: '#10b981', radius: 99, density: 'compact', appTitle: 'MY NOVA' });
+if (savedStudio.radius !== 30 || savedStudio.density !== 'compact' || savedStudio.accent !== '#10b981') {
+  throw new Error('StudioPrefs sanitization or persistence failed');
+}
+if (storage.getStudioPrefs().appTitle !== 'MY NOVA') throw new Error('getStudioPrefs did not return persisted title');
+storage.resetStudioPrefs();
+if (storage.getStudioPrefs().radius !== 18 || storage.getStudioPrefs().density !== 'comfortable') {
+  throw new Error('resetStudioPrefs did not restore defaults');
+}
+
+// Light & Dark theme preset sync checks (10 dark + 7 light themes)
+const attrs = {};
+context.document.documentElement.setAttribute = (k, v) => { attrs[k] = v; };
+storage.saveSettings({ ...storage.getSettings(), theme: 'daylight' });
+if (attrs['data-mode'] !== 'light' || storage.getStudioPrefs().background.toLowerCase() !== '#f5f7fb') {
+  throw new Error('Light theme daylight did not sync data-mode or light background');
+}
+storage.saveSettings({ ...storage.getSettings(), theme: 'obsidian' });
+if (attrs['data-mode'] !== 'dark' || storage.getStudioPrefs().background.toLowerCase() !== '#050a09') {
+  throw new Error('Dark theme obsidian did not restore dark data-mode or dark background');
+}
+storage.saveSettings({ ...storage.getSettings(), theme: 'nebula' });
+
+// IndexedDB dataset hydration & offload stub safety checks
+storage.hydrateDatasetFromIdb('nova_exam_result', [{ id: 'ex-1', subject: 'Physics', pct: 88 }]);
+const hydrated = storage.lsGet('nova_exam_result', []);
+if (!Array.isArray(hydrated) || hydrated[0]?.id !== 'ex-1') {
+  throw new Error('hydrateDatasetFromIdb did not expose value to synchronous lsGet');
+}
+const offBackup = JSON.parse(storage.exportBackup());
+if (!Array.isArray(offBackup.data.nova_exam_result) || offBackup.data.nova_exam_result[0]?.pct !== 88) {
+  throw new Error('exportBackup missed hydrated IndexedDB dataset');
+}
+if (storage.getSettings().contentMode !== 'entertainment' || storage.getSettings().focusMode !== false) throw new Error('entertainment contentMode did not persist');
+
+// Fix 1 & Fix 2 regression checks: IDB write failure fallback + blocking incomplete backup exports
+denyWrites = false;
+storage.setIdbDatasetHooks({
+  onSet: () => Promise.reject(new Error('Mock QuotaExceededError')),
+  waitForReady: () => Promise.resolve(),
+  flushPending: async () => ({ flushed: 0, failed: ['nova_study_tasks'] }),
+  readRaw: async () => ({ ok: false, found: false, error: 'IDB read failed' }),
+});
+const bigTasks = Array.from({ length: 420 }, (_, i) => ({ id: `t-${i}`, title: `Task ${i} `.repeat(8), done: false }));
+storage.lsSet('nova_study_tasks', bigTasks);
+await new Promise(r => setTimeout(r, 20));
+if (storage.isIdbOffloadStub(localStorage.getItem('nova_study_tasks'))) {
+  throw new Error('Failed IDB write left orphan offload stub in localStorage instead of restoring real data');
+}
+if (!storage.getStorageSafetyStatus().failedWriteKeys.some(x => x.key === 'nova_study_tasks')) {
+  throw new Error('Failed IDB write was not recorded in failed-write queue');
+}
+// Recover IndexedDB -> verify failed write queue clears cleanly
+storage.markIdbWriteVerified('nova_study_tasks');
+storage.clearIdbHydrationFailed('nova_exam_result');
+if (storage.getStorageSafetyStatus().failedWriteKeys.length !== 0) {
+  throw new Error('Failed IDB write queue did not clear after recovery verification');
+}
+
+// Block incomplete backup export if an offload stub fails IDB hydration
+values.set('nova_exam_result', JSON.stringify({ __novaIdbOffloaded: true, verified: false, bytes: 1200 }));
+storage.setIdbDatasetHooks({
+  onSet: () => Promise.resolve(true),
+  waitForReady: () => Promise.resolve(),
+  flushPending: async () => ({ flushed: 0, failed: [] }),
+  readRaw: async () => ({ ok: false, found: false, error: 'IDB read failed' }),
+});
+storage.markIdbHydrationFailed('nova_exam_result', 'Mock IDB open failure');
+let blockedIncomplete = false;
+try {
+  await storage.exportSecureBackup();
+} catch (err) {
+  blockedIncomplete = /Backup blocked/i.test(String(err?.message ?? err ?? ''));
+}
+if (!blockedIncomplete) {
+  throw new Error('exportSecureBackup did not fail hard on unhydrated/failed IndexedDB dataset');
+}
+
+// Recover IDB hydration -> exportSecureBackup() succeeds once clean
+storage.hydrateDatasetFromIdb('nova_exam_result', [{ id: 'ex-rec', subject: 'CS', pct: 95 }]);
+const recoveredBackup = await storage.exportSecureBackup();
+if (!JSON.parse(recoveredBackup).data.nova_exam_result?.[0]?.id) {
+  throw new Error('Recovered dataset was not included in exportSecureBackup');
+}
+
+// Backup schema migration tests (v1, v2, v3, v11.49 -> migrated cleanly to v4)
+for (const legacySchema of [1, 2, 3]) {
+  const legacyPayload = signBackup(legacySchema, { nova_xp_total: 25, nova_xp_history: { '2026-11-22': 25 }, nova_smoke: { migratedFrom: legacySchema } });
+  const migRes = storage.importBackup(legacyPayload);
+  if (!migRes.ok || storage.lsGet('nova_schema', 0) !== 4 || storage.lsGet('nova_smoke', null)?.migratedFrom !== legacySchema) {
+    throw new Error(`Legacy schema v${legacySchema} backup migration to v4 failed`);
+  }
+}
+
+// Corrupted, prototype-polluting, invalid-avatar, tampered AES & oversized (>10 MB) backup imports MUST reject safely
+const preGuardXp = storage.lsGet('nova_xp_total', 0);
+const oversizedBackup = 'a'.repeat(10 * 1024 * 1024 + 64);
+if (storage.importBackup(oversizedBackup).ok) throw new Error('Oversized >10 MB backup was accepted');
+if (storage.importBackup('{"app":"NOVA","schema":4,"__proto__":{"polluted":true}}').ok) throw new Error('Prototype pollution payload was accepted');
+if (storage.importBackup(JSON.stringify({ app: 'NOVA', schema: 4, exportedAt: new Date().toISOString(), integrity: 'deadbeef', data: { nova_xp_total: 1 } })).ok) {
+  throw new Error('Corrupted checksum was accepted');
+}
+const badAvatarBackup = JSON.parse(signBackup(4, { nova_xp_total: 10 }));
+badAvatarBackup.profileAvatar = 'data:image/svg+xml;base64,PHN2Zz4=';
+if (storage.importBackup(JSON.stringify(badAvatarBackup)).ok) throw new Error('Disallowed SVG profileAvatar was accepted');
+const hugeAvatarBackup = JSON.parse(signBackup(4, { nova_xp_total: 10 }));
+hugeAvatarBackup.profileAvatar = 'data:image/png;base64,' + 'A'.repeat(600 * 1024);
+if (storage.importBackup(JSON.stringify(hugeAvatarBackup)).ok) throw new Error('Oversized >512 KB profileAvatar was accepted');
+const tamperedAes = JSON.parse(enc);
+tamperedAes.cipher = 'AAAA' + tamperedAes.cipher.slice(4);
+if ((await storage.importSecureBackup(JSON.stringify(tamperedAes), 'NovaPass#1149')).ok) {
+  throw new Error('Tampered AES-256-GCM ciphertext decrypted cleanly?!');
+}
+if (storage.lsGet('nova_xp_total', 0) !== preGuardXp) {
+  throw new Error('Rejected corrupted/oversized imports mutated existing XP storage');
+}
+
+// Experimental flags, backup inspection + diff, quota-safe IDB restore offload & null-avatar sync checks
+storage.saveSettings({
+  ...storage.getSettings(),
+  experimental: {
+    swipeNav: true,
+    slideTransitions: true,
+    studyWakeLock: true,
+    smartWeakRadar: true,
+    autoPersistStorage: true,
+    adaptiveHomeFeed: true,
+    batteryAwareLite: true,
+    readingRuler: true,
+    zenStudyChrome: true,
+    dyslexiaFont: true,
+    compactCards: true,
+    showExamCountdownPill: true,
+    showFloatingFab: true,
+    quietStudyAlerts: true,
+  },
+});
+if (storage.getSettings().experimental?.studyWakeLock !== true || storage.getSettings().experimental?.zenStudyChrome !== true || storage.getSettings().experimental?.adaptiveHomeFeed !== true || storage.getSettings().experimental?.dyslexiaFont !== true || storage.getSettings().experimental?.quietStudyAlerts !== true) {
+  throw new Error('Experimental flags did not persist in NovaSettings');
+}
+if (storage.importBackup(signBackup(4, { nova_settings: { experimental: { swipeNav: 'invalid' } } })).ok) {
+  throw new Error('Invalid experimental flag type was accepted in backup');
+}
+
+// Round-trip & inspectBackup diff for new keys (nova_usage_history, nova_event_triggers, nova_media_positions)
+storage.lsSet('nova_usage_history', { pythonlab: { seconds: 120, visits: 2, lastVisited: Date.now() } });
+storage.lsSet('nova_event_triggers', [{ id: 'ev-bat-26', enabled: true }]);
+storage.lsSet('nova_media_positions', { 'track-1': 42 });
+storage.lsSet('nova_xp_total', 350);
+const diffBackup = signBackup(4, {
+  nova_xp_total: 500,
+  nova_usage_history: { pythonlab: { seconds: 240, visits: 4, lastVisited: Date.now() } },
+  nova_event_triggers: [{ id: 'ev-bat-26', enabled: true }],
+  nova_media_positions: { 'track-1': 42 },
+  nova_vfs: { '/notes.txt': 'hello world' },
+  nova_streak_shield: { freezesUsed: 1, protectedDays: ['2026-11-20'] },
+  nova_interest_profile: { enabled: true, askedOnboarding: true, seeded: ['computing'], scores: { computing: 12 }, keywords: ['python'], updatedAt: new Date().toISOString() },
+  nova_study_notes: { note1: 'new note from backup' },
+});
+const diffInspection = await storage.inspectBackup(diffBackup);
+if (!diffInspection.ok || !diffInspection.diff || diffInspection.diff.newKeys < 1 || diffInspection.diff.updatedKeys < 2 || diffInspection.diff.xpDelta !== 150) {
+  throw new Error(`inspectBackup diff mismatch: ${JSON.stringify(diffInspection)}`);
+}
+const fullBackupRestore = await storage.importSecureBackup(diffBackup);
+if (!fullBackupRestore.ok || storage.lsGet('nova_vfs', {})['/notes.txt'] !== 'hello world' || storage.lsGet('nova_streak_shield', {}).freezesUsed !== 1) {
+  throw new Error(`Lossless backup failed to restore nova_vfs / nova_streak_shield: ${JSON.stringify(fullBackupRestore)}`);
+}
+
+const cleanInspection = await storage.inspectBackup(enc, 'NovaPass#1149');
+if (!cleanInspection.ok || !cleanInspection.encrypted || cleanInspection.keyCount < 1 || !cleanInspection.diff) {
+  throw new Error(`inspectBackup failed on valid AES-256-GCM backup: ${cleanInspection.error}`);
+}
+if ((await storage.inspectBackup(enc, 'WrongPass')).ok) {
+  throw new Error('inspectBackup decrypted with wrong passphrase');
+}
+
+// QuotaExceededError on LARGE_DATASET_KEYS during importBackup falls back cleanly to IDB offload
+const quotaPayload = signBackup(4, {
+  nova_xp_total: 100,
+  nova_xp_history: { '2026-11-22': 100 },
+  nova_exam_result: Array.from({ length: 120 }, (_, i) => ({ id: `q-${i}`, subject: 'cs', pct: 85 })),
+});
+storage.setIdbDatasetHooks({
+  onSet: () => Promise.resolve(true),
+  waitForReady: () => Promise.resolve(),
+  flushPending: async () => ({ flushed: 1, failed: [] }),
+  readRaw: async () => ({ ok: true, found: true, value: [{ id: 'recovered', subject: 'cs', pct: 90 }] }),
+});
+failOnKey = 'nova_exam_result';
+const origSetItem = localStorage.setItem;
+localStorage.setItem = (key, val) => {
+  if (key === failOnKey && !String(val).includes('__novaIdbOffloaded')) throw new Error('QuotaExceededError: mock storage full');
+  return origSetItem(key, val);
+};
+const offloadRestoreRes = storage.importBackup(quotaPayload);
+localStorage.setItem = origSetItem;
+failOnKey = null;
+if (!offloadRestoreRes.ok || !storage.isIdbOffloadStub(localStorage.getItem('nova_exam_result'))) {
+  throw new Error(`Quota-safe IDB offload restore failed: ${offloadRestoreRes.error}`);
+}
+
+// Avatar exact clearing when restoring a backup without profileAvatar
+let avatarClearedToNull = false;
+storage.setProfileBackupHooks({
+  exportAvatar: async () => 'data:image/png;base64,AAAA',
+  importAvatar: async () => true,
+  restoreExactAvatar: async (v) => { if (v === null) avatarClearedToNull = true; return true; },
+});
+const noAvatarBackup = signBackup(4, { nova_xp_total: 50, nova_xp_history: { '2026-11-22': 50 } });
+await storage.importSecureBackup(noAvatarBackup);
+if (!avatarClearedToNull) {
+  throw new Error('importSecureBackup did not clear previous avatar when restoring initials-only backup');
+}
+
+// Pre-read file size enforcement (must NOT call file.text() when oversized)
+let oversizedTextCalled = false;
+const oversizedFileCheck = await storage.readBackupFileSafe({
+  size: 12 * 1024 * 1024,
+  text: async () => { oversizedTextCalled = true; return ''; },
+});
+if (oversizedFileCheck.ok || oversizedTextCalled) {
+  throw new Error('readBackupFileSafe read an oversized file into memory before checking size limit');
+}
+
+// Pre-restore snapshot honesty: IDB failure must set preRestoreSaved = false cleanly
+storage.setIdbDatasetHooks({
+  onSet: () => Promise.resolve(true),
+  waitForReady: () => Promise.resolve(),
+  flushPending: async () => ({ flushed: 0, failed: [] }),
+  readRaw: async () => ({ ok: true, found: true, value: [] }),
+  savePreRestore: async () => false,
+});
+const dishonestCheck = await storage.importSecureBackup(noAvatarBackup);
+if (!dishonestCheck.ok || dishonestCheck.preRestoreSaved !== false || !dishonestCheck.snapshotWarning) {
+  throw new Error(`Expected preRestoreSaved=false when savePreRestore failed: ${JSON.stringify(dishonestCheck)}`);
+}
+
+// Life OS audio backup completeness + orphaned note warning check
+let importedClipsCount = 0;
+storage.setIdbDatasetHooks({
+  onSet: () => Promise.resolve(true),
+  waitForReady: () => Promise.resolve(),
+  flushPending: async () => ({ flushed: 0, failed: [] }),
+  readRaw: async () => ({ ok: true, found: true, value: [] }),
+  savePreRestore: async () => true,
+});
+storage.setLifeAudioBackupHooks({
+  exportClips: async () => ({
+    clips: { clip1: { type: 'audio/webm', dataUrl: 'data:audio/webm;base64,GkXf', size: 4 } },
+    skippedIds: [],
+    totalBytes: 4,
+  }),
+  importClips: async (clips) => {
+    importedClipsCount = Object.keys(clips).length;
+    return { restored: importedClipsCount, failed: 0 };
+  },
+});
+storage.lsSet('nova_life_os_v1', { goals: [], projects: [], routines: [], checks: {}, reflections: {}, notes: [{ id: 'n1', title: 'Voice', body: '', occasion: 'Other Days', date: '2026-11-27', audioId: 'clip1', createdAt: '2026-11-27T00:00:00Z' }] });
+const withAudioRaw = await storage.exportSecureBackup();
+const withAudioObj = JSON.parse(withAudioRaw);
+if (!withAudioObj.lifeAudioClips?.clip1 || withAudioObj.quantitative?.lifeAudioClips !== 1 || withAudioObj.quantitative?.missingLifeAudio !== 0) {
+  throw new Error(`Life OS audio clips missing from exported backup: ${JSON.stringify(withAudioObj.quantitative)}`);
+}
+const audioRestoreRes = await storage.importSecureBackup(withAudioRaw);
+if (!audioRestoreRes.ok || audioRestoreRes.audioRestored !== 1 || importedClipsCount !== 1 || !audioRestoreRes.preRestoreSaved) {
+  throw new Error(`Life OS audio restore verification failed: ${JSON.stringify(audioRestoreRes)}`);
+}
+
+// Expanded backup completeness: Reader library + Subject File metadata & PDF/DOCX blobs
+let importedSubjectFilesCount = 0;
+storage.setSubjectFileBackupHooks({
+  exportFiles: async () => ({
+    files: { sf1: { type: 'application/pdf', dataUrl: 'data:application/pdf;base64,JVBERi0xLjQ=', size: 8 } },
+    skippedIds: [],
+    totalBytes: 8,
+  }),
+  importFiles: async (files) => {
+    importedSubjectFilesCount = Object.keys(files).length;
+    return { restored: importedSubjectFilesCount, failed: 0 };
+  },
+});
+storage.lsSet('nova_reader_lib', [{ id: 'doc1', title: 'Physics Chapter 12' }]);
+storage.lsSet('nova_subject_files', [{ id: 'sf1', subjectId: 'physics', heading: 'Ch 12 Notes', fileName: 'ch12.pdf', ext: 'pdf', mime: 'application/pdf', size: 8, addedAt: '2026-11-27T00:00:00Z' }]);
+const withSubRaw = await storage.exportSecureBackup();
+const withSubObj = JSON.parse(withSubRaw);
+if (!withSubObj.subjectFileBlobs?.sf1 || !withSubObj.data?.nova_reader_lib || !withSubObj.data?.nova_subject_files || withSubObj.quantitative?.subjectFileBlobs !== 1) {
+  throw new Error(`Expanded subject/reader backup data missing: ${JSON.stringify(withSubObj.quantitative)}`);
+}
+const subRestoreRes = await storage.importSecureBackup(withSubRaw);
+if (!subRestoreRes.ok || subRestoreRes.filesRestored !== 1 || importedSubjectFilesCount !== 1 || storage.lsGet('nova_reader_lib', []).length !== 1) {
+  throw new Error(`Expanded subject/reader backup restore failed: ${JSON.stringify(subRestoreRes)}`);
+}
+
+console.log(`Storage smoke tests passed (${events.length} change events, including pre-read file limit, durable snapshot verification, Life OS audio & Subject file backup sync, IDB failure recovery, quota-safe restore, backup inspect, schema v1-v4 migration, and oversized/corrupted rejection).`);

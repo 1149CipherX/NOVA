@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const exam = fs.readFileSync(new URL('../src/modules/Exam.tsx', import.meta.url), 'utf8');
+const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+assert.match(pkg.version, /^11\.(49|50)/, 'version must be a v11.49/v11.50 release');
+assert.match(exam, /phase !== 'run' && phase !== 'assess'/, 'timer must continue through all paper sections');
+assert.match(exam, /phase === 'assess' && left === 0 && paper/, 'expired paper must be finalised');
+assert.match(exam, /questionReview: ExamQuestionReview\[\]/, 'question snapshots must be typed');
+assert.match(exam, /shortReview:/, 'short-question self-assessment must be saved');
+assert.match(exam, /longReview:/, 'long-question self-assessment must be saved');
+assert.match(exam, /Saved attempt/, 'saved attempts must expose review');
+assert.match(exam, /not represented as official FBISE past-paper reproductions/, 'content provenance must be transparent');
+console.log('Past-paper practice smoke test passed.');

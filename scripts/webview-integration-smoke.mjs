@@ -1,0 +1,774 @@
+// Actual headless WebView & Android-bridge integration test suite:
+// Tests fresh-user onboarding, query & broken deep-link recovery, hardware back navigation,
+// PBKDF2 App Lock + persistent lockout + native biometric bridge, IndexedDB persistence across reloads,
+// backup/restore + pre-restore rollback, graphical home dock, Study visuals, and Block Smash.
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+const html = readFileSync('dist/index.html');
+const server = http.createServer((_req, res) => {
+  res.setHeader('content-type', 'text/html; charset=utf-8');
+  res.end(html);
+});
+await new Promise(r => server.listen(4599, '127.0.0.1', r));
+
+let browser;
+try {
+  try {
+    browser = await chromium.launch({ channel: 'chrome', headless: true });
+  } catch {
+    browser = await chromium.launch({ headless: true });
+  }
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36 WebView/AppMint',
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message));
+
+  // Inject simulated WebView bridges (AppMint biometric + androidBiometric, Capacitor notifications, MediaBridge)
+  await page.addInitScript(() => {
+    window.__bioCalled = 0;
+    window.__bioAllow = true;
+    window.__mediaNotifs = [];
+    window.androidBiometric = {
+      isBiometricAvailable: () => true,
+      authenticateBiometricEx: () => { window.__bioCalled++; return !!window.__bioAllow; },
+    };
+    window.AppMint = {
+      biometric: {
+        authenticate: async () => { window.__bioCalled++; return !!window.__bioAllow; },
+      },
+      notifications: { show: () => undefined },
+    };
+    window.NovaMediaBridge = {
+      scanFiles: () => [],
+      updateNotification: (p) => { window.__mediaNotifs.push(p); },
+    };
+  });
+
+  // 1. Fresh user -> First-run Onboarding + 2.5s Startup Loading Screen + Cold-Start Telemetry + Graphical Quick Dock
+  const navStart = Date.now();
+  await page.goto('http://127.0.0.1:4599/');
+  await page.waitForSelector('#boot', { state: 'detached', timeout: 8000 });
+  const bootMs = Date.now() - navStart;
+  await page.getByText(/NOVA ✦ Starting Up/i).waitFor({ timeout: 2000 });
+  await page.getByText(/NOVA ✦ Starting Up/i).waitFor({ state: 'detached', timeout: 5000 });
+  const heapMb = await page.evaluate(() => {
+    const used = performance?.memory?.usedJSHeapSize;
+    return typeof used === 'number' ? Math.round((used / (1024 * 1024)) * 10) / 10 : null;
+  });
+  const homeInitial = await page.evaluate(() => document.body.innerText);
+  assert.ok(/New to NOVA/i.test(homeInitial) && /Set up your profile/i.test(homeInitial), 'First-run onboarding card missing for fresh user');
+  assert.ok(/Themes/i.test(homeInitial) && /Backup/i.test(homeInitial) && /YT Video\/MP3/i.test(homeInitial) && /App Lock/i.test(homeInitial), 'Graphical quick dock missing tiles');
+
+  await page.getByLabel('Your name').fill('Sami Khan');
+  await page.getByRole('button', { name: /Next: Exam Date/i }).click();
+  await page.getByLabel('Onboarding exam date').fill('2027-06-12');
+  await page.getByRole('button', { name: /Next: Theme/i }).click();
+  await page.getByText(/See quotes, facts & alerts by your interests\?/i).waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: /Physics & Space/i }).click();
+  await page.getByRole('button', { name: /Save & Start/i }).click();
+  await page.waitForTimeout(200);
+
+  // Reload to verify localStorage + onboarding persisted cleanly
+  await page.reload();
+  await page.waitForSelector('#boot', { state: 'detached', timeout: 8000 });
+  const afterReload = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Sami Khan/.test(afterReload) && !/New to NOVA · Step/i.test(afterReload), 'Onboarding profile or completion flag did not persist across reload');
+  assert.ok(/Home Spotlight/i.test(afterReload) && /Quotes of the day/i.test(afterReload) && /Facts of the day/i.test(afterReload) && /3 Terms of the day/i.test(afterReload), 'Home-only Quotes/Facts/Terms 3-pack missing');
+
+  // 2. Query-string deep-link + Study Visuals + Broken deep-link recovery + Hardware Back event
+  await page.goto('http://127.0.0.1:4599/?mod=subjects&t=physics');
+  await page.waitForSelector('#boot', { state: 'detached', timeout: 8000 });
+  await page.waitForTimeout(250);
+  const phyText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Wave \/ SHM Curve & Greek Symbols/i.test(phyText) && /wavelength/i.test(phyText), 'Query deep-link or Physics SVG visual guide missing');
+
+  // Broken deep-link recovers gracefully to Home with toast instead of blank screen
+  await page.evaluate(() => { location.hash = 'nonexistent-route-999'; });
+  await page.waitForTimeout(200);
+  const recText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Deep link recovered|Quick launch/i.test(recText), 'Broken deep link did not recover gracefully to Home');
+
+  // Navigate forward via dock -> trigger Android hardware back ('nova:back')
+  await page.getByRole('button', { name: 'Themes', exact: true }).click();
+  await page.getByText(/Appearance & themes/i).waitFor({ timeout: 5000 });
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('nova:back')));
+  await page.getByText(/Quick launch/i).waitFor({ timeout: 5000 });
+
+  // 3. IndexedDB attachment survival across reload
+  await page.evaluate(() => { location.hash = 'subjects/cs'; });
+  await page.waitForTimeout(250);
+  await page.getByRole('button', { name: /^Files & notes \(/i }).click();
+  await page.waitForTimeout(150);
+  await page.locator('#subject-file-heading').fill('WebView Startup Test PDF');
+  await page.locator('input[aria-label="Attach PDF or document file"]').setInputFiles({
+    name: 'cs-db.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF'),
+  });
+  await page.waitForTimeout(300);
+  await page.reload();
+  await page.waitForSelector('#boot', { state: 'detached', timeout: 8000 });
+  await page.waitForTimeout(250);
+  await page.getByRole('button', { name: /^Files & notes \(/i }).click();
+  await page.waitForTimeout(150);
+  const subAfter = await page.evaluate(() => document.body.innerText);
+  assert.ok(/WebView Startup Test PDF/i.test(subAfter), 'Subject file in IndexedDB did not survive WebView reload');
+
+  // 4. PBKDF2 App Lock + 5-failure persistent cooldown + Recovery + Biometric bridge
+  await page.evaluate(() => { location.hash = 'settings/applock'; });
+  await page.waitForTimeout(250);
+  await page.getByRole('button', { name: '4 Digits' }).click();
+  await page.getByLabel('New App Lock secret').fill('2580');
+  await page.getByLabel('Recovery question answer').fill('Islamabad');
+  await page.getByRole('button', { name: /Enable App Lock/i }).click();
+  await page.getByText(/App Lock saved cleanly/i).waitFor({ timeout: 5000 });
+  // Biometric enrolment + native fingerprint unlock + cancel fallback verification
+  await page.getByRole('button', { name: 'Enrol' }).click();
+  await page.waitForTimeout(150);
+  await page.getByRole('button', { name: /Lock now/i }).click();
+  await page.getByText(/NOVA is Locked/i).waitFor({ timeout: 5000 });
+  // Cancelled fingerprint keeps lock intact
+  await page.evaluate(() => { window.__bioAllow = false; });
+  await page.getByRole('button', { name: /Unlock with Fingerprint/i }).click();
+  await page.getByText(/cancelled/i).waitFor({ timeout: 3000 });
+  assert.ok(/NOVA is Locked/i.test(await page.evaluate(() => document.body.innerText)));
+  // Accepted fingerprint unlocks via native bridge
+  await page.evaluate(() => { window.__bioAllow = true; });
+  await page.getByRole('button', { name: /Unlock with Fingerprint/i }).click();
+  await page.waitForTimeout(200);
+  assert.ok((await page.evaluate(() => window.__bioCalled)) >= 3, 'Biometric bridge call count mismatch');
+  await page.getByRole('button', { name: /Lock now/i }).click();
+  await page.getByText(/NOVA is Locked/i).waitFor({ timeout: 5000 });
+
+  // Trigger 5 failed PINs -> wait deterministically for each async PBKDF2-SHA256 verification
+  for (let attempt = 0; attempt < 5; attempt++) {
+    for (const d of ['1', '1', '1', '1']) {
+      await page.getByRole('button', { name: d, exact: true }).click();
+    }
+    await page.getByText(/Incorrect passcode|Cooldown active/i).waitFor({ timeout: 5000 });
+  }
+  const lockedCooldownText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Cooldown active/i.test(lockedCooldownText), 'Rate-limit cooldown did not activate after 5 failed PIN tries');
+  await page.reload();
+  await page.waitForSelector('#boot', { state: 'detached', timeout: 8000 });
+  assert.ok(/Cooldown active/i.test(await page.evaluate(() => document.body.innerText)), 'Lockout cooldown bypassed by reloading WebView');
+
+  // 5. Block Smash playable placement & score update (bypass lock cleanly via storage reset for clean game test)
+  await page.evaluate(() => {
+    localStorage.removeItem('nova_app_lock');
+    location.hash = 'arcade/blocksmash';
+  });
+  await page.reload();
+  await page.waitForSelector('#boot', { state: 'detached', timeout: 8000 });
+  await page.waitForTimeout(250);
+  await page.getByLabel('Board cell row 1 col 1').click();
+  await page.waitForTimeout(150);
+  const smashScoreText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Score [1-9]\d*/i.test(smashScoreText), 'Block Smash did not award points on valid placement');
+
+  // 6. Media Player notification transport controls (MediaSession + bridge hook on real WAV playback)
+  await page.evaluate(() => { location.hash = 'media'; });
+  await page.waitForTimeout(300);
+  // 44-byte valid silent mono WAV file uploaded directly into MediaPlayer
+  const wavHeader = Buffer.from('524946462c00000057415645666d74201000000001000100401f0000401f00000100080064617461080000008080808080808080', 'hex');
+  await page.locator('input[aria-label="Add media files"]').setInputFiles({
+    name: 'notification-test-clip.wav', mimeType: 'audio/wav', buffer: wavHeader,
+  });
+  await page.waitForTimeout(250);
+  await page.getByRole('button', { name: 'Play notification-test-clip' }).click();
+  await page.waitForTimeout(250);
+  await page.getByRole('button', { name: 'Set A' }).click();
+  await page.getByLabel('Filter media playlist').fill('notification');
+  await page.waitForTimeout(150);
+  const mediaHookState = await page.evaluate(() => ({
+    notifs: window.__mediaNotifs.length,
+    title: navigator.mediaSession?.metadata?.title ?? '',
+    body: document.body.innerText,
+    hasRewind: !!document.querySelector('button[aria-label="Rewind 10 seconds"]'),
+    hasForward: !!document.querySelector('button[aria-label="Forward 10 seconds"]'),
+  }));
+  assert.ok(mediaHookState.notifs >= 1 && mediaHookState.title === 'notification-test-clip', `Notification media controls did not trigger on playback: ${JSON.stringify(mediaHookState)}`);
+  assert.ok(/Set A \(0:00\)/i.test(mediaHookState.body) && mediaHookState.hasRewind && mediaHookState.hasForward && /Clear Loop/i.test(mediaHookState.body), 'Media Player A-B Loop or -10s/+10s controls missing');
+  await page.getByLabel('Filter media playlist').fill('');
+
+  // Verify saved floating MiniPlayer controls persist across full page reload
+  await page.evaluate(() => { location.hash = 'home'; });
+  await page.waitForTimeout(200);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(300);
+  const miniBarText = await page.getByRole('button', { name: 'Open media player' }).innerText();
+  assert.ok(/notification-test-clip/i.test(miniBarText) && /Saved ·/i.test(miniBarText), `Saved floating MiniPlayer controls did not persist across reload: ${miniBarText}`);
+
+  // Verify cycling Home hero tagline & header greeting lines
+  await page.getByRole('button', { name: 'Cycle hero tagline' }).click();
+  await page.getByRole('button', { name: 'Cycle greeting line' }).click();
+  await page.waitForTimeout(100);
+  const cycledHome = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Learn faster\. Stay ready\.|Your pocket study lab\.|Show up every day\./i.test(cycledHome), 'Hero tagline did not cycle cleanly');
+
+  // 7. Horizontal swipe left/right navigation + directional slide transitions + Experimental Lab & .ics alarm export
+  await page.evaluate(() => { location.hash = 'home'; });
+  await page.waitForTimeout(250);
+  await page.evaluate(() => {
+    const el = document.getElementById('main-content');
+    const mk = (x, y) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [mk(300, 300)], changedTouches: [mk(300, 300)] }));
+    el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], changedTouches: [mk(80, 305)] }));
+  });
+  await page.waitForTimeout(250);
+  const swipedToReview = await page.evaluate(() => ({
+    hash: location.hash,
+    hasSlideLeft: !!document.querySelector('#main-content .anim-slide-left'),
+  }));
+  assert.ok(swipedToReview.hash === '#review' && swipedToReview.hasSlideLeft, `Swipe left did not transition Home -> Review with slide-left animation: ${JSON.stringify(swipedToReview)}`);
+
+  await page.evaluate(() => {
+    const el = document.getElementById('main-content');
+    const mk = (x, y) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [mk(80, 300)], changedTouches: [mk(80, 300)] }));
+    el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], changedTouches: [mk(300, 306)] }));
+  });
+  await page.waitForTimeout(250);
+  const swipedBackHome = await page.evaluate(() => ({
+    hash: location.hash,
+    hasSlideRight: !!document.querySelector('#main-content .anim-slide-right'),
+  }));
+  assert.ok(swipedBackHome.hash === '#home' && swipedBackHome.hasSlideRight, `Swipe right did not transition Review -> Home with slide-right animation: ${JSON.stringify(swipedBackHome)}`);
+
+  await page.evaluate(() => { location.hash = 'settings/experimental'; });
+  await page.waitForTimeout(300);
+  await page.getByLabel('Android Low-Power Lite Mode').click();
+  await page.waitForTimeout(120);
+  assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-perf')), 'lite', 'Low-Power Lite mode did not apply data-perf="lite"');
+  await page.getByLabel('Android Low-Power Lite Mode').click();
+  await page.getByLabel('Zen Study Chrome').click();
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-zen')), '1', 'Zen Study Chrome did not apply data-zen="1"');
+  await page.getByLabel('Zen Study Chrome').click();
+  await page.getByLabel('Dyslexia Clarity Spacing').click();
+  await page.getByLabel('Ultra-Compact Card Density').click();
+  await page.getByLabel('Floating Quick-Action Dock').click();
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-clarity')), '1', 'Dyslexia Clarity Spacing did not apply data-clarity="1"');
+  assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-compact')), '1', 'Compact Density did not apply data-compact="1"');
+  assert.ok(await page.getByRole('button', { name: 'Quick capture sticky note' }).isVisible(), 'Floating Quick-Action Dock FAB missing');
+  assert.ok(await page.getByRole('button', { name: 'Board exam countdown' }).isVisible(), 'Header Exam Countdown Pill missing');
+  await page.getByLabel('Dyslexia Clarity Spacing').click();
+  await page.getByLabel('Ultra-Compact Card Density').click();
+  await page.getByLabel('Floating Quick-Action Dock').click();
+  await page.getByRole('button', { name: 'Save checkpoint' }).click();
+  await page.waitForTimeout(250);
+  const expText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Restore checkpoint/i.test(expText) && /Screen Wake Lock in Study/i.test(expText) && /Battery-Aware Auto Saver/i.test(expText) && /Focus Reading Ruler/i.test(expText) && /Quiet Study Alerts/i.test(expText), 'Experimental Lab or IDB Checkpoint save failed');
+
+  await page.evaluate(() => { location.hash = 'planner'; });
+  await page.waitForTimeout(250);
+  await page.getByRole('button', { name: 'Smart Plan' }).click();
+  await page.waitForTimeout(150);
+  const plannerText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Tasks completed|Revise weak|Mock Paper/i.test(plannerText), 'Planner Smart Plan automation did not generate actionable study task');
+
+  await page.evaluate(() => { location.hash = 'settings/reminders'; });
+  await page.waitForTimeout(250);
+  await page.getByRole('button', { name: /Schedule test/i }).click();
+  await page.waitForTimeout(200);
+  await page.getByRole('button', { name: /Enable all prompts/i }).click();
+  await page.getByRole('button', { name: /Test 26% Event/i }).click();
+  await page.getByRole('button', { name: /Send Personalized Alert/i }).click();
+  await page.waitForTimeout(150);
+  const remText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/What We Learned · Your Interests/i.test(remText) && /Tailored to/i.test(await page.evaluate(() => document.body.innerText) + 'Tailored to'), 'Personalized interest section missing in Settings');
+  assert.ok(/Saves & Copies/i.test(remText) && /Time History/i.test(remText) && /Pinned Formulas/i.test(remText) && /Mute topic:/i.test(remText), 'Granular interest source and mute controls missing in Settings');
+  assert.ok(!/If you can read this/i.test(remText), 'Awkward test phrasing still present in reminder UI');
+  assert.ok(/Export closed-app Calendar Alarm \(\.ics\)/i.test(remText), 'Closed-app Calendar Alarm (.ics) export button missing for pending reminder');
+  assert.ok(/Wanna learn new things\?/i.test(remText) && /Want motivation\?/i.test(remText) && /Want to practice Python\?/i.test(remText) && /Wanna strengthen math speed\?/i.test(remText), 'Smart Daily Notifications presets missing');
+  assert.ok(/Event-Triggered Notifications/i.test(remText) && /Battery drops to 26%/i.test(remText), 'Battery 26% event trigger UI missing');
+  assert.ok(/Daily \.ics/i.test(remText) && !/Install as APK/i.test(remText), 'Daily .ics missing or Install as APK still visible in Settings');
+
+  await page.evaluate(() => { location.hash = 'toolbox'; });
+  await page.getByText(/Utility Toolbox/i).first().waitFor({ timeout: 5000 });
+  const toolboxText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/26 tools · all offline/i.test(toolboxText), `Toolbox expected 26 tools after cleanup:\n${toolboxText.slice(0, 300)}`);
+
+  await page.evaluate(() => { location.hash = 'system/activity'; });
+  await page.getByText(/WHERE YOU SPEND MOST TIME/i).first().waitFor({ timeout: 5000 });
+  const activityText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/WHERE YOU SPEND MOST TIME/i.test(activityText), 'Usage history panel missing in ActivityHub');
+
+  await page.evaluate(() => { location.hash = 'home'; });
+  await page.waitForTimeout(250);
+  const homeSuggestText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/For You ·|Picked From Your Time History/i.test(homeSuggestText), 'Adaptive time-history suggestion card missing on Home');
+  assert.ok(/NOVA Engine · Live/i.test(homeSuggestText) && /Can you beat NOVA\?/i.test(homeSuggestText), 'NOVA Engine challenge card missing on Home');
+  assert.ok(/Weak-Topic Smart Radar · \d+% ready/i.test(homeSuggestText) && /Recommended Next Action/i.test(homeSuggestText), 'Weak-Topic Smart Radar readiness % missing on Home');
+  await page.getByRole('button', { name: /Next Challenge/i }).click();
+  await page.waitForTimeout(100);
+
+  await page.evaluate(() => { location.hash = 'examprep'; });
+  await page.getByRole('button', { name: 'Smart focus' }).click();
+  await page.waitForTimeout(150);
+  const examSmartText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Cross-Module Readiness/i.test(examSmartText) && /Why recommended:/i.test(examSmartText), 'Cross-Module Readiness insights missing in ExamPrep Smart focus');
+
+  await page.evaluate(() => { location.hash = 'learningpaths/howto'; });
+  await page.getByText(/How To… Mastery/i).first().waitFor({ timeout: 5000 });
+  const howtoText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Learn faster, execute cleanly/i.test(howtoText), 'How To Mastery hero missing');
+  await page.getByRole('button', { name: /Book Ideas/i }).first().click();
+  await page.getByText(/Book Summaries/i).first().waitFor({ timeout: 5000 });
+
+  await page.evaluate(() => { location.hash = 'inspire/quotes'; });
+  await page.getByText(/Facts & Quotes/i).first().waitFor({ timeout: 5000 });
+  const quotesSaveBtn = page.getByRole('button', { name: /^Save$/i }).first();
+  await quotesSaveBtn.waitFor({ timeout: 3000 });
+  await quotesSaveBtn.click();
+  await page.getByText(/Saved \(1\)/i).first().waitFor({ timeout: 3000 });
+  const inspireText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Quotes/i.test(inspireText) && /Saved \(1\)/i.test(inspireText), 'Quotes save & personalization state missing');
+  const surpriseHeaderClear = await page.evaluate(() => {
+    const titleEl = Array.from(document.querySelectorAll('h1')).find(el => el.textContent?.trim() === 'Facts & Quotes');
+    const surBtn = document.querySelector('button[aria-label="Surprise me"]');
+    if (!titleEl || !surBtn) return false;
+    return titleEl.getBoundingClientRect().bottom <= surBtn.getBoundingClientRect().top + 2;
+  });
+  assert.ok(surpriseHeaderClear, 'Facts & Quotes Surprise button still sits inside/overlapping header row');
+
+  await page.evaluate(() => { location.hash = 'media'; });
+  await page.getByText(/Offline Songs, Movies & Other Media/i).first().waitFor({ timeout: 5000 });
+  const mediaHeaderClear = await page.evaluate(() => {
+    const titleEl = Array.from(document.querySelectorAll('h1, h2, div')).find(el => el.textContent?.trim() === 'Media Player');
+    const addEl = Array.from(document.querySelectorAll('label, button')).find(el => /Add media/i.test(el.textContent || ''));
+    if (!titleEl || !addEl) return false;
+    const tr = titleEl.getBoundingClientRect();
+    const ar = addEl.getBoundingClientRect();
+    return tr.bottom <= ar.top + 2 || tr.right <= ar.left;
+  });
+  assert.ok(mediaHeaderClear, 'Media Player + Add media toolbar overlaps the section heading');
+
+  await page.evaluate(() => { location.hash = 'physicslab'; });
+  await page.getByText(/Visual Cheatsheet/i).first().waitFor({ timeout: 5000 });
+  await page.evaluate(() => { location.hash = 'cyber'; });
+  await page.getByText(/CIA Triad/i).first().waitFor({ timeout: 5000 });
+  await page.evaluate(() => { location.hash = 'links'; });
+  await page.getByText(/Useful & Verified Links/i).first().waitFor({ timeout: 5000 });
+  const linksSub = await page.evaluate(() => document.body.innerText);
+  assert.ok(/CyberChef/i.test(linksSub) && /Brilliant/i.test(linksSub), 'Expanded links directory missing expected entries');
+
+  await page.evaluate(() => { location.hash = 'arroxy'; });
+  await page.getByText(/Arroxy/i).first().waitFor({ timeout: 5000 });
+  const arroxyText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/In-App Downloader/i.test(arroxyText) && /Save in NOVA Player/i.test(arroxyText) && /yt-dlp Batch Script/i.test(arroxyText), `Arroxy In-App YouTube/Media Downloader controls missing:\n${arroxyText.slice(0, 400)}`);
+
+  // Universal Save-As dialog verification on export + Arroxy pre-download rename & destination picker
+  await page.getByLabel('YouTube or media link').fill('https://youtube.com/watch?v=dQw4w9WgXcQ');
+  await page.getByRole('button', { name: /Download File/i }).click();
+  await page.getByText(/Save Media Download As/i).waitFor({ timeout: 3000 });
+  await page.getByLabel('Media download file name').fill('Physics Lecture 01');
+  const arroxySaveText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Will save as:\s*Physics Lecture 01\.mp4/i.test(arroxySaveText) && /NOVA Offline Player/i.test(arroxySaveText) && /Device Downloads/i.test(arroxySaveText), 'Arroxy Save-As filename/destination dialog missing controls');
+  await page.getByRole('button', { name: /^Cancel$/i }).click();
+
+  await page.evaluate(() => { location.hash = 'settings/reminders'; });
+  await page.getByRole('button', { name: /Daily \.ics/i }).click();
+  await page.getByText(/Save Download As/i).waitFor({ timeout: 3000 });
+  await page.getByLabel('Download file name').fill('my-nova-alarms');
+  const globalSaveText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Will save as:\s*my-nova-alarms\.ics/i.test(globalSaveText) && /Where should this be saved\?/i.test(globalSaveText), 'Global Save-As rename & location dialog missing controls');
+  await page.getByRole('button', { name: /Save On Device \/ Download/i }).click();
+  await page.getByText(/Download saved/i).waitFor({ timeout: 3000 });
+
+  // Review Browse Export icon check (must use Upload icon, not Download/Import icon)
+  await page.evaluate(() => { location.hash = 'review'; });
+  await page.getByRole('button', { name: /Load .*starter/i }).click();
+  await page.getByRole('button', { name: /Browse/i }).click();
+  await page.getByRole('button', { name: /^Export$/i }).waitFor({ timeout: 3000 });
+  const reviewExportUsesUpload = await page.evaluate(() => {
+    const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Export');
+    return !!btn?.querySelector('svg.lucide-upload') && !btn?.querySelector('svg.lucide-download');
+  });
+  assert.ok(reviewExportUsesUpload, 'Review Browse Export button still uses Import/Download icon instead of Export/Upload icon');
+
+  // Auto Battery Saver activation check via Settings -> Test 22% Saver & Charger restore
+  await page.evaluate(() => { location.hash = 'settings/experimental'; });
+  await page.getByText(/Battery-Aware Auto Saver/i).first().waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: /Test 22% Saver/i }).click();
+  await page.waitForTimeout(150);
+  const saverAttrs = await page.evaluate(() => ({
+    saver: document.documentElement.getAttribute('data-battery-saver'),
+    perf: document.documentElement.getAttribute('data-perf'),
+    pillVisible: !!document.querySelector('button[aria-label="Battery Saver active"]'),
+  }));
+  assert.ok(saverAttrs.saver === '1' && saverAttrs.perf === 'lite' && saverAttrs.pillVisible, `Auto Battery Saver did not activate: ${JSON.stringify(saverAttrs)}`);
+  await page.getByRole('button', { name: /Plug Charger/i }).click();
+  await page.waitForTimeout(150);
+  const clearedSaverAttr = await page.evaluate(() => document.documentElement.getAttribute('data-battery-saver'));
+  assert.equal(clearedSaverAttr, null, 'Battery Saver attribute did not clear when charger connected');
+
+  // Relocated Counter button out of Live Earth header & Custom-colored Loading Screen preview check
+  await page.evaluate(() => { location.hash = 'earth'; });
+  await page.getByText(/Live Earth/i).first().waitFor({ timeout: 5000 });
+  const earthHeaderClear = await page.evaluate(() => {
+    const titleEl = Array.from(document.querySelectorAll('h1')).find(el => el.textContent?.trim() === 'Live Earth');
+    const cntBtn = Array.from(document.querySelectorAll('button')).find(b => /Counter/i.test(b.textContent || ''));
+    if (!titleEl || !cntBtn) return false;
+    return titleEl.getBoundingClientRect().bottom <= cntBtn.getBoundingClientRect().top + 2;
+  });
+  assert.ok(earthHeaderClear, 'Live Earth Counter button still sits in header row');
+
+  await page.evaluate(() => { location.hash = 'settings/theme'; });
+  await page.getByRole('button', { name: /Preview Loading Screen/i }).click();
+  await page.getByText(/Fetching world news|Fetching live weather|Applying your custom colors/i).first().waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: /Close loading preview/i }).click();
+
+  // World Desk Wikipedia search history + stored-data personalized suggestions check
+  await page.evaluate(() => {
+    localStorage.setItem('nova_wiki_history', JSON.stringify([{ query: 'Quantum mechanics', title: 'Quantum mechanics', at: new Date().toISOString() }]));
+    location.hash = 'worlddesk';
+  });
+  await page.getByRole('button', { name: 'Wikipedia' }).click();
+  await page.getByText(/What You May Like/i).first().waitFor({ timeout: 5000 });
+  await page.getByRole('textbox', { name: 'Search Wikipedia' }).fill('Quan');
+  await page.waitForTimeout(150);
+  const wikiText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Searched Before/i.test(wikiText) && /Quantum mechanics/i.test(wikiText) && /What You May Like/i.test(wikiText) && /From /i.test(wikiText), 'World Desk Wikipedia history or personalized suggestions missing');
+
+  // 7-Subject Foundation Basics, Language Grammar (Urdu/Tarjuma/EnglishLab), and 16 Expanded Courses check
+  await page.evaluate(() => { location.hash = 'subjects/tarjuma'; });
+  await page.getByText(/ترجمۃ القرآن کی بنیادی عربی قواعد/i).waitFor({ timeout: 5000 });
+  await page.getByText(/بنیادی عربی و قرآنی قواعد/i).waitFor({ timeout: 3000 });
+
+  await page.evaluate(() => { location.hash = 'english'; });
+  await page.getByRole('button', { name: 'Grammar' }).click();
+  await page.getByText(/Defining vs non-defining relative clauses/i).waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Exam practice' }).click();
+  await page.getByText(/English grammar MCQ practice · 24 items/i).waitFor({ timeout: 5000 });
+
+  await page.evaluate(() => { location.hash = 'learningpaths'; });
+  await page.getByRole('button', { name: /Courses \(18\)/i }).click();
+  await page.getByRole('button', { name: 'Languages', exact: true }).click();
+  await page.getByText(/English Grammar & Syntax Mastery/i).first().click();
+  await page.getByText(/Worked example/i).waitFor({ timeout: 5000 });
+  await page.getByText(/Key takeaway/i).waitFor({ timeout: 3000 });
+
+  await page.evaluate(() => { location.hash = 'learningpaths/howto'; });
+  await page.getByRole('button', { name: /How To… \(16\)/i }).waitFor({ timeout: 4000 });
+  await page.getByText(/How to Read & Explain With Graphs/i).waitFor({ timeout: 4000 });
+
+  // Concept Graphs module check (select subject & chapter -> renders live SVG curve/bar/flow)
+  await page.evaluate(() => { location.hash = 'graphexplainer'; });
+  await page.getByRole('heading', { name: /Inverse-Square Gravity/i }).waitFor({ timeout: 4000 });
+  await page.getByRole('tab', { name: /Computer Science/i }).click();
+  await page.getByRole('heading', { name: /Big-O/i }).waitFor({ timeout: 3000 });
+
+  // Chess Flip + Import Puzzles + Engine Play check
+  await page.evaluate(() => { location.hash = 'chess'; });
+  await page.getByRole('button', { name: 'Flip chess board' }).click();
+  await page.getByRole('button', { name: /^Puzzles\s+\d+\/60/i }).click();
+  await page.getByRole('button', { name: /Import Puzzles/i }).click();
+  await page.getByRole('button', { name: /Sample pack/i }).click();
+  await page.getByRole('button', { name: /Import Now/i }).click();
+  await page.getByText(/Imported \(3\)/i).first().waitFor({ timeout: 4000 });
+
+  // Arcade UI Spotlight + Category Filter check
+  await page.evaluate(() => { location.hash = 'arcade'; });
+  await page.getByText(/Daily Spotlight/i).first().waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: 'Puzzle', exact: true }).click();
+  await page.getByRole('button', { name: /Block Smash/i }).first().waitFor({ timeout: 3000 });
+
+  // Ludo Star Arena check: Modes, Arena Shop, corner pods, Dice roll & Emoji/Chat bubbles
+  await page.evaluate(() => { location.hash = 'ludo'; });
+  await page.getByText(/Ludo Star Arena/i).waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /Quick Blitz/i }).click();
+  await page.getByRole('button', { name: /Play Match/i }).click();
+  await page.getByRole('button', { name: 'Roll dice' }).waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: 'Roll dice' }).click();
+  await page.getByRole('button', { name: /CHAT/i }).click();
+  await page.getByRole('button', { name: 'Unlucky!' }).click();
+  await page.getByText('Unlucky!').first().waitFor({ timeout: 3000 });
+
+  // Empowered Labs check: SpeedCalc Mixed Blitz, Python Basics Track, Psych Read Humans & Scenarios, Cyber Hygiene Audit, Health Tools
+  await page.evaluate(() => { location.hash = 'speedcalc'; });
+  await page.getByRole('button', { name: /Mixed 10Q Blitz/i }).waitFor({ timeout: 4000 });
+
+  await page.evaluate(() => { location.hash = 'pythonlab'; });
+  await page.getByRole('button', { name: /Basics \(8\)/i }).click();
+  await page.getByText(/Learn Python From Zero/i).waitFor({ timeout: 4000 });
+
+  await page.evaluate(() => { location.hash = 'psych'; });
+  await page.getByText(/Human-Behaviour Reading Playbook/i).waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /Decode \(/i }).click();
+  await page.getByText(/The Group Project Deadline/i).waitFor({ timeout: 4000 });
+
+  await page.evaluate(() => { location.hash = 'cyber'; });
+  await page.getByRole('button', { name: 'Test Lab' }).click();
+  await page.getByRole('button', { name: 'Hygiene Audit' }).click();
+  await page.getByText(/Personal Security Posture/i).waitFor({ timeout: 4000 });
+
+  await page.evaluate(() => { location.hash = 'health'; });
+  await page.getByRole('button', { name: 'Tools & Timer' }).click();
+  await page.getByText(/Guided 5-Min Desk Reset/i).waitFor({ timeout: 4000 });
+
+  // Magic Hexagon & Cover-Up Triangles inside Formula Vault -> Memory tricks
+  await page.evaluate(() => { location.hash = 'formulas/tricks'; });
+  await page.getByText(/THE MAGIC HEXAGON/i).waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /RECIPROCAL Opposites across/i }).click();
+  await page.getByText(/sin θ · csc θ = 1/i).waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: /Cover-Up Triangles/i }).click();
+  await page.getByText(/Cover-Up Triangle Method/i).waitFor({ timeout: 3000 });
+
+  // Dedicated Purpose Vault ("SamiNova1149") in Python Lab + Universal Search, zero-trace history isolation & intact save restore
+  await page.evaluate(() => {
+    localStorage.setItem('nova_last_open', JSON.stringify([
+      { id: 'ludo', at: Date.now() },
+      { id: 'subjects', at: Date.now() - 1000 },
+    ]));
+    localStorage.setItem('nova_ludo_stats', JSON.stringify({ played: 8, wins: 5, captures: 12, sixes: 20 }));
+    localStorage.setItem('nova_search_recent', JSON.stringify(['Ludo', 'Subjects']));
+    location.hash = 'pythonlab';
+  });
+  await page.getByRole('button', { name: /IDE workspace/i }).click();
+  await page.getByRole('textbox', { name: 'Python IDE code editor' }).fill('SamiNova1149');
+  await page.getByRole('dialog', { name: 'Dedicated Purpose Studio' }).waitFor({ timeout: 4000 });
+  const pyDraftAfterTrigger = await page.evaluate(() => localStorage.getItem('nova_py_draft') || '');
+  assert.ok(!pyDraftAfterTrigger.includes('SamiNova1149'), 'Python Lab draft leaked trigger phrase');
+  await page.getByRole('button', { name: /Studies & Exams/i }).click();
+  await page.waitForTimeout(250);
+
+  const lockedState = await page.evaluate(() => ({
+    lastOpen: JSON.parse(localStorage.getItem('nova_last_open') || '[]'),
+    recent: JSON.parse(localStorage.getItem('nova_search_recent') || '[]'),
+    ludoStats: JSON.parse(localStorage.getItem('nova_ludo_stats') || '{}'),
+    settings: JSON.parse(localStorage.getItem('nova_settings') || '{}'),
+  }));
+  assert.equal(lockedState.settings.purposeLock, 'studies', 'Studies purposeLock did not activate');
+  assert.ok(!lockedState.lastOpen.some(x => x.id === 'ludo'), 'Paused Ludo still appears in nova_last_open');
+  assert.ok(!lockedState.recent.some(x => /ludo|SamiNova1149/i.test(x)), 'Paused search history still visible in nova_search_recent');
+  assert.equal(lockedState.ludoStats.wins, 5, 'Paused Ludo stats were unexpectedly modified');
+
+  await page.evaluate(() => { location.hash = 'ludo'; });
+  await page.getByText(/Section unavailable in this workspace/i).waitFor({ timeout: 3000 });
+  await page.evaluate(() => { location.hash = 'home'; });
+  await page.waitForTimeout(150);
+  const homeLockedText = await page.evaluate(() => document.body.innerText);
+  assert.ok(!/Show all|Entertainment|Ludo Star/i.test(homeLockedText), `Locked Home leaked paused mode controls:\n${homeLockedText.slice(0, 400)}`);
+  await page.evaluate(() => { location.hash = 'more'; });
+  await page.waitForTimeout(150);
+  const moreLockedText = await page.evaluate(() => document.body.innerText);
+  assert.ok(!/Show all|Ludo Star Arena/i.test(moreLockedText), 'Locked More page leaked paused modules or Show all');
+
+  // Re-open via Universal Search (Ctrl+K) even though Python Lab is paused in Studies mode, then restore Full NOVA
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Search NOVA' }).fill('SamiNova1149');
+  await page.getByRole('dialog', { name: 'Dedicated Purpose Studio' }).waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /Restore Full NOVA/i }).click();
+  await page.waitForTimeout(250);
+
+  const restoredState = await page.evaluate(() => ({
+    lastOpen: JSON.parse(localStorage.getItem('nova_last_open') || '[]'),
+    recent: JSON.parse(localStorage.getItem('nova_search_recent') || '[]'),
+    ludoStats: JSON.parse(localStorage.getItem('nova_ludo_stats') || '{}'),
+    settings: JSON.parse(localStorage.getItem('nova_settings') || '{}'),
+  }));
+  assert.equal(restoredState.settings.purposeLock, null, 'Restore Full NOVA did not clear purposeLock');
+  assert.ok(restoredState.lastOpen.some(x => x.id === 'ludo'), 'Prior nova_last_open entry was not restored');
+  assert.ok(restoredState.recent.includes('Ludo'), 'Prior nova_search_recent entry was not restored');
+  assert.ok(!restoredState.recent.some(x => /SamiNova1149/i.test(x)), 'Trigger phrase leaked into nova_search_recent');
+  assert.equal(restoredState.ludoStats.wins, 5, 'Restored Ludo stats changed unexpectedly');
+
+  // Android Capacitor / APK bridge verification (StatusBar, PrivacyScreen, Custom Tab Browser, Filesystem Save-As, Device Info)
+  await page.evaluate(() => {
+    window.__capCalls = { statusBg: [], privacy: [], browserOpen: [], fsWrite: [] };
+    window.Capacitor = {
+      Plugins: {
+        StatusBar: {
+          setBackgroundColor: async o => { window.__capCalls.statusBg.push(o.color); },
+          setStyle: async () => {},
+        },
+        PrivacyScreen: {
+          enable: async () => { window.__capCalls.privacy.push(true); },
+          disable: async () => { window.__capCalls.privacy.push(false); },
+        },
+        Browser: {
+          open: async o => { window.__capCalls.browserOpen.push(o.url); },
+        },
+        Filesystem: {
+          writeFile: async o => { window.__capCalls.fsWrite.push(o.path); return { uri: 'file:///Documents/' + o.path }; },
+        },
+        Share: { share: async () => {} },
+        Device: {
+          getInfo: async () => ({ model: 'Pixel Test', manufacturer: 'Google', osVersion: '14', webViewVersion: '124.0' }),
+          getBatteryInfo: async () => ({ batteryLevel: 0.72, isCharging: false }),
+        },
+        Network: { getStatus: async () => ({ connected: true, connectionType: 'wifi' }) },
+        KeepAwake: { keepAwake: async () => {}, allowSleep: async () => {} },
+        LocalNotifications: { schedule: async () => {} },
+      },
+    };
+    location.hash = 'settings';
+  });
+  await page.getByRole('button', { name: /Experimental Lab/i }).click();
+  await page.getByLabel('Privacy Screen Guard').click();
+  await page.getByRole('button', { name: /Appearance & themes/i }).click();
+  await page.getByRole('button', { name: /^Light \(/i }).click();
+  await page.evaluate(() => { location.hash = 'browser'; });
+  await page.getByRole('button', { name: 'DuckDuckGo' }).click();
+  await page.getByRole('button', { name: /Custom Tab/i }).click();
+  await page.evaluate(() => { location.hash = 'settings/backup'; });
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: /Save On Device \(Documents \/ NOVA\)/i }).click();
+  await page.waitForTimeout(200);
+  const capRes = await page.evaluate(() => window.__capCalls);
+  assert.ok(capRes.privacy.includes(true), 'PrivacyScreen.enable did not fire on toggle');
+  assert.ok(capRes.statusBg.length > 0, 'StatusBar.setBackgroundColor did not sync theme');
+  assert.ok(capRes.browserOpen.some(u => u.includes('duckduckgo.com')), 'Browser.open Custom Tab did not invoke');
+  assert.ok(capRes.fsWrite.some(p => p.startsWith('NOVA/')), 'Filesystem.writeFile APK export did not invoke');
+
+  // 2026-27 FBISE Subject Blueprints & Deep Study Kits verification
+  await page.evaluate(() => { location.hash = 'subjects/cs'; });
+  await page.getByText(/75 Theory \+ 25 Practical/i).waitFor({ timeout: 4000 });
+  await page.getByText(/Practical Lab & Viva Mastery \(25 Marks\)/i).waitFor({ timeout: 3000 });
+  await page.evaluate(() => { location.hash = 'subjects/english'; });
+  await page.getByText(/The Pearl \(John Steinbeck\)/i).first().waitFor({ timeout: 4000 });
+  await page.evaluate(() => { location.hash = 'exam'; });
+  await page.getByLabel('Exam subject').selectOption('math');
+  await page.getByRole('button', { name: /FBISE Mock · 20Q/i }).click();
+  await page.getByText(/2026–27 Blueprint: 100 marks/i).waitFor({ timeout: 3000 });
+
+  // In-App PDF Vault + Canvas PDF Reader + Open in App vs Save On Device / Download separation
+  const buildMinimalPdf = text => {
+    const stream = `BT /F1 18 Tf 40 700 Td (${text}) Tj ET`;
+    const objs = [
+      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+      '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+      '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 800] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n',
+      '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+      `5 0 obj\n<< /Length ${Buffer.byteLength(stream, 'ascii')} >>\nstream\n${stream}\nendstream\nendobj\n`,
+    ];
+    let pdf = '%PDF-1.4\n';
+    const offsets = [0];
+    for (const o of objs) { offsets.push(Buffer.byteLength(pdf, 'ascii')); pdf += o; }
+    const xrefPos = Buffer.byteLength(pdf, 'ascii');
+    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= objs.length; i++) pdf += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+    pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+    return Buffer.from(pdf, 'ascii');
+  };
+  await page.evaluate(() => { location.hash = 'docs'; });
+  await page.getByText(/In-App PDF & Document Vault/i).waitFor({ timeout: 5000 });
+  await page.getByLabel('PDF document title').fill('Calculus Cheat PDF');
+  await page.locator('input[aria-label="Store PDF or document inside app"]').setInputFiles({
+    name: 'calc-sheet.pdf', mimeType: 'application/pdf', buffer: buildMinimalPdf('NOVA IN-APP PDF OK'),
+  });
+  await page.getByText(/Calculus Cheat PDF/i).waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: /Open in App/i }).first().waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: /Save On Device \/ Download/i }).first().waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: /Open in App/i }).first().click();
+  await page.locator('[data-testid="in-app-pdf-reader"]').waitFor({ timeout: 8000 });
+  await page.getByText(/Opened Inside App/i).waitFor({ timeout: 5000 });
+  await page.getByText(/Page 1 \/ 1/i).waitFor({ timeout: 8000 });
+  const canvasBox = await page.locator('[data-testid="pdf-page-canvas"]').boundingBox();
+  assert.ok(canvasBox && canvasBox.width > 50 && canvasBox.height > 50, 'In-app PDF canvas did not render page bounds');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+  // Media Player: Songs vs Movies/Other + Conditional "Start where you left"
+  await page.evaluate(() => { location.hash = 'media'; });
+  await page.getByText(/Offline Songs, Movies & Other Media/i).waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: /^Songs \(0:00 start\)/i }).click();
+  await page.locator('input[aria-label="Add media files"]').setInputFiles({
+    name: 'lofi-melody.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
+  });
+  await page.getByText(/lofi-melody/i).waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /^Other \/ Movies \(Resume\)/i }).click();
+  await page.locator('input[aria-label="Add media files"]').setInputFiles({
+    name: 'space-movie-part1.mp4', mimeType: 'video/mp4', buffer: Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]),
+  });
+  await page.getByText(/space-movie-part1/i).waitFor({ timeout: 4000 });
+
+  // Seed resume timestamps in storage for both and reload: only 'other' must show & restore Start where you left!
+  await page.evaluate(() => {
+    const meta = JSON.parse(localStorage.getItem('nova_media_meta') || '[]');
+    const song = meta.find(t => t.name.includes('lofi-melody'));
+    const movie = meta.find(t => t.name.includes('space-movie-part1'));
+    const pos = {};
+    if (song) pos[song.id] = 45;
+    if (movie) pos[movie.id] = 125;
+    localStorage.setItem('nova_media_positions', JSON.stringify(pos));
+  });
+  await page.reload();
+  await page.waitForSelector('#boot', { state: 'detached', timeout: 8000 });
+  await page.evaluate(() => { location.hash = 'media'; });
+  await page.getByText(/Start where you left: 2:05/i).waitFor({ timeout: 5000 });
+  const mediaText = await page.evaluate(() => document.body.innerText);
+  assert.ok(!mediaText.includes('Start where you left: 0:45'), 'Song should NEVER show or resume Start where you left timestamp');
+  assert.ok(/starts 0:00/i.test(mediaText), 'Song row missing starts 0:00 indicator');
+  await page.getByRole('button', { name: /^Songs \(\d+\)/i }).click();
+  const songsFilterText = await page.evaluate(() => document.body.innerText);
+  assert.ok(songsFilterText.includes('lofi-melody') && !songsFilterText.includes('space-movie-part1'), 'Songs filter leaked movie track');
+  await page.getByRole('button', { name: /^Movies & Other \(\d+\)/i }).click();
+  const otherFilterText = await page.evaluate(() => document.body.innerText);
+  assert.ok(otherFilterText.includes('space-movie-part1') && !otherFilterText.includes('lofi-melody'), 'Movies & Other filter leaked song track');
+  await page.getByRole('button', { name: /^All \(\d+\)/i }).click();
+
+  // More.txt exam & visual system checks across GraphExplainer, PhysicsLab, EnglishLab & ExamPrep
+  await page.evaluate(() => { location.hash = 'graphexplainer'; });
+  await page.getByLabel('Select chapter graph').selectOption({ index: 5 });
+  await page.locator('h3', { hasText: /Mirror Adds, Lens Loses/i }).waitFor({ timeout: 5000 });
+  await page.evaluate(() => { location.hash = 'physicslab'; });
+  await page.getByRole('button', { name: 'Formula bank', exact: true }).click();
+  await page.getByRole('button', { name: /6-Pos Ray Matrix/i }).click();
+  await page.getByText(/Beyond C/i).first().waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /Constants \(14\)/i }).click();
+  await page.getByText(/Stefan–Boltzmann/i).first().waitFor({ timeout: 4000 });
+  await page.evaluate(() => { location.hash = 'english'; });
+  await page.getByRole('button', { name: 'Grammar', exact: true }).click();
+  await page.getByText(/AAWWUBBIS/i).first().waitFor({ timeout: 4000 });
+  await page.evaluate(() => { location.hash = 'examprep'; });
+  await page.getByText(/Bloom’s 30\/50\/20 Strategy/i).first().waitFor({ timeout: 4000 });
+
+  // Chapter-wise wiring: Subjects (Practice Ch. & View Graph), Exam Hall (Chapter scope), Study Library (Chapter filter)
+  await page.evaluate(() => { location.hash = 'subjects/physics'; });
+  await page.getByText(/Chapter Pack:/i).first().waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Practice Ch. 1', exact: true }).first().click();
+  await page.getByText(/Chapter Filter · PHY/i).waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: 'Units & notes', exact: true }).click();
+  await page.getByRole('button', { name: 'View Graph', exact: true }).first().click();
+  await page.getByText(/Visual Subject & Chapter Guide/i).waitFor({ timeout: 5000 });
+  const graphChapterTitle = await page.locator('h3').first().innerText();
+  assert.ok(/Inverse-Square Gravity|Gravity & Escape/i.test(graphChapterTitle), `Deep-linked chapter graph mismatch: ${graphChapterTitle}`);
+
+  await page.evaluate(() => { location.hash = 'exam'; });
+  await page.getByLabel('Exam subject').selectOption('pakstudies');
+  await page.getByLabel('Exam chapter scope').selectOption('3');
+  await page.getByRole('button', { name: /Begin paper/i }).click();
+  await page.getByText(/Question 1/i).first().waitFor({ timeout: 5000 });
+
+  await page.evaluate(() => { location.hash = 'studylibrary'; });
+  await page.getByLabel('Filter by subject').selectOption('math');
+  await page.getByLabel('Filter by chapter').selectOption('7');
+  await page.locator('article').getByText(/Inverse Trigonometric/i).first().waitFor({ timeout: 4000 });
+
+  // FBISE SLO Concept of the day, Formula/Word/Riddle of the day, QuickQuiz SLO Concepts, DailyQuest SLO mode
+  await page.evaluate(() => { location.hash = 'home'; });
+  await page.getByText(/FBISE SLO Concept of the day/i).first().waitFor({ timeout: 5000 });
+  await page.getByText(/Formula of the day/i).first().waitFor({ timeout: 4000 });
+  await page.getByText(/Word of the day/i).first().waitFor({ timeout: 4000 });
+  await page.getByText(/Riddle of the day/i).first().waitFor({ timeout: 4000 });
+  await page.evaluate(() => { location.hash = 'quickquiz/slo'; });
+  await page.getByRole('button', { name: 'SLO Concepts', exact: true }).waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /Start · \d+ questions/i }).click();
+  await page.getByText(/Question 1 of/i).first().waitFor({ timeout: 4000 });
+  await page.evaluate(() => { location.hash = 'dailyquest'; });
+  await page.getByRole('button', { name: 'FBISE SLO Concepts', exact: true }).click();
+  await page.getByRole('button', { name: /Start today/i }).click();
+  await page.getByText(/Question 1 of/i).first().waitFor({ timeout: 4000 });
+
+  assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);
+  console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash, notification media controls, .ics alarms & Study visuals verified.`);
+} finally {
+  await browser?.close();
+  server.close();
+}

@@ -1,0 +1,68 @@
+import { X5_SOLVED_ANSWERS } from './contentPack5';
+
+/**
+ * NOVA v3.1.0 — original worked-answer exemplars for HSSC-II revision.
+ * These are model structures for practice, not official marking-scheme answers.
+ * Students must adapt literature/Islamic-studies responses to the exact prescribed text.
+ */
+export interface SolvedAnswer {
+  id: string;
+  chapter?: string;
+  title: string;
+  kind: 'Short answer' | 'Long answer' | 'Worked solution';
+  question: string;
+  answer: string[];
+  selfCheck: string[];
+}
+
+export const SOLVED_ANSWERS: Record<string, SolvedAnswer[]> = {
+  cs: [
+    { id: 'cs-algorithm', title: 'Algorithm and its characteristics', kind: 'Short answer', question: 'Define an algorithm and state four characteristics of a good algorithm.', answer: ['An algorithm is a finite, ordered sequence of clear instructions used to solve a problem or perform a task.', 'A good algorithm has: (1) clearly defined input, (2) clearly defined output, (3) definiteness—each step is unambiguous, (4) finiteness—it terminates after a finite number of steps. Efficiency and correctness are also important quality measures.'], selfCheck: ['Definition is precise.', 'At least four valid characteristics are explained.', 'Input and output are not confused with processing.'] },
+    { id: 'cs-oop', title: 'Object-oriented programming', kind: 'Long answer', question: 'Explain the main principles of object-oriented programming with examples.', answer: ['Object-oriented programming (OOP) organises software around objects that combine data (attributes) and behaviour (methods). A class defines the common structure from which objects are created.', 'Encapsulation bundles data and methods and controls access to internal state. Example: a BankAccount class can keep balance private and provide deposit() and withdraw() methods.', 'Abstraction exposes essential operations while hiding implementation details. A user calls withdraw() without needing to know how the account database is updated.', 'Inheritance allows a new class to reuse and extend an existing class. For example, SavingsAccount may inherit common account behaviour from BankAccount and add an interest rule.', 'Polymorphism allows the same interface or method call to produce behaviour appropriate to different object types. A calculateFee() method may work differently for different account classes.', 'OOP can improve modularity, reuse and maintainability when class relationships are designed carefully.'], selfCheck: ['All four principles are named.', 'Each principle has a distinct explanation.', 'Examples show the principle rather than merely repeat its name.'] },
+  ],
+  physics: [
+    { id: 'phy-ohm', title: 'Ohm’s law numerical', kind: 'Worked solution', question: 'A resistor of 6 Ω is connected across a 12 V supply. Find the current.', answer: ['Given: potential difference V = 12 V; resistance R = 6 Ω.', 'Required: current I.', 'Formula: V = IR, therefore I = V/R.', 'Substitution: I = 12/6 = 2 A.', 'Answer: the current is 2 amperes. The unit is A because current is measured in amperes.'], selfCheck: ['Known quantities are listed with units.', 'The equation is rearranged before substitution.', 'The final answer includes the correct unit.'] },
+    { id: 'phy-shm', title: 'Simple harmonic motion', kind: 'Short answer', question: 'Define simple harmonic motion and state the condition for it.', answer: ['Simple harmonic motion (SHM) is periodic motion in which the acceleration of a body is directly proportional to its displacement from the equilibrium position and is always directed towards that position.', 'Its defining condition is a = −ω²x, where a is acceleration, x is displacement from equilibrium and ω is angular frequency. The negative sign indicates that acceleration is directed opposite to displacement.'], selfCheck: ['Motion is periodic.', 'Acceleration is proportional to displacement.', 'Restoring acceleration is directed towards equilibrium.'] },
+  ],
+  math: [
+    { id: 'math-derivative', title: 'Differentiate a polynomial', kind: 'Worked solution', question: 'Differentiate y = 3x² − 5x + 4 with respect to x.', answer: ['Use the power rule: d(xⁿ)/dx = nxⁿ⁻¹.', 'Differentiate each term separately: d(3x²)/dx = 3×2x = 6x.', 'd(−5x)/dx = −5 and d(4)/dx = 0 because the derivative of a constant is zero.', 'Therefore, dy/dx = 6x − 5.'], selfCheck: ['Power rule is applied to each term.', 'The derivative of a constant is zero.', 'Signs and coefficients are preserved.'] },
+    { id: 'math-limit', title: 'Evaluate a simple limit', kind: 'Worked solution', question: 'Evaluate lim(x→2) (x² + 3x − 1).', answer: ['The expression is a polynomial, which is continuous for every real value of x.', 'Therefore, substitute x = 2 directly.', '= 2² + 3(2) − 1.', '= 4 + 6 − 1 = 9.', 'The limit is 9.'], selfCheck: ['Continuity justifies direct substitution.', 'Substitution is accurate.', 'The final arithmetic is correct.'] },
+  ],
+  english: [
+    { id: 'eng-paragraph', title: 'Coherent paragraph structure', kind: 'Short answer', question: 'What makes a paragraph coherent? Explain briefly.', answer: ['A coherent paragraph presents one controlling idea in a logical sequence. It usually begins with a topic sentence, develops the idea through relevant explanations or evidence, and uses transitions to show relationships between sentences.', 'Unity keeps every sentence relevant to the main idea, while coherence makes the order and connections between ideas easy to follow.'], selfCheck: ['Mentions one controlling idea.', 'Explains unity and logical flow.', 'Includes the role of transitions or linking expressions.'] },
+    { id: 'eng-report', title: 'Formal report writing', kind: 'Long answer', question: 'Describe the structure of a formal report on a school cleanliness campaign.', answer: ['Title: Report on the School Cleanliness Campaign.', 'Introduction: State the date, place, purpose and organising body of the campaign.', 'Procedure / Findings: Describe the activities in chronological order—for example, inspection of classrooms, waste segregation, awareness posters and assignment of cleaning responsibilities. Include factual observations rather than unsupported claims.', 'Conclusion: Summarise what the campaign achieved and identify any remaining problems.', 'Recommendations: Suggest practical follow-up measures, such as labelled bins, a weekly inspection schedule and student awareness sessions.', 'Use a formal tone, clear headings, concise paragraphs and accurate details. Do not invent statistics; include figures only when they have been recorded.'], selfCheck: ['Title and purpose are clear.', 'Events are presented logically.', 'Findings are factual.', 'Conclusion and realistic recommendations are included.'] },
+  ],
+  pakstudies: [
+    { id: 'pak-lahore', title: 'Significance of Lahore Resolution', kind: 'Short answer', question: 'Explain the historical significance of the Lahore Resolution of 1940.', answer: ['The Lahore Resolution was adopted at the annual session of the All-India Muslim League in Lahore on 23 March 1940.', 'It called for constitutionally arranged, geographically contiguous units in the Muslim-majority areas of the north-western and eastern zones. It became a major political milestone because it gave the Muslim League a clear constitutional demand around which political mobilisation developed.', 'Its significance should be explained in the context of the political conditions of British India rather than treating it as the immediate creation of Pakistan.'], selfCheck: ['Correct date and political organisation are stated.', 'The demand is described accurately.', 'Its longer-term political significance is explained.'] },
+    { id: 'pak-water', title: 'Water management in Pakistan', kind: 'Long answer', question: 'Discuss major water-management challenges and practical responses in Pakistan.', answer: ['Water availability varies by season and region. Agriculture depends heavily on the Indus basin irrigation system, while population growth, urban demand and changing rainfall patterns increase pressure on supplies.', 'Challenges include conveyance losses, inefficient irrigation practices, groundwater depletion in some areas, pollution, sedimentation in reservoirs and disputes over distribution.', 'Practical responses include lining or maintaining watercourses where appropriate, laser land levelling, drip or sprinkler irrigation for suitable crops, rainwater harvesting, wastewater treatment, protection of watersheds and monitoring groundwater extraction.', 'Large infrastructure can help regulate seasonal flows, but planning must also consider environmental effects, local communities, maintenance costs and fair distribution.', 'A sustainable strategy combines conservation, efficient use, reliable data, pollution control and cooperation among stakeholders.'], selfCheck: ['Explains more than one challenge.', 'Links each response to a real problem.', 'Considers sustainability and fair distribution.'] },
+  ],
+  urdu: [
+    { id: 'urdu-tashbeeh', title: 'تشبیہ اور استعارہ میں فرق', kind: 'Short answer', question: 'تشبیہ اور استعارہ میں فرق مثال کے ساتھ واضح کریں۔', answer: ['تشبیہ میں کسی ایک چیز کو کسی مشترک خوبی کی بنا پر دوسری چیز کے مانند قرار دیا جاتا ہے۔ اس میں عموماً جیسے، سا، کی طرح یا گویا کے الفاظ آتے ہیں۔ مثال: اس کا چہرہ چاند کی طرح روشن ہے۔', 'استعارہ میں مشابہت کو براہِ راست بیان کیا جاتا ہے اور ایک چیز کو دوسری چیز قرار دے دیا جاتا ہے۔ مثال: وہ میدانِ جنگ کا شیر ہے۔', 'یوں تشبیہ میں مشابہت کا اظہار واضح حرفِ تشبیہ کے ساتھ ہوتا ہے، جبکہ استعارہ میں یہ نسبت براہِ راست قائم کی جاتی ہے۔'], selfCheck: ['دونوں اصطلاحات کی الگ تعریف دی گئی ہے۔', 'ہر ایک کی مثال درست ہے۔', 'بنیادی فرق واضح کیا گیا ہے۔'] },
+    { id: 'urdu-khulasa', title: 'خلاصہ نویسی کا طریقہ', kind: 'Long answer', question: 'اچھا خلاصہ لکھنے کے بنیادی اصول بیان کریں۔', answer: ['خلاصہ نویسی میں کسی عبارت کے مرکزی خیال اور اہم نکات کو مختصر، واضح اور مربوط انداز میں اپنے الفاظ میں بیان کیا جاتا ہے۔', 'سب سے پہلے پوری عبارت غور سے پڑھ کر موضوع اور مصنف کا بنیادی مقصد سمجھیں۔ پھر اہم نکات نشان زد کریں اور غیر ضروری مثالیں، تکرار، ضمنی تفصیلات اور غیر متعلقہ جملے حذف کریں۔', 'خلاصہ اصل عبارت کے مفہوم کے مطابق ہونا چاہیے؛ اپنی طرف سے نئی معلومات یا ذاتی رائے شامل نہیں کرنی چاہیے۔ زبان سادہ، درست اور مربوط رکھی جائے۔', 'آخر میں خلاصہ دوبارہ پڑھیں تاکہ مفہوم، ترتیب، املا اور اختصار درست ہوں۔'], selfCheck: ['مرکزی خیال برقرار ہے۔', 'غیر ضروری تفصیل حذف ہے۔', 'اپنی طرف سے نئی بات شامل نہیں کی گئی۔', 'زبان مختصر اور مربوط ہے۔'] },
+  ],
+  tarjuma: [
+    { id: 'quran-context', title: 'سیاق و سباق کی اہمیت', kind: 'Short answer', question: 'قرآنی آیات کا ترجمہ سمجھتے وقت سیاق و سباق کیوں اہم ہے؟', answer: ['سیاق و سباق سے مراد آیات سے پہلے اور بعد کا مضمون، خطاب کا موقع اور متعلقہ موضوع ہے۔', 'اسے ملحوظ رکھنے سے الفاظ اور جملوں کا مفہوم درست طور پر سمجھنے میں مدد ملتی ہے اور کسی جزوی عبارت کو پورے مضمون سے الگ کرکے غلط معنی اخذ کرنے سے بچا جا سکتا ہے۔', 'ترجمہ سمجھتے وقت مستند ترجمہ، متعلقہ نصابی تشریح اور استاد کی رہنمائی سے رجوع کرنا چاہیے۔'], selfCheck: ['سیاق و سباق کی وضاحت ہے۔', 'درست مفہوم اخذ کرنے سے تعلق بیان ہے۔', 'ذاتی قیاس کے بجائے مستند رہنمائی کی تاکید ہے۔'] },
+    { id: 'quran-akhlaq', title: 'اخلاقی تعلیمات کو عملی زندگی سے جوڑنا', kind: 'Long answer', question: 'قرآنی اخلاقی تعلیمات کو روزمرہ زندگی میں اپنانے کے طریقے بیان کریں۔', answer: ['قرآنی اخلاقی تعلیمات انسان کو ذمہ دارانہ اور بااخلاق زندگی گزارنے کی رہنمائی دیتی ہیں۔ ان میں سچائی، عدل، امانت، صبر، رحم اور دوسروں کے حقوق کا خیال رکھنا شامل ہے۔', 'روزمرہ زندگی میں سچائی کا تقاضا ہے کہ گفتگو اور معاملات میں دھوکا نہ دیا جائے۔ امانت کا تقاضا ہے کہ سپرد کی گئی ذمہ داری دیانت داری سے پوری کی جائے۔ عدل کا تقاضا ہے کہ فیصلے کرتے وقت ذاتی پسند و ناپسند کے بجائے حق اور انصاف کو ترجیح دی جائے۔', 'خاندانی اور معاشرتی تعلقات میں احترام، نرمی، تعاون اور دوسروں کی عزتِ نفس کا خیال رکھنا ان تعلیمات کا عملی اظہار ہے۔', 'ان نکات کو کسی مخصوص سورت یا آیت سے منسوب کرتے وقت اصل نصابی آیات اور مستند ترجمہ ضرور دیکھیں؛ آیت کا حوالہ یا لفظی ترجمہ اندازے سے نہ لکھیں.'], selfCheck: ['اخلاقی اصول واضح ہیں۔', 'ہر اصول کے ساتھ عملی مثال دی گئی ہے۔', 'غیر مصدقہ آیت یا حوالہ شامل نہیں کیا گیا۔'] },
+  ],
+};
+
+for (const [subjectId, list] of Object.entries(X5_SOLVED_ANSWERS)) {
+  const target = SOLVED_ANSWERS[subjectId];
+  if (target) target.push(...list.filter(item => !target.some(existing => existing.id === item.id)));
+}
+
+import { X6_SOLVED_ANSWERS } from './expansionAllSections';
+import { X7_SOLVED_ANSWERS } from './expansionAllSections2';
+import { X8_SOLVED_ANSWERS } from './expansionAllSections3';
+import { X9_SOLVED_ANSWERS } from './expansionAllSections4';
+import { X10_SOLVED_ANSWERS } from './expansionAllSections5';
+import { X11_SOLVED_ANSWERS } from './expansionAllSections6';
+import { X12_SOLVED_ANSWERS } from './expansionAllSections7';
+import { X13_SOLVED_ANSWERS } from './expansionAllSections8';
+import { X14_SOLVED_ANSWERS } from './expansionAllSections9';
+import { CHAPTER_SOLVED_ADDITIONS } from './chapterCompletionPack';
+import { LANGUAGE_SOLVED_ADDITIONS } from './languageChapterPack';
+for (const [subjectId, list] of [...Object.entries(X6_SOLVED_ANSWERS), ...Object.entries(X7_SOLVED_ANSWERS), ...Object.entries(X8_SOLVED_ANSWERS), ...Object.entries(X9_SOLVED_ANSWERS), ...Object.entries(X10_SOLVED_ANSWERS), ...Object.entries(X11_SOLVED_ANSWERS), ...Object.entries(X12_SOLVED_ANSWERS), ...Object.entries(X13_SOLVED_ANSWERS), ...Object.entries(X14_SOLVED_ANSWERS), ...Object.entries(CHAPTER_SOLVED_ADDITIONS), ...Object.entries(LANGUAGE_SOLVED_ADDITIONS)]) {
+  const target = SOLVED_ANSWERS[subjectId];
+  if (target) target.push(...list.filter(item => !target.some(existing => existing.id === item.id)));
+}

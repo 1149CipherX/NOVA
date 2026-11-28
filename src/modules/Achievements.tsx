@@ -1,0 +1,102 @@
+import { useEffect, useMemo } from 'react';
+import { Award, Bookmark, Brain, Compass, Flame, Layers, Star, Target, Trophy, Zap, type LucideIcon } from 'lucide-react';
+import { LEARNING_PATHS } from '@/data/learningPaths';
+import { RIDDLES, RIDDLES_SOLVED_KEY } from '@/data/riddles';
+import { SAVED_KEY } from '@/data/dailyInspire';
+import { Chip, ModuleShell, Progress, Section, useLocalState, type ModuleProps } from '@/components/ui';
+import { levelOf, getStreak } from '@/lib/xp';
+import { cn, timeAgo } from '@/lib/utils';
+import type { SrsCard } from '@/lib/srs';
+
+interface Badge { id: string; name: string; desc: string; icon: LucideIcon; now: number; goal: number; group: 'Progress' | 'Habits' | 'Knowledge' | 'Explorer' }
+interface QuestRec { score: number; bestScore?: number; total: number }
+interface PathRec { passed: boolean }
+
+/** First time each badge was seen as unlocked, so we can show "earned 3d ago". */
+const EARNED_KEY = 'nova_badges_earned';
+
+export default function Achievements({ onBack }: ModuleProps) {
+  const [xp] = useLocalState<number>('nova_xp_total', 0);
+  const [quests] = useLocalState<Record<string, QuestRec>>('nova_daily_quest_history', {});
+  const [paths] = useLocalState<Record<string, PathRec>>('nova_learning_paths', {});
+  const [cards] = useLocalState<SrsCard[]>('nova_srs_cards', []);
+  const [saved] = useLocalState<string[]>(SAVED_KEY, []);
+  const [riddles] = useLocalState<string[]>(RIDDLES_SOLVED_KEY, []);
+  const [guessBest] = useLocalState<number>('nova_inspire_guess_best', 0);
+  const [earned, setEarned] = useLocalState<Record<string, string>>(EARNED_KEY, {});
+  const streak = getStreak().count;
+
+  const questList = Object.values(quests);
+  const perfect = questList.some(q => q.total > 0 && Math.max(q.score, q.bestScore ?? 0) >= q.total) ? 1 : 0;
+  const pathsPassed = LEARNING_PATHS.filter(p => paths[p.id]?.passed).length;
+  const level = levelOf(xp);
+
+  const badges: Badge[] = useMemo(() => [
+    { id: 'xp-50', name: 'First Spark', desc: 'Earn 50 XP', icon: Zap, now: xp, goal: 50, group: 'Progress' },
+    { id: 'xp-500', name: 'On a Roll', desc: 'Earn 500 XP', icon: Star, now: xp, goal: 500, group: 'Progress' },
+    { id: 'xp-2000', name: 'Powerhouse', desc: 'Earn 2,000 XP', icon: Trophy, now: xp, goal: 2000, group: 'Progress' },
+    { id: 'lvl-5', name: 'Level 5', desc: 'Reach level 5', icon: Award, now: level, goal: 5, group: 'Progress' },
+    { id: 'streak-3', name: 'Warming Up', desc: '3-day streak', icon: Flame, now: streak, goal: 3, group: 'Habits' },
+    { id: 'streak-7', name: 'Week Warrior', desc: '7-day streak', icon: Flame, now: streak, goal: 7, group: 'Habits' },
+    { id: 'streak-14', name: 'Unstoppable', desc: '14-day streak', icon: Flame, now: streak, goal: 14, group: 'Habits' },
+    { id: 'quest-1', name: 'Questor', desc: 'Finish a Daily Quest', icon: Target, now: questList.length, goal: 1, group: 'Habits' },
+    { id: 'quest-7', name: 'Quest Regular', desc: 'Finish 7 Daily Quests', icon: Target, now: questList.length, goal: 7, group: 'Habits' },
+    { id: 'quest-perfect', name: 'Flawless', desc: 'Score a perfect Daily Quest', icon: Star, now: perfect, goal: 1, group: 'Knowledge' },
+    { id: 'review-10', name: 'Card Collector', desc: 'Have 10 review cards', icon: Layers, now: cards.length, goal: 10, group: 'Knowledge' },
+    { id: 'riddle-10', name: 'Puzzler', desc: 'Solve 10 brain teasers', icon: Brain, now: riddles.length, goal: 10, group: 'Knowledge' },
+    { id: 'riddle-all', name: 'Riddle Master', desc: `Solve all ${RIDDLES.length} brain teasers`, icon: Brain, now: riddles.length, goal: RIDDLES.length, group: 'Knowledge' },
+    { id: 'guess-5', name: 'Quote Sleuth', desc: 'Get 5/5 in Guess the author', icon: Target, now: guessBest, goal: 5, group: 'Knowledge' },
+    { id: 'saved-5', name: 'Curator', desc: 'Save 5 facts or quotes', icon: Bookmark, now: saved.length, goal: 5, group: 'Explorer' },
+    { id: 'path-1', name: 'Pathfinder', desc: 'Pass a Learning Path checkpoint', icon: Compass, now: pathsPassed, goal: 1, group: 'Explorer' },
+    { id: 'path-all', name: 'Trailblazer', desc: `Pass all ${LEARNING_PATHS.length} Learning Paths`, icon: Compass, now: pathsPassed, goal: LEARNING_PATHS.length, group: 'Explorer' },
+  ], [xp, level, streak, questList.length, perfect, cards.length, riddles.length, guessBest, saved.length, pathsPassed]);
+
+  // Remember when each badge was first seen unlocked (only writes when something new unlocks).
+  const freshIds = badges.filter(b => b.now >= b.goal && !earned[b.id]).map(b => b.id).join(',');
+  useEffect(() => {
+    if (!freshIds) return;
+    const stamp = new Date().toISOString();
+    setEarned(prev => {
+      const next = { ...prev };
+      for (const id of freshIds.split(',')) if (!next[id]) next[id] = stamp;
+      return next;
+    });
+  }, [freshIds, setEarned]);
+
+  const unlocked = badges.filter(b => b.now >= b.goal).length;
+  const groups: Badge['group'][] = ['Progress', 'Habits', 'Knowledge', 'Explorer'];
+
+  return (
+    <ModuleShell title="Achievements" sub={`${unlocked}/${badges.length} badges · level ${level}`} onBack={onBack} icon={<Trophy size={18} />}>
+      <div className="bento-hero mb-4 p-4 text-center">
+        <p className="grad-text text-[34px] font-bold leading-none tabular">{unlocked}<span className="text-[16px] text-[var(--muted)]">/{badges.length}</span></p>
+        <p className="mt-1 text-[10px] font-semibold uppercase tracking-[.12em] text-[var(--muted)]">badges unlocked</p>
+        <div className="mx-auto mt-3 max-w-[240px]"><Progress value={unlocked / badges.length} /></div>
+        <p className="mt-2 text-[10px] text-[var(--muted)]">{xp.toLocaleString()} XP · {streak}-day streak · all stored on this device</p>
+      </div>
+
+      {groups.map(g => (
+        <Section key={g} title={g}>
+          <div className="grid grid-cols-2 gap-2">
+            {badges.filter(b => b.group === g).map(b => {
+              const done = b.now >= b.goal;
+              return (
+                <div key={b.id} className={cn('bento p-3', !done && 'opacity-80')}>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className={cn('grid h-8 w-8 place-items-center rounded-lg', done ? 'grad text-white' : 'bg-white/[.05] text-[var(--muted)]')}><b.icon size={16} /></span>
+                    {done && <Chip tone="ok">Earned</Chip>}
+                  </div>
+                  <p className="text-[12px] font-bold leading-tight">{b.name}</p>
+                  <p className="mt-0.5 text-[10px] leading-snug text-[var(--muted)]">{b.desc}</p>
+                  {done
+                    ? <p className="mt-1.5 text-[9px] text-[var(--ok)]">{earned[b.id] ? timeAgo(earned[b.id]) : 'just now'}</p>
+                    : <div className="mt-2"><Progress value={Math.min(1, b.now / b.goal)} /><p className="mt-1 text-[9px] tabular text-[var(--muted)]">{Math.min(b.now, b.goal).toLocaleString()} / {b.goal.toLocaleString()}</p></div>}
+                </div>
+              );
+            })}
+          </div>
+        </Section>
+      ))}
+    </ModuleShell>
+  );
+}

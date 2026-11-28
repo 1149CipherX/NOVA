@@ -1,0 +1,16 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const subjects = fs.readFileSync(new URL('../src/modules/Subjects.tsx', import.meta.url), 'utf8');
+const data = fs.readFileSync(new URL('../src/data/chapterExpansion.ts', import.meta.url), 'utf8');
+const study = fs.readFileSync(new URL('../src/data/study.ts', import.meta.url), 'utf8');
+const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+assert.match(pkg.version, /^11\.(49|50)(\.\d+)?$/);
+assert.match(subjects, /nova_slo_mastery_v1/);
+assert.match(subjects, /Learning-outcome mastery/);
+assert.match(subjects, /Practised/);
+assert.match(subjects, /Confident/);
+assert.match(subjects, /Reset this subject's SLO progress/);
+assert.match(study, /unit\.outcomes = support\.outcomes/);
+assert.match(data, /outcomes:\s*\[/);
+assert.match(subjects, /not a substitute for the current FBISE syllabus/);
+console.log('SLO mastery tracker smoke test passed.');
