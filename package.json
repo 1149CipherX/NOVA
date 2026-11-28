@@ -10,6 +10,7 @@
     "audit": "node scripts/audit-project.mjs",
     "prebuild": "npm run audit && npm run typecheck && node scripts/check-node-imports.mjs",
     "appmint:build": "npm run build && node scripts/verify-appmint-output.mjs",
+    "appmint:zip": "npm run appmint:build && node scripts/package-appmint-zip.mjs",
     "typecheck": "tsc --noEmit",
     "test:storage": "node scripts/storage-smoke.mjs",
     "test:study": "node scripts/study-content-smoke.mjs",

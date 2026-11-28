@@ -2,17 +2,25 @@ name: Release NOVA
 
 on:
   push:
+    branches: [main]
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -23,10 +31,36 @@ jobs:
       - run: npm run test:fbise-accuracy
       - run: npm run test:content-audit
       - name: Package AppMint ZIP (contents of dist at root)
-        working-directory: dist
-        run: zip -r "../Nova_${{ github.ref_name }}_AppMint_Upload.zip" .
-      - name: Publish GitHub Release
+        run: |
+          node scripts/package-appmint-zip.mjs Nova_latest_AppMint_Upload.zip
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            cp Nova_latest_AppMint_Upload.zip "Nova_${{ github.ref_name }}_AppMint_Upload.zip"
+          fi
+      - name: Move rolling 'latest' tag for main pushes
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest "${{ github.sha }}"
+          git push -f origin refs/tags/latest
+      - name: Publish rolling Latest AppMint ZIP Release
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          files: Nova_${{ github.ref_name }}_AppMint_Upload.zip
+          tag_name: latest
+          name: NOVA Latest AppMint Build
+          body: |
+            Automatically packaged from `main` commit `${{ github.sha }}`.
+            Direct AppMint ZIP (contains `index.html` + `sw.js` at root):
+            `https://github.com/1149CipherZ/NOVA/releases/download/latest/Nova_latest_AppMint_Upload.zip`
+          files: Nova_latest_AppMint_Upload.zip
+          make_latest: true
+      - name: Publish versioned Tag Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Nova_${{ github.ref_name }}_AppMint_Upload.zip
+            Nova_latest_AppMint_Upload.zip
           generate_release_notes: true
+          make_latest: false
