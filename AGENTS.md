@@ -1,20 +1,20 @@
-# AGENT.md — NOVA Project Guide & Changelog (v11.50)
+# AGENTS.md — NOVA Project Guide & Changelog (v11.50)
 
 **Project:** NOVA (`nova-offline-hub`) — Private, offline-first HSSC-II (FBISE ICS) study & personal productivity super-app  
 **Current Version:** `v11.50` (`package.json`: `11.50.0`)  
-**Workspace:** `Nova/nova/` (source) · `Nova/nova/dist/` (single-file AppMint build)  
-**Updated:** 2026-11-26
+**Repository:** `https://github.com/1149CipherZ/NOVA` · Single-file build output: `dist/index.html`  
+**Updated:** 2026-11-28
 
 ---
 
-## 1. Repository Layout (`Nova/`)
+## 1. Repository Layout
 
-- `Nova/nova/` — Active React 19 + TypeScript + Vite 7 codebase (`v11.50`).
-- `Nova/AGENT.md` — Mirrored root guide & changelog synced with `Nova/nova/AGENT.md`.
-- `Nova/NOVA-analysis.md` — Static & dynamic audit report covering the codebase and APK.
-- `Nova/Nova_v15.8.32_1795243556547.apk` — Reference AppMint (`com.webtoapk.template`) APK (self-signed RSA-2048, `ENCF`-encrypted web payload).
-- `Nova/Nova_v11.50_AppMint_Upload.zip` — Prebuilt `v11.50` AppMint-ready static archive (`dist/` contents with `index.html` at the ZIP root).
-- `Nova/Nova_v11.50.zip` — Clean `v11.50` source checkpoint archive (excludes `node_modules`).
+- `src/` — Active React 19 + TypeScript + Vite 7 codebase (`components/`, `data/{banks,expansions,subjects,knowledge}/`, `lib/`, `modules/`, `utils/`).
+- `public/` — Static service worker (`sw.js`).
+- `scripts/` — Automated audit, chapter-coverage, FBISE accuracy, security, storage & Playwright verification scripts.
+- `docs/` — [APP-ARCHITECTURE.md](docs/APP-ARCHITECTURE.md), [NATIVE-NOTIFICATIONS.md](docs/NATIVE-NOTIFICATIONS.md), and [NOVA-analysis.md](docs/NOVA-analysis.md).
+- `.github/workflows/` — [verify.yml](.github/workflows/verify.yml) CI check & artifact upload + [release.yml](.github/workflows/release.yml) tag-based AppMint ZIP release publisher.
+- `AGENTS.md` — Canonical project guide & changelog.
 
 ---
 

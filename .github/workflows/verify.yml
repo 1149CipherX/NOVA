@@ -22,3 +22,12 @@ jobs:
       - run: npm run test:content-audit
       - run: npm run test:storage
       - run: npm run test:security
+      - name: Upload AppMint dist artifact
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-appmint-dist
+          path: |
+            dist/index.html
+            dist/sw.js
+          retention-days: 14
