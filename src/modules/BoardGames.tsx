@@ -4,7 +4,7 @@ import { newSnake, setSnakeDir, snakeSpeed, stepSnake, type SnakeEdgeMode, type 
 import { cellsOf, collides, dropTetris, moveTetris, newTetris, rotateTetris, T_COLORS, tetrisInterval, TH, TW, type TetrisState } from '@/lib/tetris';
 import { newRunner, runnerJump, runnerLane, runnerSlide, stepRunner, type RunnerState } from '@/lib/runner';
 import { bestC4Col, dropC4, findC4Winner, generateSudoku, newC4Board, newMines, revealMineCell, toggleMineFlag, type C4Cell, type MineBoard } from '@/lib/arcadeGames';
-import { anyMoveLeft, BS_SIZE, canPlaceBlock, drawBlockTray, emptyBlockGrid, placeBlockOnGrid, type BlockGrid, type BlockShape } from '@/lib/blockSmash';
+import { anyMoveLeft, BS_SIZE, drawSmartTray, emptyBlockGrid, getClearPreview, placeBlockOnGrid, type BlockGrid, type BlockShape } from '@/lib/blockSmash';
 import { WORDLE_WORDS } from '@/data/knowledge/toolsData';
 import { addXp } from '@/lib/xp';
 import { dayKey, hashStr, haptic, playChime, toast } from '@/lib/utils';
@@ -293,34 +293,160 @@ function MemoryMatch() {
   </Section>;
 }
 
+const TILE_PALETTE: Record<number, { bg: string; fg: string }> = {
+  2: { bg: '#eee4da', fg: '#574e45' },
+  4: { bg: '#ede0c8', fg: '#574e45' },
+  8: { bg: '#f2b179', fg: '#ffffff' },
+  16: { bg: '#f59563', fg: '#ffffff' },
+  32: { bg: '#f67c5f', fg: '#ffffff' },
+  64: { bg: '#f65e3b', fg: '#ffffff' },
+  128: { bg: '#edcf72', fg: '#ffffff' },
+  256: { bg: '#edcc61', fg: '#ffffff' },
+  512: { bg: '#edc850', fg: '#ffffff' },
+  1024: { bg: '#edc53f', fg: '#ffffff' },
+  2048: { bg: '#8b5cf6', fg: '#ffffff' },
+};
+
+function fresh2048Board(): { grid: number[]; spawnedIdx: number } {
+  const a = Array(16).fill(0);
+  const first = Math.floor(Math.random() * 16);
+  a[first] = 2;
+  const open = a.map((v, i) => (v === 0 ? i : -1)).filter(i => i >= 0);
+  const second = open[Math.floor(Math.random() * open.length)];
+  a[second] = Math.random() < 0.85 ? 2 : 4;
+  return { grid: a, spawnedIdx: second };
+}
+
 function Game2048({ onBest, best }: { onBest: (v: number) => void; best: number }) {
-  const [grid, setGrid] = useState<number[]>(() => { const a = Array(16).fill(0); a[Math.floor(Math.random() * 16)] = 2; return a; });
+  const [grid, setGrid] = useState<number[]>(() => fresh2048Board().grid);
   const [score, setScore] = useState(0);
+  const [lastGain, setLastGain] = useState(0);
+  const [mergedCells, setMergedCells] = useState<Set<number>>(new Set());
+  const [spawnedCell, setSpawnedCell] = useState<number | null>(null);
   const [prev, setPrev] = useState<{ grid: number[]; score: number } | null>(null);
+  const swipeRef = useRef<{ x: number; y: number } | null>(null);
   const canMove = (g: number[]) => g.some((v, i) => v === 0 || (i % 4 < 3 && v === g[i + 1]) || (i < 12 && v === g[i + 4]));
   const over = !canMove(grid);
   const won = grid.some(v => v >= 2048);
-  const spawn = (a: number[]) => { const empty = a.map((v, i) => v === 0 ? i : -1).filter(i => i >= 0); if (empty.length) a[empty[Math.floor(Math.random() * empty.length)]] = Math.random() < .9 ? 2 : 4; return a; };
-  const move = (dir: 'left' | 'right' | 'up' | 'down') => {
+
+  const move = useCallback((dir: 'left' | 'right' | 'up' | 'down') => {
     const next = [...grid];
+    const freshMerged = new Set<number>();
     let gained = 0;
     for (let line = 0; line < 4; line++) {
-      const ids = Array.from({ length: 4 }, (_, j) => dir === 'left' ? line * 4 + j : dir === 'right' ? line * 4 + (3 - j) : dir === 'up' ? j * 4 + line : (3 - j) * 4 + line);
-      const vals = ids.map(i => next[i]).filter(Boolean); const merged: number[] = [];
-      for (let j = 0; j < vals.length; j++) { if (vals[j] === vals[j + 1]) { const tile = vals[j] * 2; merged.push(tile); gained += tile; onBest(tile); j++; } else merged.push(vals[j]); }
-      ids.forEach((id, j) => { next[id] = merged[j] ?? 0; });
+      const ids = Array.from({ length: 4 }, (_, j) => (dir === 'left' ? line * 4 + j : dir === 'right' ? line * 4 + (3 - j) : dir === 'up' ? j * 4 + line : (3 - j) * 4 + line));
+      const vals = ids.map(i => next[i]).filter(Boolean);
+      const merged: number[] = [];
+      const mergedFlags: boolean[] = [];
+      for (let j = 0; j < vals.length; j++) {
+        if (vals[j] === vals[j + 1]) {
+          const tile = vals[j] * 2;
+          merged.push(tile);
+          mergedFlags.push(true);
+          gained += tile;
+          onBest(tile);
+          j++;
+        } else {
+          merged.push(vals[j]);
+          mergedFlags.push(false);
+        }
+      }
+      ids.forEach((id, j) => {
+        next[id] = merged[j] ?? 0;
+        if (mergedFlags[j]) freshMerged.add(id);
+      });
     }
-    if (next.some((v, i) => v !== grid[i])) { setPrev({ grid, score }); setScore(value => value + gained); setGrid(spawn(next)); }
+    if (next.some((v, i) => v !== grid[i])) {
+      setPrev({ grid, score });
+      setScore(value => value + gained);
+      setLastGain(gained);
+      setMergedCells(freshMerged);
+      const empty = next.map((v, i) => (v === 0 ? i : -1)).filter(i => i >= 0);
+      let newIdx: number | null = null;
+      if (empty.length) {
+        newIdx = empty[Math.floor(Math.random() * empty.length)];
+        next[newIdx] = Math.random() < 0.9 ? 2 : 4;
+      }
+      setSpawnedCell(newIdx);
+      setGrid(next);
+      haptic(gained > 0 ? 10 : 4);
+      if (gained >= 16) playTone(380 + Math.min(440, gained * 2));
+    }
+  }, [grid, score, onBest]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (['ArrowLeft', 'a', 'A'].includes(e.key)) { e.preventDefault(); move('left'); }
+      else if (['ArrowRight', 'd', 'D'].includes(e.key)) { e.preventDefault(); move('right'); }
+      else if (['ArrowUp', 'w', 'W'].includes(e.key)) { e.preventDefault(); move('up'); }
+      else if (['ArrowDown', 's', 'S'].includes(e.key)) { e.preventDefault(); move('down'); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [move]);
+
+  const reset2048 = () => {
+    const fresh = fresh2048Board();
+    setGrid(fresh.grid);
+    setSpawnedCell(fresh.spawnedIdx);
+    setMergedCells(new Set());
+    setScore(0);
+    setLastGain(0);
+    setPrev(null);
   };
-  return <Section title={`Score: ${score} · Best tile: ${best || Math.max(...grid)}`}>
-    <div className="grid grid-cols-4 gap-2 rounded-xl bg-[#776e65] p-2">{grid.map((v, i) => <div key={i} className="grid aspect-square place-items-center rounded-lg text-xl font-black" style={{ background: v ? `hsl(${38 - Math.log2(v) * 2}, ${Math.min(75, 30 + Math.log2(v) * 5)}%, ${Math.max(28, 92 - Math.log2(v) * 7)}%)` : 'rgba(238,228,218,.22)', color: v > 4 ? '#fff' : '#51483f' }}>{v || ''}</div>)}</div>
-    <div className="mx-auto mt-3 grid w-40 grid-cols-3 gap-1">{(['up', 'left', 'down', 'right'] as const).map(d => <button key={d} onClick={() => move(d)} className={`rounded-lg border border-white/10 bg-white/[.06] p-2 text-xs font-bold ${d === 'up' ? 'col-start-2' : d === 'left' ? 'col-start-1' : d === 'down' ? 'col-start-2' : 'col-start-3'}`}>{d === 'up' ? '↑' : d === 'down' ? '↓' : d === 'left' ? '←' : '→'}</button>)}</div>
-    {over && <p className="anim-pop mt-3 text-center text-[12.5px] font-bold text-[var(--bad)]">No moves left — final score {score}.</p>}
-    {won && !over && <p className="anim-pop mt-3 text-center text-[12.5px] font-bold text-[var(--ok)]">You made 2048! Keep going for a higher tile.</p>}
-    <Btn className="mt-3 w-full" variant="ghost" disabled={!prev} onClick={() => { if (prev) { setGrid(prev.grid); setScore(prev.score); setPrev(null); } }}><RotateCcw size={13} /> Undo last move</Btn>
-    <Btn className="mt-3 w-full" variant="soft" onClick={() => { const a = Array(16).fill(0); a[Math.floor(Math.random() * 16)] = 2; setGrid(a); setScore(0); setPrev(null); }}><RotateCcw size={13} /> New game</Btn>
-    <p className="mt-2 text-center text-[10px] text-[var(--muted)]">Slide matching numbers together to make 2048.</p>
-  </Section>;
+
+  return (
+    <Section title={`Score: ${score}${lastGain > 0 ? ` (+${lastGain})` : ''} · Best tile: ${Math.max(best, ...grid)}`}>
+      <div
+        className="mx-auto grid max-w-[330px] touch-none select-none grid-cols-4 gap-2 rounded-2xl border border-white/15 bg-[#63594f] p-2.5 shadow-xl"
+        aria-label="2048 swipe board"
+        onPointerDown={e => { swipeRef.current = { x: e.clientX, y: e.clientY }; }}
+        onPointerUp={e => {
+          if (!swipeRef.current) return;
+          const dx = e.clientX - swipeRef.current.x;
+          const dy = e.clientY - swipeRef.current.y;
+          swipeRef.current = null;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 22) return;
+          if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'right' : 'left');
+          else move(dy > 0 ? 'down' : 'up');
+        }}
+        onPointerCancel={() => { swipeRef.current = null; }}
+      >
+        {grid.map((v, i) => {
+          const pal = TILE_PALETTE[v] ?? { bg: v > 2048 ? '#22d3ee' : 'rgba(238,228,218,.18)', fg: v > 4 ? '#ffffff' : '#51483f' };
+          const fontSize = v >= 1024 ? 'text-base' : v >= 128 ? 'text-lg' : 'text-2xl';
+          const pulse = mergedCells.has(i) || spawnedCell === i;
+          return (
+            <div
+              key={`${i}-${v}`}
+              className={cn('grid aspect-square place-items-center rounded-xl font-black transition-all duration-150', fontSize, pulse && v ? 'anim-pop' : '')}
+              style={{
+                background: pal.bg,
+                color: pal.fg,
+                boxShadow: v >= 128 ? `0 4px 12px ${pal.bg}55` : v ? 'inset 0 -2px 0 rgba(0,0,0,.14)' : undefined,
+              }}
+            >
+              {v || ''}
+            </div>
+          );
+        })}
+      </div>
+      <div className="mx-auto mt-3 grid w-40 grid-cols-3 gap-1">
+        {(['up', 'left', 'down', 'right'] as const).map(d => (
+          <button key={d} type="button" onClick={() => move(d)} aria-label={`Move ${d}`} className={`rounded-lg border border-white/10 bg-white/[.06] p-2 text-xs font-bold active:scale-95 ${d === 'up' ? 'col-start-2' : d === 'left' ? 'col-start-1' : d === 'down' ? 'col-start-2' : 'col-start-3'}`}>
+            {d === 'up' ? '↑' : d === 'down' ? '↓' : d === 'left' ? '←' : '→'}
+          </button>
+        ))}
+      </div>
+      {over && <p className="anim-pop mt-3 text-center text-[12.5px] font-bold text-[var(--bad)]">No moves left — final score {score}.</p>}
+      {won && !over && <p className="anim-pop mt-3 text-center text-[12.5px] font-bold text-[var(--ok)]">You made 2048! Keep going for a higher tile.</p>}
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <Btn variant="ghost" disabled={!prev} onClick={() => { if (prev) { setGrid(prev.grid); setScore(prev.score); setLastGain(0); setMergedCells(new Set()); setPrev(null); } }}><RotateCcw size={13} /> Undo</Btn>
+        <Btn variant="soft" onClick={reset2048}><RotateCcw size={13} /> New game</Btn>
+      </div>
+      <p className="mt-2 text-center text-[10px] text-[var(--muted)]">Swipe anywhere on the board, use Arrow/WASD keys, or tap buttons to merge tiles.</p>
+    </Section>
+  );
 }
 
 function winnerOf(b: (string | null)[]): { who: string; line: number[] } | null {
@@ -708,17 +834,32 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
   const [display, setDisplay] = useState({ score: 0, coins: 0, combo: 1, shield: false, over: false });
   const [running, setRunning] = useState(false);
   const counted = useRef(false);
+  const lastEventSeq = useRef(0);
+  const popupRef = useRef<{ text: string; color: string; ttl: number } | null>(null);
   const touchRef = useRef<{ x: number; y: number } | null>(null);
   const [pace, setPace] = useLocalState('nova_runner_pace', 1);
   const paceRef = useRef(pace);
   paceRef.current = pace;
 
   const act = useCallback((a: 'l' | 'r' | 'j' | 's') => {
+    if (!running || stateRef.current.over) return;
+    if (a === 'j' && stateRef.current.jumpT === 0) playTone(520);
+    if (a === 's') playTone(220);
     stateRef.current = a === 'l' ? runnerLane(stateRef.current, -1) : a === 'r' ? runnerLane(stateRef.current, 1) : a === 's' ? runnerSlide(stateRef.current) : runnerJump(stateRef.current);
     haptic(6);
-  }, []);
+  }, [running]);
   useEffect(() => {
     const fn = (e: KeyboardEvent) => {
+      if (!running && (e.key === ' ' || e.key === 'Enter')) {
+        e.preventDefault();
+        if (stateRef.current.over) {
+          stateRef.current = newRunner();
+          counted.current = false;
+          setDisplay({ score: 0, coins: 0, combo: 1, shield: false, over: false });
+        }
+        setRunning(true);
+        return;
+      }
       if (e.key === 'ArrowLeft' || e.key === 'a') { e.preventDefault(); act('l'); }
       if (e.key === 'ArrowRight' || e.key === 'd') { e.preventDefault(); act('r'); }
       if (e.key === 'ArrowUp' || e.key === ' ' || e.key === 'w') { e.preventDefault(); act('j'); }
@@ -726,15 +867,23 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
     };
     window.addEventListener('keydown', fn);
     return () => window.removeEventListener('keydown', fn);
-  }, [act]);
+  }, [act, running]);
 
   useEffect(() => {
     const cv = canvasRef.current; if (!cv) return;
     const ctx = cv.getContext('2d'); if (!ctx) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const W = cv.clientWidth || 330, H = 310;
-    cv.width = W * dpr; cv.height = H * dpr;
-    ctx.scale(dpr, dpr);
+    const H = 310;
+    const syncSize = () => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const W = cv.clientWidth || 330;
+      cv.width = W * dpr;
+      cv.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    syncSize();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncSize) : null;
+    ro?.observe(cv);
+
     const styles = getComputedStyle(document.documentElement);
     const accent = styles.getPropertyValue('--accent').trim() || '#8b5cf6';
     const accent2 = styles.getPropertyValue('--accent-2').trim() || '#22d3ee';
@@ -746,18 +895,18 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
       const p = t * t;
       const horizon = H * 0.30;
       const y = horizon + (H - 36 - horizon) * p;
-      const spread = 16 + (W * 0.29 - 16) * p;
-      const x = W / 2 + (lane - 1) * spread - camTilt * 8 * (1 - p);
+      const spread = 16 + ((cv.clientWidth || 330) * 0.29 - 16) * p;
+      const x = (cv.clientWidth || 330) / 2 + (lane - 1) * spread - camTilt * 8 * (1 - p);
       return { x, y, scale: 0.14 + 0.92 * p, p };
     };
 
     const drawBox3D = (cx: number, bottomY: number, w: number, h: number, depth: number, frontCol: string, topCol: string, strokeCol: string) => {
+      const W = cv.clientWidth || 330;
       const vx = W / 2, vy = H * 0.30;
       const backScale = Math.max(0.55, 1 - depth);
       const bx = cx + (vx - cx) * (1 - backScale);
       const by = bottomY + (vy - bottomY) * (1 - backScale);
       const bw = w * backScale, bh = h * backScale;
-      // Top face
       ctx.fillStyle = topCol;
       ctx.beginPath();
       ctx.moveTo(cx - w / 2, bottomY - h);
@@ -765,7 +914,6 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
       ctx.lineTo(bx + bw / 2, by - bh);
       ctx.lineTo(bx - bw / 2, by - bh);
       ctx.closePath(); ctx.fill(); ctx.strokeStyle = strokeCol; ctx.lineWidth = 1; ctx.stroke();
-      // Side bevel if off-center
       ctx.fillStyle = frontCol;
       if (cx > vx + 4) {
         ctx.beginPath();
@@ -778,40 +926,55 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
         ctx.lineTo(bx + bw / 2, by - bh); ctx.lineTo(bx + bw / 2, by);
         ctx.closePath(); ctx.fill(); ctx.stroke();
       }
-      // Front face
       ctx.fillStyle = frontCol;
       ctx.fillRect(cx - w / 2, bottomY - h, w, h);
       ctx.strokeRect(cx - w / 2, bottomY - h, w, h);
     };
 
     const loop = (now: number) => {
+      const W = cv.clientWidth || 330;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const s = stateRef.current;
       if (running && !s.over) stateRef.current = stepRunner(s, dt, paceRef.current);
       const st = stateRef.current;
+      if (st.eventSeq && st.eventSeq !== lastEventSeq.current && st.lastEvent) {
+        lastEventSeq.current = st.eventSeq;
+        popupRef.current = { text: st.lastEvent.text, color: st.lastEvent.color, ttl: 0.75 };
+        if (st.lastEvent.sfx === 'orb') playTone(660 + st.combo * 55);
+        else if (st.lastEvent.sfx === 'shield') playTone(780);
+        else if (st.lastEvent.sfx === 'dodge') playTone(440);
+        else if (st.lastEvent.sfx === 'break') { playTone(260); haptic(18); }
+        else if (st.lastEvent.sfx === 'crash') { playTone(140); haptic(28); }
+      }
+      if (popupRef.current) {
+        popupRef.current.ttl -= dt;
+        if (popupRef.current.ttl <= 0) popupRef.current = null;
+      }
+
       const horizon = H * 0.30;
       const camTilt = (st.laneX - 1);
 
-      // Sky gradient + distant synth horizon silhouettes
       const grad = ctx.createLinearGradient(0, 0, 0, H);
       grad.addColorStop(0, '#070912'); grad.addColorStop(0.32, '#1a1135'); grad.addColorStop(1, '#05070c');
       ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = 'rgba(255,255,255,.45)';
-      for (let i = 0; i < 28; i++) { const sx = (i * 137.5) % W; const sy = (i * 53.1) % horizon; ctx.fillRect(sx, sy, 1.3, 1.3); }
+      for (let i = 0; i < 28; i++) {
+        const sx = (i * 137.5) % W;
+        const sy = ((i * 53.1) + st.dist * 12) % horizon;
+        ctx.fillRect(sx, sy, 1.3, 1.3 + (st.combo >= 3 ? 2 : 0));
+      }
 
-      // Glowing horizon sun & mountain ridge
       const sunGrad = ctx.createRadialGradient(W / 2, horizon, 4, W / 2, horizon, 56);
-      sunGrad.addColorStop(0, 'rgba(34,211,238,0.32)');
+      sunGrad.addColorStop(0, 'rgba(34,211,238,0.34)');
       sunGrad.addColorStop(1, 'rgba(139,92,246,0)');
       ctx.fillStyle = sunGrad; ctx.fillRect(W / 2 - 60, horizon - 56, 120, 56);
-      ctx.strokeStyle = 'rgba(34,211,238,0.45)'; ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(34,211,238,0.5)'; ctx.lineWidth = 1.3;
       ctx.beginPath(); ctx.moveTo(0, horizon); ctx.lineTo(W, horizon); ctx.stroke();
 
-      // 3D perspective track & moving horizontal depth sleepers
-      ctx.fillStyle = 'rgba(17,23,34,0.85)';
+      ctx.fillStyle = 'rgba(17,23,34,0.88)';
       ctx.beginPath(); ctx.moveTo(W / 2 - 22, horizon); ctx.lineTo(W / 2 + 22, horizon); ctx.lineTo(W * 0.96, H); ctx.lineTo(W * 0.04, H); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = 'rgba(139,92,246,0.35)'; ctx.lineWidth = 1.4;
+      ctx.strokeStyle = 'rgba(139,92,246,0.42)'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(W / 2 - 22, horizon); ctx.lineTo(W * 0.04, H); ctx.moveTo(W / 2 + 22, horizon); ctx.lineTo(W * 0.96, H); ctx.stroke();
 
       const gridOffset = (st.dist * 2.5) % 0.16;
@@ -821,57 +984,80 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
         const halfW = 22 + (W * 0.46 - 22) * stepZ * stepZ;
         ctx.beginPath(); ctx.moveTo(W / 2 - halfW, y); ctx.lineTo(W / 2 + halfW, y); ctx.stroke();
       }
-      ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.setLineDash([8, 10]); ctx.lineDashOffset = -(st.dist * 280) % 18;
+      ctx.strokeStyle = 'rgba(255,255,255,.2)'; ctx.setLineDash([8, 10]); ctx.lineDashOffset = -(st.dist * 280) % 18;
       for (const l of [-0.5, 0.5]) {
         ctx.beginPath(); ctx.moveTo(W / 2 + l * 22, horizon); ctx.lineTo(W / 2 + l * W * 0.60, H); ctx.stroke();
       }
       ctx.setLineDash([]);
 
-      // Render back-to-front 3D entities
       for (const o of [...st.obstacles].sort((a, b) => b.z - a.z)) {
         if (o.z > 1.05 || o.z < -0.1) continue;
         const { x, y, scale } = project(o.lane, o.z, camTilt);
         if (o.kind === 'coin') {
           const r = 10 * scale;
-          const bob = Math.sin(now * 0.006 + o.z * 8) * 3 * scale;
+          const bob = Math.sin(now * 0.007 + o.z * 8) * 3 * scale;
           ctx.fillStyle = '#22d3ee'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.4;
           ctx.beginPath(); ctx.arc(x, y - 18 * scale + bob, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         } else if (o.kind === 'shield') {
           const r = 12 * scale;
-          ctx.fillStyle = 'rgba(52,211,153,0.45)'; ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2;
+          ctx.fillStyle = 'rgba(52,211,153,0.48)'; ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2;
           ctx.beginPath(); ctx.arc(x, y - 20 * scale, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         } else if (o.kind === 'block') {
-          drawBox3D(x, y, 42 * scale, 48 * scale, 0.14, 'rgba(248,113,113,0.58)', 'rgba(252,165,165,0.75)', '#f87171');
+          drawBox3D(x, y, 42 * scale, 48 * scale, 0.14, 'rgba(248,113,113,0.62)', 'rgba(252,165,165,0.8)', '#f87171');
         } else if (o.kind === 'bar') {
-          drawBox3D(x, y, 48 * scale, 15 * scale, 0.10, 'rgba(251,191,36,0.62)', 'rgba(253,230,138,0.85)', '#fbbf24');
+          drawBox3D(x, y, 48 * scale, 15 * scale, 0.10, 'rgba(251,191,36,0.68)', 'rgba(253,230,138,0.88)', '#fbbf24');
         } else if (o.kind === 'overhead') {
-          // Floating drone gate beam — slide under!
-          drawBox3D(x, y - 22 * scale, 50 * scale, 22 * scale, 0.10, 'rgba(192,132,252,0.58)', 'rgba(233,213,255,0.82)', '#c084fc');
+          drawBox3D(x, y - 22 * scale, 50 * scale, 22 * scale, 0.10, 'rgba(192,132,252,0.64)', 'rgba(233,213,255,0.85)', '#c084fc');
         }
       }
 
-      // 3D Player craft + shadow + shield aura
+      // 3D Hover-Jet Craft + wing fins + twin glowing thrusters
       const pp = project(st.laneX, 0, camTilt);
-      const jump = st.jumpT > 0 ? Math.sin((st.jumpT / 0.56) * Math.PI) * 50 : 0;
+      const jump = st.jumpT > 0 ? Math.sin((st.jumpT / 0.56) * Math.PI) * 52 : 0;
       const sliding = st.slideT > 0;
-      const pw = sliding ? 38 : 30;
-      const ph = sliding ? 18 : 38;
-      // Ground shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.beginPath(); ctx.ellipse(pp.x, pp.y + 2, pw * (0.55 - jump * 0.003), 5, 0, 0, Math.PI * 2); ctx.fill();
+      const pw = sliding ? 40 : 30;
+      const ph = sliding ? 16 : 36;
+      const lean = (st.lane - st.laneX) * 6;
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
+      ctx.beginPath(); ctx.ellipse(pp.x, pp.y + 3, pw * (0.58 - jump * 0.003), 5, 0, 0, Math.PI * 2); ctx.fill();
 
       ctx.save();
       ctx.shadowColor = st.shield ? '#34d399' : accent2;
       ctx.shadowBlur = st.invulnT > 0 && Math.floor(now / 70) % 2 === 0 ? 4 : 18;
-      drawBox3D(pp.x, pp.y - jump, pw, ph, 0.08, accent, accent2, '#ffffff');
+      // Swept wings
+      ctx.fillStyle = 'rgba(34,211,238,0.32)';
+      ctx.beginPath();
+      ctx.moveTo(pp.x - pw * 0.95, pp.y - jump - 4);
+      ctx.lineTo(pp.x + pw * 0.95, pp.y - jump - 4);
+      ctx.lineTo(pp.x + lean, pp.y - jump - ph * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      drawBox3D(pp.x + lean * 0.3, pp.y - jump, pw, ph, 0.10, accent, accent2, '#ffffff');
+      // Thruster exhaust flame when moving
+      if (running && !st.over) {
+        const flame = 6 + Math.sin(now * 0.04) * 3;
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillRect(pp.x - 8, pp.y - jump + 1, 5, flame);
+        ctx.fillRect(pp.x + 3, pp.y - jump + 1, 5, flame);
+      }
       ctx.restore();
+
       if (st.shield) {
-        ctx.strokeStyle = 'rgba(52,211,153,0.85)'; ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(52,211,153,0.9)'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(pp.x, pp.y - ph / 2 - jump, 26, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (popupRef.current) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, popupRef.current.ttl * 2);
+        ctx.fillStyle = popupRef.current.color;
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(popupRef.current.text, pp.x, pp.y - ph - jump - 14 - (0.75 - popupRef.current.ttl) * 28);
+        ctx.restore();
       }
 
       uiTick += dt;
-      if (uiTick > 0.12) {
+      if (uiTick > 0.10) {
         uiTick = 0;
         setDisplay({ score: st.score, coins: st.coins, combo: st.combo, shield: st.shield, over: st.over });
       }
@@ -885,10 +1071,10 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
       rafRef.current = requestAnimationFrame(loop);
     };
     rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
+    return () => { ro?.disconnect(); cancelAnimationFrame(rafRef.current); };
   }, [running, onScore]);
 
-  const restart = () => { stateRef.current = newRunner(); counted.current = false; setDisplay({ score: 0, coins: 0, combo: 1, shield: false, over: false }); setRunning(true); };
+  const restart = () => { stateRef.current = newRunner(); counted.current = false; popupRef.current = null; setDisplay({ score: 0, coins: 0, combo: 1, shield: false, over: false }); setRunning(true); };
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
@@ -899,14 +1085,16 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
         </div>
         <Chip>best {Math.max(best, display.score)}</Chip>
       </div>
-      <div className="relative"
+      <div className="relative touch-none select-none"
         onTouchStart={e => { touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
         onTouchEnd={e => {
           if (!touchRef.current) return;
           const dx = e.changedTouches[0].clientX - touchRef.current.x, dy = e.changedTouches[0].clientY - touchRef.current.y;
+          touchRef.current = null;
+          if (!running) return;
           if (Math.abs(dx) < 22 && Math.abs(dy) < 22) { act('j'); return; }
-          if (dy < -26) act('j');
-          else if (dy > 26) act('s');
+          if (dy < -24) act('j');
+          else if (dy > 24) act('s');
           else if (Math.abs(dx) >= 22) act(dx > 0 ? 'r' : 'l');
         }}>
         <canvas ref={canvasRef} className="w-full rounded-xl border border-white/10" style={{ height: 310 }} aria-label="3D runner game" />
@@ -1253,39 +1441,73 @@ function SimonEchoGame({ onBest, best }: { onBest: (n: number) => void; best: nu
 /* ── Block Smash (8×8 polyomino puzzle) ─────────────────────────────────── */
 function BlockSmashGame({ onBest, best }: { onBest: (score: number) => void; best: number }) {
   const [grid, setGrid] = useState<BlockGrid>(emptyBlockGrid);
-  const [tray, setTray] = useState<(BlockShape | null)[]>(drawBlockTray);
+  const [tray, setTray] = useState<(BlockShape | null)[]>(() => drawSmartTray(emptyBlockGrid()));
   const [pickedIdx, setPickedIdx] = useState<number>(0);
   const [hoverCell, setHoverCell] = useState<[number, number] | null>(null);
+  const [drag, setDrag] = useState<{ idx: number; shape: BlockShape; x: number; y: number; liftY: number; startX: number; startY: number; moved: boolean } | null>(null);
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
   const [over, setOver] = useState(false);
+  const [burst, setBurst] = useState<{ text: string; color: string; rows: number[]; cols: number[] } | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
 
-  const selectedShape = pickedIdx >= 0 ? tray[pickedIdx] : null;
-  const previewSet = new Set<string>();
-  let previewValid = false;
-  if (selectedShape && hoverCell) {
-    previewValid = canPlaceBlock(grid, selectedShape, hoverCell[0], hoverCell[1]);
-    for (const [dr, dc] of selectedShape.cells) {
-      const r = hoverCell[0] + dr, c = hoverCell[1] + dc;
-      if (r >= 0 && r < BS_SIZE && c >= 0 && c < BS_SIZE) previewSet.add(`${r}:${c}`);
-    }
-  }
+  const activeIdx = drag ? drag.idx : pickedIdx;
+  const selectedShape = activeIdx >= 0 ? tray[activeIdx] : null;
+  const preview = useMemo(() => {
+    if (!selectedShape || !hoverCell) return null;
+    return getClearPreview(grid, selectedShape, hoverCell[0], hoverCell[1]);
+  }, [grid, selectedShape, hoverCell]);
+
+  const computeDropCell = useCallback((clientX: number, clientY: number, liftY: number, shape: BlockShape): [number, number] | null => {
+    const el = boardRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const effX = clientX;
+    const effY = clientY - liftY;
+    if (effX < rect.left - 18 || effX > rect.right + 18 || effY < rect.top - 18 || effY > rect.bottom + 18) return null;
+    const maxR = Math.max(...shape.cells.map(c => c[0]));
+    const maxC = Math.max(...shape.cells.map(c => c[1]));
+    const cellW = rect.width / BS_SIZE;
+    const cellH = rect.height / BS_SIZE;
+    // Align dragged piece's center cleanly onto board cells so pickup feels natural
+    const topLeftX = effX - ((maxC + 1) * cellW) / 2 + cellW * 0.5;
+    const topLeftY = effY - ((maxR + 1) * cellH) / 2 + cellH * 0.5;
+    const col = Math.round((topLeftX - rect.left) / cellW);
+    const row = Math.round((topLeftY - rect.top) / cellH);
+    return [row, col];
+  }, []);
 
   const reset = () => {
-    setGrid(emptyBlockGrid());
-    setTray(drawBlockTray());
+    const empty = emptyBlockGrid();
+    setGrid(empty);
+    setTray(drawSmartTray(empty));
     setPickedIdx(0);
     setHoverCell(null);
+    setDrag(null);
     setScore(0);
     setCombo(0);
     setOver(false);
+    setBurst(null);
   };
 
-  const placeAt = (row: number, col: number) => {
-    if (over || !selectedShape) return;
-    const res = placeBlockOnGrid(grid, selectedShape, row, col, combo);
-    if (!res) { haptic(25); return; }
+  const placeAt = useCallback((row: number, col: number, slotIdx = activeIdx) => {
+    const shape = slotIdx >= 0 ? tray[slotIdx] : null;
+    if (over || !shape) return false;
+    const res = placeBlockOnGrid(grid, shape, row, col, combo);
+    if (!res) { haptic(25); return false; }
     haptic(res.clearedLines > 0 ? 18 : 8);
+    if (res.clearedLines > 0) {
+      playTone(460 + res.nextCombo * 80);
+      setBurst({
+        text: `+${res.points}!${res.nextCombo > 1 ? ` ${res.nextCombo}× COMBO` : ' SMASH!'}`,
+        color: shape.color,
+        rows: res.clearedRows,
+        cols: res.clearedCols,
+      });
+      window.setTimeout(() => setBurst(null), 550);
+    } else {
+      playTone(300);
+    }
     const nextScore = score + res.points;
     setGrid(res.nextGrid);
     setScore(nextScore);
@@ -1293,8 +1515,8 @@ function BlockSmashGame({ onBest, best }: { onBest: (score: number) => void; bes
     if (nextScore > best) onBest(nextScore);
     if (res.clearedLines > 1) addXp(res.clearedLines * 3, 'Block Smash combo');
 
-    const nextTray = tray.map((s, i) => (i === pickedIdx ? null : s));
-    const refill = nextTray.every(s => s === null) ? drawBlockTray() : nextTray;
+    const nextTray = tray.map((s, i) => (i === slotIdx ? null : s));
+    const refill = nextTray.every(s => s === null) ? drawSmartTray(res.nextGrid) : nextTray;
     setTray(refill);
     const firstAvail = refill.findIndex(s => s !== null);
     setPickedIdx(firstAvail);
@@ -1303,39 +1525,91 @@ function BlockSmashGame({ onBest, best }: { onBest: (score: number) => void; bes
       setOver(true);
       if (nextScore >= 80) addXp(10, 'Block Smash');
     }
-  };
+    return true;
+  }, [activeIdx, best, combo, grid, onBest, over, score, tray]);
+
+  useEffect(() => {
+    if (!drag) return;
+    const onMove = (e: PointerEvent) => {
+      const moved = drag.moved || Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 7;
+      const cell = computeDropCell(e.clientX, e.clientY, drag.liftY, drag.shape);
+      setHoverCell(cell);
+      setDrag(cur => cur ? { ...cur, x: e.clientX, y: e.clientY, moved } : null);
+    };
+    const onUp = (e: PointerEvent) => {
+      const cell = computeDropCell(e.clientX, e.clientY, drag.liftY, drag.shape);
+      if (drag.moved && cell) {
+        placeAt(cell[0], cell[1], drag.idx);
+      } else {
+        setPickedIdx(drag.idx);
+      }
+      setDrag(null);
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp, { passive: true });
+    window.addEventListener('pointercancel', onUp, { passive: true });
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [computeDropCell, drag, placeAt]);
 
   return (
-    <div>
+    <div className="relative">
       <div className="mb-2 flex items-center justify-between gap-2">
         <Chip tone={over ? 'bad' : 'accent'}>Score {score}{combo > 1 ? ` · ${combo}× Combo` : ''}</Chip>
         <Chip><Sparkles size={11} className="mr-1 inline" />best {Math.max(best, score)}</Chip>
         <Btn small onClick={reset}><RotateCcw size={12} /> New</Btn>
       </div>
+      {burst && (
+        <div className="pointer-events-none fixed left-1/2 top-24 z-40 -translate-x-1/2 rounded-full border border-white/25 px-3.5 py-1 text-[12px] font-black text-white shadow-lg anim-pop" style={{ background: burst.color }}>
+          {burst.text}
+        </div>
+      )}
       <div
-        className="mx-auto grid w-full max-w-[330px] gap-1 rounded-2xl border border-white/10 bg-black/35 p-2"
+        ref={boardRef}
+        className="mx-auto grid w-full max-w-[330px] touch-none select-none gap-1 rounded-2xl border border-white/15 bg-black/40 p-2 shadow-xl"
         style={{ gridTemplateColumns: `repeat(${BS_SIZE}, minmax(0, 1fr))` }}
-        onMouseLeave={() => setHoverCell(null)}
+        onMouseLeave={() => { if (!drag) setHoverCell(null); }}
         aria-label="Block Smash board"
       >
         {grid.map((line, r) => line.map((cell, c) => {
-          const isPrev = previewSet.has(`${r}:${c}`);
+          const isPrev = Boolean(preview?.cells.has(`${r}:${c}`));
+          const previewValid = Boolean(preview?.valid);
+          const willSmash = previewValid && (preview?.clearRows.has(r) || preview?.clearCols.has(c));
+          const justSmashed = Boolean(burst && (burst.rows.includes(r) || burst.cols.includes(c)));
           return (
             <button
               key={`${r}-${c}`}
               type="button"
-              onMouseEnter={() => setHoverCell([r, c])}
+              onMouseEnter={() => { if (!drag) setHoverCell([r, c]); }}
               onClick={() => placeAt(r, c)}
               aria-label={`Board cell row ${r + 1} col ${c + 1}`}
-              className="aspect-square w-full rounded-md border transition-transform active:scale-95"
+              className={cn(
+                'aspect-square w-full rounded-md border transition-all duration-100 active:scale-95',
+                justSmashed && 'anim-pop',
+              )}
               style={{
-                background: cell
-                  ? cell
-                  : isPrev
-                    ? (previewValid ? 'color-mix(in srgb, var(--accent-2) 50%, transparent)' : 'color-mix(in srgb, var(--bad) 45%, transparent)')
-                    : 'rgba(255,255,255,0.04)',
-                borderColor: cell ? 'rgba(255,255,255,0.28)' : isPrev ? 'var(--accent-2)' : 'rgba(255,255,255,0.07)',
-                boxShadow: cell ? `inset 0 2px 4px rgba(255,255,255,0.25), 0 2px 6px ${cell}44` : undefined,
+                background: justSmashed
+                  ? '#fde047'
+                  : cell
+                    ? (willSmash ? `color-mix(in srgb, ${cell} 70%, #facc15)` : cell)
+                    : isPrev
+                      ? (previewValid ? `${selectedShape?.color ?? 'var(--accent-2)'}88` : 'color-mix(in srgb, var(--bad) 48%, transparent)')
+                      : willSmash
+                        ? 'rgba(250,204,21,0.18)'
+                        : 'rgba(255,255,255,0.045)',
+                borderColor: willSmash
+                  ? '#fde047'
+                  : cell
+                    ? 'rgba(255,255,255,0.34)'
+                    : isPrev
+                      ? (previewValid ? '#ffffff' : 'var(--bad)')
+                      : 'rgba(255,255,255,0.07)',
+                boxShadow: cell || (isPrev && previewValid)
+                  ? `inset 0 2px 4px rgba(255,255,255,0.32), 0 2px 8px ${(selectedShape?.color ?? cell ?? '#22d3ee')}55`
+                  : undefined,
               }}
             />
           );
@@ -1343,46 +1617,87 @@ function BlockSmashGame({ onBest, best }: { onBest: (score: number) => void; bes
       </div>
 
       <p className="mt-2.5 text-center text-[9.5px] text-[var(--muted)]">
-        Pick a shape below, then tap its top-left target cell on the 8×8 board. Full rows or columns smash!
+        Drag &amp; drop any block onto the 8×8 board (or tap shape + tap target cell). Full rows or columns smash!
       </p>
       <div className="mt-2 grid grid-cols-3 gap-2">
-        {tray.map((shape, idx) => (
-          <button
-            key={idx}
-            type="button"
-            disabled={!shape || over}
-            onClick={() => setPickedIdx(idx)}
-            aria-label={shape ? `Select ${shape.label} block` : 'Empty slot'}
-            className={cn(
-              'bento flex min-h-[76px] flex-col items-center justify-center gap-1 p-2 transition',
-              pickedIdx === idx && shape ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/50' : '',
-              !shape ? 'opacity-25' : '',
-            )}
-          >
-            {shape ? (
-              <>
-                <div className="grid gap-0.5" style={{ gridTemplateColumns: `repeat(${Math.max(...shape.cells.map(x => x[1])) + 1}, 12px)` }}>
-                  {Array.from({ length: Math.max(...shape.cells.map(x => x[0])) + 1 }).map((_, sr) =>
-                    Array.from({ length: Math.max(...shape.cells.map(x => x[1])) + 1 }).map((__, sc) => {
-                      const filled = shape.cells.some(([rr, cc]) => rr === sr && cc === sc);
-                      return (
-                        <span
-                          key={`${sr}-${sc}`}
-                          className="h-3 w-3 rounded-[3px]"
-                          style={{ background: filled ? shape.color : 'transparent' }}
-                        />
-                      );
-                    }),
-                  )}
-                </div>
-                <span className="text-[8.5px] font-bold text-[var(--muted)]">{shape.label}</span>
-              </>
-            ) : (
-              <span className="text-[9px] text-[var(--muted)]">Used</span>
-            )}
-          </button>
-        ))}
+        {tray.map((shape, idx) => {
+          const isBeingDragged = drag?.idx === idx && drag.moved;
+          return (
+            <button
+              key={idx}
+              type="button"
+              disabled={!shape || over}
+              onPointerDown={e => {
+                if (!shape || over) return;
+                const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+                const liftY = isTouch ? 44 : 8;
+                setPickedIdx(idx);
+                setDrag({ idx, shape, x: e.clientX, y: e.clientY, liftY, startX: e.clientX, startY: e.clientY, moved: false });
+              }}
+              onClick={() => { if (shape && !over) setPickedIdx(idx); }}
+              aria-label={shape ? `Select ${shape.label} block` : 'Empty slot'}
+              className={cn(
+                'bento flex min-h-[78px] touch-none select-none flex-col items-center justify-center gap-1 p-2 transition',
+                pickedIdx === idx && shape ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/50' : '',
+                !shape || isBeingDragged ? 'opacity-25' : '',
+              )}
+            >
+              {shape ? (
+                <>
+                  <div className="grid gap-0.5" style={{ gridTemplateColumns: `repeat(${Math.max(...shape.cells.map(x => x[1])) + 1}, 12px)` }}>
+                    {Array.from({ length: Math.max(...shape.cells.map(x => x[0])) + 1 }).map((_, sr) =>
+                      Array.from({ length: Math.max(...shape.cells.map(x => x[1])) + 1 }).map((__, sc) => {
+                        const filled = shape.cells.some(([rr, cc]) => rr === sr && cc === sc);
+                        return (
+                          <span
+                            key={`${sr}-${sc}`}
+                            className="h-3 w-3 rounded-[3px]"
+                            style={{
+                              background: filled ? shape.color : 'transparent',
+                              boxShadow: filled ? 'inset 0 1px 2px rgba(255,255,255,0.35)' : undefined,
+                            }}
+                          />
+                        );
+                      }),
+                    )}
+                  </div>
+                  <span className="text-[8.5px] font-bold text-[var(--muted)]">{shape.label}</span>
+                </>
+              ) : (
+                <span className="text-[9px] text-[var(--muted)]">Used</span>
+              )}
+            </button>
+          );
+        })}
       </div>
+
+      {/* Floating dragged piece overlay (follows finger/cursor cleanly) */}
+      {drag && drag.moved && (
+        <div
+          className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 scale-110"
+          style={{ left: drag.x, top: drag.y - drag.liftY }}
+          aria-hidden="true"
+        >
+          <div className="grid gap-1 rounded-xl p-1" style={{ gridTemplateColumns: `repeat(${Math.max(...drag.shape.cells.map(x => x[1])) + 1}, 28px)` }}>
+            {Array.from({ length: Math.max(...drag.shape.cells.map(x => x[0])) + 1 }).map((_, sr) =>
+              Array.from({ length: Math.max(...drag.shape.cells.map(x => x[1])) + 1 }).map((__, sc) => {
+                const filled = drag.shape.cells.some(([rr, cc]) => rr === sr && cc === sc);
+                return (
+                  <span
+                    key={`${sr}-${sc}`}
+                    className="h-7 w-7 rounded-md"
+                    style={{
+                      background: filled ? drag.shape.color : 'transparent',
+                      border: filled ? '1px solid rgba(255,255,255,0.45)' : 'none',
+                      boxShadow: filled ? `inset 0 2px 4px rgba(255,255,255,0.38), 0 6px 14px ${drag.shape.color}66` : undefined,
+                    }}
+                  />
+                );
+              }),
+            )}
+          </div>
+        </div>
+      )}
 
       {over && (
         <div className="bento-hero anim-pop mt-3 p-4 text-center">

@@ -297,6 +297,10 @@
     - Created **28** curated conceptual **FBISE SLO Concept Challenges** (`4` per HSSC-II subject across CS, Physics, Math, Pak Studies, English, Urdu, and Tarjuma) explicitly contrasting `Common Rote Trap (Misconception)` vs `Core Concept`, merged cleanly into `SUBJECTS` (`1,656` total MCQs, `1,307` (`79%`) curated-verified, `0` ambiguous).
     - Expanded `Home Spotlight` (`DailyInspire.tsx`) beyond `Quotes`, `Facts`, and `3 Terms of the day` to include an interactive **`FBISE SLO Concept of the day`** (`+8 XP`), **`Formula of the day`** (with memory hook), **`Word of the day`**, and interactive **`Riddle of the day`**.
     - Expanded `getNovaChallenges()` in `novaEngine.ts` from `7 → 14` cross-app challenges (adding `SLO Conceptual Arena`, `Daily Quest`, `Concept Graphs`, `Skills Studio`, `Chapter Mock Test`, `Math Lab`, and `Physics Lab`) with 2 companion mission cards on `Home`, added `FBISE SLO Concepts` modes inside `DailyQuest.tsx` and `QuickQuiz.tsx` (`#quickquiz/slo`), and added an **`SLO Concept Focus`** filter inside `Subjects.tsx`.
+  - **Arcade Gameplay Upgrades (`blockSmash.ts`, `runner.ts`, `BoardGames.tsx`, `webview-integration-smoke.mjs`):**
+    - **Block Smash:** Genuine pointer/touch drag-pick-and-drop with floating lifted piece overlay, centered ghost snap preview, pre-drop gold row/column smash highlights (`getClearPreview`), combo banner & flash animation, `drawSmartTray` guaranteeing a fitting piece when space exists, SFX, and preserved 1-tap accessibility.
+    - **3D Runner:** Continuous Z-sweep collision detection eliminating tunneling, tighter lane hit window, anti-3-lane-wall spawning, 3-orb coin trails, `touch-none` swipes, `ResizeObserver` responsive canvas sizing, 3D Hover-Jet visuals with thruster flames, event popups, and SFX.
+    - **2048:** 2 initial starting tiles, direct `touch-none` pointer swipe + Arrow/WASD keyboard controls, merge/spawn pop animations, responsive 3–4 digit font scaling, authentic tile palette, score delta badge, and merge SFX.
 
 ---
 

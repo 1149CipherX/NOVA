@@ -36,6 +36,24 @@ export function drawBlockTray(): BlockShape[] {
   return Array.from({ length: 3 }, () => BLOCK_SHAPES[Math.floor(Math.random() * BLOCK_SHAPES.length)]);
 }
 
+/** Draws a 3-piece tray guaranteeing at least one fitting piece when space exists on the board. */
+export function drawSmartTray(grid: BlockGrid): BlockShape[] {
+  const picked = drawBlockTray();
+  if (anyMoveLeft(grid, picked)) return picked;
+  const fitting = BLOCK_SHAPES.filter(shape => {
+    for (let r = 0; r < BS_SIZE; r++) {
+      for (let c = 0; c < BS_SIZE; c++) {
+        if (canPlaceBlock(grid, shape, r, c)) return true;
+      }
+    }
+    return false;
+  });
+  if (fitting.length > 0) {
+    picked[0] = fitting[Math.floor(Math.random() * fitting.length)];
+  }
+  return picked;
+}
+
 export function canPlaceBlock(grid: BlockGrid, shape: BlockShape, row: number, col: number): boolean {
   for (const [dr, dc] of shape.cells) {
     const r = row + dr;
@@ -44,6 +62,39 @@ export function canPlaceBlock(grid: BlockGrid, shape: BlockShape, row: number, c
     if (grid[r][c] !== null) return false;
   }
   return true;
+}
+
+export function getClearPreview(
+  grid: BlockGrid,
+  shape: BlockShape,
+  row: number,
+  col: number,
+): { valid: boolean; cells: Set<string>; clearRows: Set<number>; clearCols: Set<number> } {
+  const valid = canPlaceBlock(grid, shape, row, col);
+  const cells = new Set<string>();
+  const clearRows = new Set<number>();
+  const clearCols = new Set<number>();
+  for (const [dr, dc] of shape.cells) {
+    const r = row + dr;
+    const c = col + dc;
+    if (r >= 0 && r < BS_SIZE && c >= 0 && c < BS_SIZE) cells.add(`${r}:${c}`);
+  }
+  if (!valid) return { valid, cells, clearRows, clearCols };
+  for (let r = 0; r < BS_SIZE; r++) {
+    let full = true;
+    for (let c = 0; c < BS_SIZE; c++) {
+      if (grid[r][c] === null && !cells.has(`${r}:${c}`)) { full = false; break; }
+    }
+    if (full) clearRows.add(r);
+  }
+  for (let c = 0; c < BS_SIZE; c++) {
+    let full = true;
+    for (let r = 0; r < BS_SIZE; r++) {
+      if (grid[r][c] === null && !cells.has(`${r}:${c}`)) { full = false; break; }
+    }
+    if (full) clearCols.add(c);
+  }
+  return { valid, cells, clearRows, clearCols };
 }
 
 export function anyMoveLeft(grid: BlockGrid, tray: (BlockShape | null)[]): boolean {
@@ -64,7 +115,7 @@ export function placeBlockOnGrid(
   row: number,
   col: number,
   combo: number,
-): { nextGrid: BlockGrid; points: number; clearedLines: number; nextCombo: number } | null {
+): { nextGrid: BlockGrid; points: number; clearedLines: number; clearedRows: number[]; clearedCols: number[]; nextCombo: number } | null {
   if (!canPlaceBlock(grid, shape, row, col)) return null;
   const nextGrid = grid.map(line => [...line]);
   for (const [dr, dc] of shape.cells) {
@@ -92,5 +143,5 @@ export function placeBlockOnGrid(
   const lineBonus = clearedLines > 0 ? clearedLines * 20 * nextCombo + (clearedLines > 1 ? 15 * clearedLines : 0) : 0;
   const points = shape.cells.length * 2 + lineBonus;
 
-  return { nextGrid, points, clearedLines, nextCombo };
+  return { nextGrid, points, clearedLines, clearedRows: fullRows, clearedCols: fullCols, nextCombo };
 }

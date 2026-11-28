@@ -25,6 +25,8 @@ export interface RunnerState {
   score: number;
   over: boolean;
   spawnIn: number;
+  eventSeq?: number;
+  lastEvent?: { text: string; color: string; sfx: 'orb' | 'shield' | 'dodge' | 'break' | 'crash' };
 }
 
 export function newRunner(): RunnerState {
@@ -79,35 +81,49 @@ export function stepRunner(prev: RunnerState, dt: number, pace = 1): RunnerState
     const lane = Math.floor(Math.random() * 3);
     const roll = Math.random();
     const kind: ObstacleKind = roll < 0.22 ? 'coin' : roll < 0.27 && !s.shield ? 'shield' : roll < 0.48 ? 'bar' : roll < 0.68 ? 'overhead' : 'block';
-    s.obstacles.push({ lane, z: 1.08, kind });
-
-    // Add a coin or secondary hazard in another lane for dynamic routing.
-    const other = (lane + 1 + Math.floor(Math.random() * 2)) % 3;
-    if (kind !== 'coin' && kind !== 'shield') {
-      if (Math.random() < 0.48) {
-        s.obstacles.push({ lane: other, z: 1.08, kind: 'coin' });
-      } else if (s.speed > 0.78 && Math.random() < 0.42) {
-        s.obstacles.push({ lane: other, z: 1.08, kind: Math.random() < 0.5 ? 'bar' : 'block' });
+    if (kind === 'coin' && Math.random() < 0.55) {
+      // Trail of 3 glowing orbs along a safe lane
+      s.obstacles.push({ lane, z: 1.06, kind: 'coin' });
+      s.obstacles.push({ lane, z: 1.18, kind: 'coin' });
+      s.obstacles.push({ lane, z: 1.30, kind: 'coin' });
+    } else {
+      s.obstacles.push({ lane, z: 1.08, kind });
+      // Add a coin or secondary hazard in another lane without creating a solid 3-lane wall
+      const other = (lane + 1 + Math.floor(Math.random() * 2)) % 3;
+      const nearbyCount = s.obstacles.filter(o => o.z > 0.72 && o.kind !== 'coin' && o.kind !== 'shield').length;
+      if (kind !== 'coin' && kind !== 'shield') {
+        if (Math.random() < 0.50) {
+          s.obstacles.push({ lane: other, z: 1.08, kind: 'coin' });
+        } else if (nearbyCount < 2 && s.speed > 0.78 && Math.random() < 0.36) {
+          s.obstacles.push({ lane: other, z: 1.08, kind: Math.random() < 0.5 ? 'bar' : 'overhead' });
+        }
       }
     }
-    s.spawnIn = Math.max(0.42, 1.24 - s.speed * 0.5) + Math.random() * 0.34;
+    s.spawnIn = Math.max(0.45, 1.24 - s.speed * 0.48) + Math.random() * 0.34;
   }
 
   for (const o of s.obstacles) {
+    const prevZ = o.z;
     o.z -= s.speed * dt;
-    if (!o.passed && o.z < 0.065) {
+    // Continuous Z sweep check prevents tunneling through thin obstacles/orbs at fast speed
+    if (!o.passed && prevZ >= -0.05 && o.z <= 0.068) {
       o.passed = true;
-      const inLane = Math.abs(s.laneX - o.lane) < 0.52;
-      const jumping = s.jumpT > 0.08;
-      const sliding = s.slideT > 0.08;
-      if (inLane && o.z > -0.065) {
+      const inLane = Math.abs(s.laneX - o.lane) < 0.39;
+      const jumping = s.jumpT > 0.06;
+      const sliding = s.slideT > 0.06;
+      if (inLane) {
         if (o.kind === 'coin') {
           s.coins += 1;
           s.combo = Math.min(5, Math.floor(s.coins / 4) + 1);
-          s.score += 25 * s.combo;
+          const bonus = 25 * s.combo;
+          s.score += bonus;
+          s.eventSeq = (s.eventSeq ?? 0) + 1;
+          s.lastEvent = { text: `+${bonus}${s.combo > 1 ? ` ×${s.combo}` : ''}`, color: '#22d3ee', sfx: 'orb' };
         } else if (o.kind === 'shield') {
           s.shield = true;
           s.score += 20;
+          s.eventSeq = (s.eventSeq ?? 0) + 1;
+          s.lastEvent = { text: 'SHIELD ON!', color: '#34d399', sfx: 'shield' };
         } else {
           const hit = o.kind === 'block' || (o.kind === 'bar' && !jumping) || (o.kind === 'overhead' && !sliding);
           if (hit) {
@@ -115,13 +131,19 @@ export function stepRunner(prev: RunnerState, dt: number, pace = 1): RunnerState
               // Brief shield recovery grace
             } else if (s.shield) {
               s.shield = false;
-              s.invulnT = 0.45;
+              s.invulnT = 0.55;
               s.combo = 1;
+              s.eventSeq = (s.eventSeq ?? 0) + 1;
+              s.lastEvent = { text: 'SHIELD SAVED!', color: '#fbbf24', sfx: 'break' };
             } else {
               s.over = true;
+              s.eventSeq = (s.eventSeq ?? 0) + 1;
+              s.lastEvent = { text: 'CRASH!', color: '#f87171', sfx: 'crash' };
             }
           } else {
             s.score += 18;
+            s.eventSeq = (s.eventSeq ?? 0) + 1;
+            s.lastEvent = { text: 'CLEAN +18', color: '#a855f7', sfx: 'dodge' };
           }
         }
       }

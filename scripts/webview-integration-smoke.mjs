@@ -766,8 +766,43 @@ try {
   await page.getByRole('button', { name: /Start today/i }).click();
   await page.getByText(/Question 1 of/i).first().waitFor({ timeout: 4000 });
 
+  // Interactive Arcade upgrades: Block Smash drag-and-drop, 3D Runner, and 2048 swipe
+  await page.evaluate(() => { location.hash = 'arcade/blocksmash'; });
+  await page.getByRole('button', { name: /^New$/i }).click();
+  const bsPieceBtn = page.getByRole('button', { name: /Select .* block/i }).first();
+  const bsTargetCell = page.getByRole('button', { name: 'Board cell row 4 col 4', exact: true });
+  const bsPieceBox = await bsPieceBtn.boundingBox();
+  const bsTargetBox = await bsTargetCell.boundingBox();
+  assert.ok(bsPieceBox && bsTargetBox, 'Block Smash tray piece and board cell should have bounding boxes');
+  await page.mouse.move(bsPieceBox.x + bsPieceBox.width / 2, bsPieceBox.y + bsPieceBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bsTargetBox.x + bsTargetBox.width / 2, bsTargetBox.y + bsTargetBox.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await page.getByText(/Score [1-9]\d*/i).first().waitFor({ timeout: 4000 });
+
+  await page.evaluate(() => { location.hash = 'arcade/runner'; });
+  await page.getByRole('button', { name: /Start 3D run/i }).click();
+  await page.getByRole('button', { name: 'Lane left', exact: true }).click();
+  await page.getByRole('button', { name: 'Jump', exact: true }).click();
+  await page.getByRole('button', { name: 'Slide', exact: true }).click();
+  await page.waitForTimeout(250);
+  const runnerHasCanvas = await page.locator('canvas').count();
+  assert.ok(runnerHasCanvas >= 1, '3D Runner canvas should be active');
+  await page.getByText(/Score\s+[1-9]\d*/i).first().waitFor({ timeout: 4000 });
+
+  await page.evaluate(() => { location.hash = 'arcade/2048'; });
+  const board2048 = page.getByLabel('2048 swipe board');
+  const box2048 = await board2048.boundingBox();
+  assert.ok(box2048, '2048 swipe board should have a bounding box');
+  await page.mouse.move(box2048.x + box2048.width * 0.25, box2048.y + box2048.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box2048.x + box2048.width * 0.8, box2048.y + box2048.height * 0.5, { steps: 4 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Move right', exact: true }).click();
+  await page.waitForTimeout(100);
+
   assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);
-  console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash, notification media controls, .ics alarms & Study visuals verified.`);
+  console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, notification media controls, .ics alarms & Study visuals verified.`);
 } finally {
   await browser?.close();
   server.close();
