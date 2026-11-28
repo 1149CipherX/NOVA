@@ -1,8 +1,9 @@
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, ExternalLink, Globe2, History, Newspaper, RefreshCw, Search, Sparkles, Sun, Trash2, Wind, BookOpen, Navigation, ArrowUpRight, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { bootWorldDesk, fetchCityWeather, fetchWorldHeadlines, refreshWeather, requestGpsWeather, type LiveWeather, type WorldHeadline, wikiArticle, wikiSearch, type WikiArticle, type WikiHit } from '@/lib/online';
+import { bootWorldDesk, fetchCityWeather, fetchWorldHeadlines, refreshWeather, requestGpsWeather, type LiveWeather, type WorldHeadline, WIKI_LANGS, wikiArticle, wikiRandomTitle, wikiSearch, type WikiArticle, type WikiHit } from '@/lib/online';
 import { openExternalUrl } from '@/lib/androidBridge';
 import { trackInterestSignal } from '@/lib/interestEngine';
+import { useOnlineStatus } from '@/lib/netClient';
 import { clearWikiHistory, computeWikiSuggestions, filterWikiTypeahead, getWikiHistory, recordWikiSearch, removeWikiHistory, type WikiHistoryEntry } from '@/lib/wikiSuggestions';
 import { Btn, Chip, Empty, ErrorAlert, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 
@@ -22,13 +23,20 @@ function weatherView(code: number): { label: string; Icon: typeof Sun } {
 
 function dateLabel(value?: string): string {
   if (!value) return '';
+  const localClock = /T(\d{2}):(\d{2})(?::\d{2})?$/.exec(value);
+  if (localClock && !/[zZ]|[+-]\d{2}:\d{2}$/.test(value)) {
+    const h24 = Number(localClock[1]);
+    const ampm = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 || 12;
+    return `${h12}:${localClock[2]} ${ampm}`;
+  }
   const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/.exec(value);
   const date = match ? new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}Z`) : new Date(value);
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
-  useEffect(() => { bootWorldDesk(); }, []);
+  const online = useOnlineStatus();
   const [tab, setTab] = useState<DeskTab>('weather');
   const [weather, setWeather] = useLocalState<LiveWeather[]>('nova_world_weather', []);
   const [news, setNews] = useLocalState<WorldHeadline[]>('nova_world_news', []);
@@ -40,12 +48,21 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
   const [newsBusy, setNewsBusy] = useState(false);
   const [weatherError, setWeatherError] = useState('');
   const [newsError, setNewsError] = useState('');
+  const [wikiLang, setWikiLang] = useState('en');
   const [wikiQuery, setWikiQuery] = useState('');
   const [wikiBusy, setWikiBusy] = useState(false);
   const [wikiError, setWikiError] = useState('');
   const [wikiHits, setWikiHits] = useState<WikiHit[]>([]);
   const [wikiPage, setWikiPage] = useState<WikiArticle | null>(null);
   const [wikiHistory, setWikiHistory] = useState<WikiHistoryEntry[]>(() => getWikiHistory());
+  useEffect(() => {
+    if (online && (!weather.length || !news.length)) {
+      void bootWorldDesk(false);
+    }
+  }, [online, weather.length, news.length]);
+  useEffect(() => {
+    void bootWorldDesk(false);
+  }, []);
   const wikiSuggestions = useMemo(() => computeWikiSuggestions(8), [wikiHistory]);
   const wikiTypeahead = useMemo(
     () => (wikiQuery.trim().length >= 1 ? filterWikiTypeahead(wikiQuery, wikiHistory, wikiSuggestions) : []),
@@ -87,24 +104,38 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
     } catch (error) { setNewsError(error instanceof Error ? error.message : 'Could not fetch international headlines.'); }
     finally { setNewsBusy(false); }
   };
-  const searchWiki = async (overrideQuery?: string) => {
+  const searchWiki = async (overrideQuery?: string, langOverride?: string) => {
     const q = (overrideQuery ?? wikiQuery).trim();
+    const lang = langOverride ?? wikiLang;
     if (overrideQuery !== undefined) setWikiQuery(q);
     if (q.length < 2) { setWikiError('Type at least 2 characters to search Wikipedia.'); return; }
     setWikiHistory(recordWikiSearch(q));
     trackInterestSignal('review', q);
     setWikiBusy(true); setWikiError(''); setWikiPage(null);
-    try { setWikiHits(await wikiSearch('en', q)); }
+    try { setWikiHits(await wikiSearch(lang, q)); }
     catch (error) { setWikiHits([]); setWikiError(error instanceof Error ? error.message : 'Wikipedia search failed.'); }
     finally { setWikiBusy(false); }
   };
-  const openWiki = async (title: string) => {
+  const openWiki = async (title: string, langOverride?: string) => {
+    const lang = langOverride ?? wikiLang;
     setWikiHistory(recordWikiSearch(wikiQuery.trim() || title, title));
     trackInterestSignal('review', title);
     setWikiBusy(true); setWikiError('');
-    try { setWikiPage(await wikiArticle('en', title)); }
+    try { setWikiPage(await wikiArticle(lang, title)); }
     catch (error) { setWikiError(error instanceof Error ? error.message : 'Could not open this article.'); }
     finally { setWikiBusy(false); }
+  };
+  const surpriseWiki = async () => {
+    setWikiBusy(true); setWikiError('');
+    try {
+      const randomTitle = await wikiRandomTitle(wikiLang);
+      setWikiQuery(randomTitle);
+      setWikiPage(await wikiArticle(wikiLang, randomTitle));
+    } catch (error) {
+      setWikiError(error instanceof Error ? error.message : 'Could not load a random article.');
+    } finally {
+      setWikiBusy(false);
+    }
   };
 
   return (
@@ -114,8 +145,8 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
       {tab === 'weather' && <>
         <div className="bento-hero mb-3 flex items-center gap-3 p-3.5">
           <div className="grad grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white"><Cloud size={20} /></div>
-          <div className="min-w-0 flex-1"><p className="text-[13px] font-bold">Weather on World Desk open</p><p className="text-[10px] leading-relaxed text-[var(--muted)]">Major cities refresh in the background when you open this module, not at app launch. GPS is used only after permission is granted.</p></div>
-          <Chip tone="info">LIVE</Chip>
+          <div className="min-w-0 flex-1"><p className="text-[13px] font-bold">Weather on World Desk open</p><p className="text-[10px] leading-relaxed text-[var(--muted)]">Major cities refresh automatically when online. GPS is used only after you tap Location.</p></div>
+          <Chip tone={online ? 'info' : 'warn'}>{online ? 'LIVE' : 'OFFLINE'}</Chip>
         </div>
         <form className="mb-2 flex gap-1.5" onSubmit={e => { e.preventDefault(); void searchCity(); }}>
           <input className="field min-w-0 flex-1" value={cityQuery} onChange={e => setCityQuery(e.target.value)} placeholder="Find any city…" aria-label="Search weather for a city" />
@@ -140,7 +171,7 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
           />
         )}
         <Section title={`Current conditions${weather.length ? ` · ${weather.length} places` : ''}`} right={<button onClick={() => window.dispatchEvent(new CustomEvent('nova:toast', { detail: { title: 'Weather refreshes on app open', body: 'Use city search or location above to load another place.' } }))} className="text-[9px] text-[var(--accent-2)]">About</button>}>
-          {weather.length === 0 ? <Empty icon={<Cloud size={20} />} title="No weather loaded yet" body="Weather loads in the background after startup. If the service is slow, search for a city to retry; check your connection if it still fails." action={<Btn small disabled={cityBusy} onClick={() => cityQuery.trim().length >= 2 ? void searchCity() : setWeatherError('Enter a city name above, then tap Add to retry weather lookup.')}>Retry weather</Btn>} /> : (
+          {weather.length === 0 ? <Empty icon={<Cloud size={20} />} title="No weather loaded yet" body="Connect to Wi-Fi or mobile data and tap Retry weather, or search any city above." action={<Btn small disabled={cityBusy} onClick={() => { if (!online) { setWeatherError('You appear offline — reconnect and tap Retry.'); return; } setCityBusy(true); setWeatherError(''); void bootWorldDesk(true).finally(() => setCityBusy(false)); }}>Retry weather</Btn>} /> : (
             <div className="grid grid-cols-2 gap-2">
               {weather.map(place => {
                 const { label, Icon } = weatherView(place.code);
@@ -169,7 +200,7 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
           <div className="min-w-0 flex-1"><p className="text-[13px] font-bold">International brief</p><p className="text-[10px] leading-relaxed text-[var(--muted)]">English-language updates from international publishers and Google News World.</p></div>
           <Btn small disabled={newsBusy} onClick={() => void refreshNews()}><RefreshCw size={12} className={newsBusy ? 'spin' : ''} />Refresh</Btn>
         </div>
-        {newsUpdated && <p className="mb-2 text-right text-[8.5px] text-[var(--muted)]">Updated {dateLabel(newsUpdated)} · Google News RSS bridge</p>}
+        {newsUpdated && <p className="mb-2 text-right text-[8.5px] text-[var(--muted)]">Updated {dateLabel(newsUpdated)} · BBC · DW · Google News / Wikimedia</p>}
         {newsBusy && (
           <p className="bento mb-2 flex items-center gap-2 px-3 py-2 text-[10.5px] text-[var(--muted)]">
             <RefreshCw size={12} className="spin text-[var(--accent-2)]" />
@@ -201,10 +232,25 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
 
       {tab === 'wiki' && <>
         <div className="bento mb-3 p-3">
-          <p className="mb-2 text-[11.5px] font-bold">Search the free encyclopedia</p>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-[11.5px] font-bold">Search the free encyclopedia</p>
+            <div className="flex gap-1">
+              {WIKI_LANGS.map(l => (
+                <button
+                  key={l.code}
+                  type="button"
+                  onClick={() => { setWikiLang(l.code); if (wikiQuery.trim().length >= 2 && !wikiPage) void searchWiki(wikiQuery, l.code); }}
+                  className={wikiLang === l.code ? 'grad rounded-md px-2 py-0.5 text-[9px] font-bold text-white' : 'rounded-md border border-white/10 px-2 py-0.5 text-[9px] text-[var(--muted)]'}
+                >
+                  {l.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <form className="flex gap-1.5" onSubmit={e => { e.preventDefault(); void searchWiki(); }}>
-            <input className="field min-w-0 flex-1" value={wikiQuery} onChange={e => setWikiQuery(e.target.value)} placeholder="A topic, person, or idea…" aria-label="Search Wikipedia" />
+            <input className="field min-w-0 flex-1" dir={wikiLang === 'ur' ? 'rtl' : 'ltr'} value={wikiQuery} onChange={e => setWikiQuery(e.target.value)} placeholder="A topic, person, or idea…" aria-label="Search Wikipedia" />
             <Btn variant="grad" disabled={wikiBusy || wikiQuery.trim().length < 2} ariaLabel="Search Wikipedia"><Search size={14} /></Btn>
+            <Btn variant="soft" disabled={wikiBusy} ariaLabel="Surprise me article" onClick={() => void surpriseWiki()}><Sparkles size={14} /></Btn>
           </form>
           {wikiTypeahead.length > 0 && !wikiPage && (
             <div className="mt-2 flex flex-wrap gap-1.5" role="listbox" aria-label="Wikipedia query suggestions">
@@ -235,7 +281,7 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
             ]}
           />
         )}
-        {wikiPage ? <article className="bento p-3.5">
+        {wikiPage ? <article className="bento p-3.5" dir={wikiLang === 'ur' ? 'rtl' : 'ltr'}>
           <button onClick={() => setWikiPage(null)} className="mb-2 text-[9.5px] font-semibold text-[var(--accent-2)]">← Back to results</button>
           <h2 className="text-[16px] font-bold">{wikiPage.title}</h2>
           {wikiPage.description && <p className="mb-2 mt-1 text-[10px] text-[var(--muted)]">{wikiPage.description}</p>}

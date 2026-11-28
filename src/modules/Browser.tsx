@@ -1,7 +1,9 @@
-import { ArrowLeft, ArrowRight, Copy, ExternalLink, Globe, LockKeyhole, RefreshCw, Search, Shield, X } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowLeft, ArrowRight, BookOpen, Copy, ExternalLink, Globe, LockKeyhole, RefreshCw, Search, Shield, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { detectAndroidCapabilities, openExternalUrl } from '@/lib/androidBridge';
 import { buildWebSearchUrl, currentExamYear } from '@/lib/examModes';
+import { useOnlineStatus } from '@/lib/netClient';
+import { fetchWebSearchBrief, type WebSearchResult } from '@/lib/online';
 import { copyText, toast } from '@/lib/utils';
 import { Btn, Chip, ErrorAlert, ModuleShell, Section, type ModuleProps } from '@/components/ui';
 
@@ -11,6 +13,17 @@ const START_PAGES = [
   { label: 'Wikipedia', url: 'https://www.wikipedia.org/' },
   { label: 'MDN Web Docs', url: 'https://developer.mozilla.org/' },
 ];
+
+function extractSearchQuery(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (/duckduckgo\.com$/i.test(u.hostname)) {
+      const q = u.searchParams.get('q');
+      return q ? q.trim() : '';
+    }
+  } catch { /* ignore */ }
+  return null;
+}
 
 function resolveInitialAddress(target?: string): string {
   if (!target) return '';
@@ -30,6 +43,7 @@ function normalizeAddress(raw: string): string {
 }
 
 export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
+  const online = useOnlineStatus();
   const initial = resolveInitialAddress(target);
   const [address, setAddress] = useState(initial);
   const [activeUrl, setActiveUrl] = useState(initial);
@@ -37,11 +51,38 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
   const [historyIndex, setHistoryIndex] = useState(initial ? 0 : -1);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const [forceFrame, setForceFrame] = useState(false);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [searchResults, setSearchResults] = useState<WebSearchResult | null>(null);
+
+  const searchQuery = activeUrl ? extractSearchQuery(activeUrl) : null;
+  const showSearchReader = Boolean(activeUrl && searchQuery !== null && !forceFrame);
+
+  useEffect(() => {
+    if (!showSearchReader || !searchQuery) {
+      setSearchResults(null);
+      setSearchError('');
+      return;
+    }
+    const ctrl = new AbortController();
+    setSearchBusy(true);
+    setSearchError('');
+    void fetchWebSearchBrief(searchQuery, ctrl.signal)
+      .then(res => setSearchResults(res))
+      .catch(e => {
+        if (!ctrl.signal.aborted) setSearchError(e instanceof Error ? e.message : 'Search lookup failed.');
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setSearchBusy(false);
+      });
+    return () => ctrl.abort();
+  }, [showSearchReader, searchQuery, refresh]);
 
   const open = (raw: string) => {
     try {
       const next = normalizeAddress(raw);
-      setError(''); setAddress(next); setActiveUrl(next);
+      setError(''); setForceFrame(false); setAddress(next); setActiveUrl(next);
       setHistory(prev => [...prev.slice(0, historyIndex + 1), next].slice(-30));
       setHistoryIndex(prev => Math.min(prev + 1, 29));
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not open this address.'); }
@@ -49,25 +90,25 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
   const move = (delta: number) => {
     const next = historyIndex + delta;
     if (next < 0 || next >= history.length) return;
-    setHistoryIndex(next); setActiveUrl(history[next]); setAddress(history[next]); setError('');
+    setHistoryIndex(next); setForceFrame(false); setActiveUrl(history[next]); setAddress(history[next]); setError('');
   };
   const isSecure = activeUrl.startsWith('https://');
   const caps = detectAndroidCapabilities();
 
   return (
-    <ModuleShell title="Browser" sub={caps.hasBrowserPlugin ? 'In-App Frame + Android Custom Tab' : 'Websites open inside NOVA where supported'} onBack={onBack} icon={<Globe size={17} />}>
+    <ModuleShell title="Browser" sub={caps.hasBrowserPlugin ? 'In-App Search + Android Custom Tab' : 'In-App Search & Protected Web View'} onBack={onBack} icon={<Globe size={17} />}>
       <form onSubmit={e => { e.preventDefault(); open(address); }} className="mb-2 flex gap-1.5">
         <label className="field flex min-w-0 flex-1 items-center gap-1.5 py-0">
           {activeUrl ? <LockKeyhole size={13} className={isSecure ? 'shrink-0 text-[var(--ok)]' : 'shrink-0 text-[var(--warn)]'} /> : <Search size={13} className="shrink-0 text-[var(--muted)]" />}
           <input value={address} onChange={e => setAddress(e.target.value)} className="h-10 min-w-0 flex-1 bg-transparent text-[11px] outline-none" placeholder="Website or search the web" aria-label="Website address or search" autoCapitalize="none" autoCorrect="off" inputMode="url" />
-          {address && <button type="button" onClick={() => { setAddress(''); setActiveUrl(''); setError(''); }} aria-label="Clear address" className="grid h-8 w-7 place-items-center text-[var(--muted)]"><X size={13} /></button>}
+          {address && <button type="button" onClick={() => { setAddress(''); setActiveUrl(''); setError(''); setForceFrame(false); }} aria-label="Clear address" className="grid h-8 w-7 place-items-center text-[var(--muted)]"><X size={13} /></button>}
         </label>
         <Btn variant="grad" ariaLabel="Open address"><ArrowRight size={14} /></Btn>
       </form>
       <div className="mb-3 flex items-center gap-1.5">
         <Btn small disabled={historyIndex <= 0} ariaLabel="Back in browser" onClick={() => move(-1)}><ArrowLeft size={13} /></Btn>
         <Btn small disabled={historyIndex < 0 || historyIndex >= history.length - 1} ariaLabel="Forward in browser" onClick={() => move(1)}><ArrowRight size={13} /></Btn>
-        <Btn small disabled={!activeUrl} ariaLabel="Reload page" onClick={() => setRefresh(n => n + 1)}><RefreshCw size={12} /></Btn>
+        <Btn small disabled={!activeUrl} ariaLabel="Reload page" onClick={() => setRefresh(n => n + 1)}><RefreshCw size={12} className={searchBusy ? 'spin' : ''} /></Btn>
         <Btn small disabled={!activeUrl} ariaLabel="Copy current URL" onClick={async () => { if (activeUrl && await copyText(activeUrl)) toast('Link copied'); }}><Copy size={12} /></Btn>
         <Btn small disabled={!activeUrl} className="ml-auto" onClick={() => { if (activeUrl) void openExternalUrl(activeUrl); }}>
           <ExternalLink size={12} /> {caps.hasBrowserPlugin ? 'Custom Tab' : caps.isAndroidWebView ? 'External' : 'Open outside'}
@@ -79,20 +120,23 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
           message={error}
           actions={[
             { label: 'Useful Links', variant: 'grad', onClick: () => onNavigate('links') },
-            { label: 'DuckDuckGo', onClick: () => open('https://duckduckgo.com/') },
+            { label: 'Wikipedia', onClick: () => open('https://en.m.wikipedia.org/') },
             { label: 'Clear', onClick: () => { setError(''); setAddress(''); } },
           ]}
         />
       )}
       {!activeUrl ? <>
         <div className="bento-hero mb-3 p-4">
-          <div className="mb-2 flex items-center gap-2"><Shield size={17} className="text-[var(--accent-2)]" /><Chip tone="ok">Protected frame</Chip></div>
-          <p className="text-[12px] font-bold">Browse without leaving the app</p>
-          <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">Enter a website or search phrase. Pages that block embedding can be opened in the device browser with one tap.</p>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5"><Shield size={17} className="text-[var(--accent-2)]" /><Chip tone="ok">WebView Safe</Chip></span>
+            <Chip tone={online ? 'ok' : 'warn'}>{online ? 'Online' : 'Offline'}</Chip>
+          </div>
+          <p className="text-[12px] font-bold">Search &amp; browse cleanly in WebView</p>
+          <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">Type any phrase to get instant in-app results, or paste a website link. Pages blocking iframe display open in one tap via Android Custom Tab / external browser.</p>
         </div>
         <Section title="Start somewhere">
           <div className="grid grid-cols-2 gap-2">
-            {START_PAGES.map(page => <button key={page.url} onClick={() => open(page.url)} className="bento bento-tile min-h-12 p-3 text-left"><span className="flex items-center gap-1.5 text-[11px] font-semibold"><Globe size={13} className="text-[var(--accent-2)]" />{page.label}</span><span className="mt-1 block truncate text-[8px] text-[var(--muted)]">{new URL(page.url).hostname}</span></button>)}
+            {START_PAGES.map(page => <button key={page.url} onClick={() => page.label === 'DuckDuckGo' ? open('FBISE HSSC-II syllabus updates') : open(page.url)} className="bento bento-tile min-h-12 p-3 text-left"><span className="flex items-center gap-1.5 text-[11px] font-semibold"><Globe size={13} className="text-[var(--accent-2)]" />{page.label}</span><span className="mt-1 block truncate text-[8px] text-[var(--muted)]">{new URL(page.url).hostname}</span></button>)}
           </div>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button onClick={() => open(`FBISE HSSC-II annual date sheet ${currentExamYear()}`)} className="bento bento-tile min-h-10 p-2.5 text-left">
@@ -105,17 +149,115 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
             </button>
           </div>
         </Section>
-      </> : <>
+      </> : showSearchReader ? (
+        <div className="space-y-2.5">
+          <div className="bento-hero flex flex-wrap items-center justify-between gap-2 p-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11.5px] font-bold">Web Search: “{searchQuery || 'DuckDuckGo'}”</p>
+              <p className="text-[9.5px] text-[var(--muted)]">In-app WebView search reader (DuckDuckGo refuses iframe embedding)</p>
+            </div>
+            <div className="flex gap-1.5">
+              <Btn small variant="grad" onClick={() => void openExternalUrl(activeUrl)}><ExternalLink size={11} /> DuckDuckGo</Btn>
+              <Btn small variant="soft" onClick={() => void openExternalUrl(`https://www.google.com/search?q=${encodeURIComponent(searchQuery || '')}`)}><ExternalLink size={11} /> Google</Btn>
+              <Btn small onClick={() => setForceFrame(true)}>Raw Frame</Btn>
+            </div>
+          </div>
+          {searchBusy && (
+            <p className="bento flex items-center gap-2 px-3 py-2 text-[10.5px] text-[var(--muted)]">
+              <RefreshCw size={12} className="spin text-[var(--accent-2)]" /> Searching web answers &amp; Wikipedia…
+            </p>
+          )}
+          {searchError && (
+            <ErrorAlert
+              title="Search lookup offline or blocked"
+              message={searchError}
+              actions={[
+                { label: 'Open DuckDuckGo Outside', variant: 'grad', onClick: () => void openExternalUrl(activeUrl) },
+                { label: 'Retry', onClick: () => setRefresh(n => n + 1) },
+              ]}
+            />
+          )}
+          {searchResults?.abstract && (
+            <div className="bento p-3">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <Chip tone="accent">{searchResults.abstractSource || 'Instant Answer'}</Chip>
+                {searchResults.abstractUrl && (
+                  <button type="button" onClick={() => void openExternalUrl(searchResults.abstractUrl!)} className="text-[9.5px] font-bold text-[var(--accent-2)]">Open Source ↗</button>
+                )}
+              </div>
+              <p className="text-[11px] leading-relaxed">{searchResults.abstract}</p>
+            </div>
+          )}
+          {searchResults && searchResults.wiki.length > 0 && (
+            <Section title={`Web Knowledge Matches (${searchResults.wiki.length})`}>
+              <div className="space-y-1.5">
+                {searchResults.wiki.map(hit => (
+                  <button
+                    key={hit.pageid}
+                    type="button"
+                    onClick={() => void openExternalUrl(`https://en.m.wikipedia.org/wiki/${encodeURIComponent(hit.title.replace(/ /g, '_'))}`)}
+                    className="bento bento-tile w-full p-2.5 text-left"
+                  >
+                    <p className="flex items-center gap-1.5 text-[11px] font-bold"><BookOpen size={12} className="shrink-0 text-[var(--accent-2)]" /> {hit.title}</p>
+                    <p className="mt-1 line-clamp-2 text-[9.5px] text-[var(--muted)]">{hit.snippet}</p>
+                  </button>
+                ))}
+              </div>
+            </Section>
+          )}
+          {searchResults && searchResults.topics.length > 0 && (
+            <Section title="Related Web Results">
+              <div className="space-y-1.5">
+                {searchResults.topics.map((t, i) => (
+                  <button
+                    key={t.url + i}
+                    type="button"
+                    onClick={() => void openExternalUrl(t.url)}
+                    className="bento bento-tile flex w-full items-center justify-between gap-2 p-2.5 text-left"
+                  >
+                    <span className="line-clamp-2 flex-1 text-[10.5px]">{t.text}</span>
+                    <ExternalLink size={12} className="shrink-0 text-[var(--accent-2)]" />
+                  </button>
+                ))}
+              </div>
+            </Section>
+          )}
+          {!searchBusy && !searchError && searchResults && !searchResults.abstract && !searchResults.wiki.length && !searchResults.topics.length && (
+            <div className="bento p-4 text-center">
+              <p className="text-[11px] text-[var(--muted)]">No instant digest matched directly — open full web search results outside WebView frame:</p>
+              <div className="mt-2.5 flex justify-center gap-2">
+                <Btn small variant="grad" onClick={() => void openExternalUrl(activeUrl)}><ExternalLink size={12} /> Open in DuckDuckGo</Btn>
+                <Btn small variant="soft" onClick={() => void openExternalUrl(`https://www.google.com/search?q=${encodeURIComponent(searchQuery || '')}`)}><ExternalLink size={12} /> Google Search</Btn>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : <>
         <div className="mb-1 flex items-center justify-between gap-2 px-0.5">
           <p className="min-w-0 truncate text-[9px] text-[var(--muted)]">{new URL(activeUrl).hostname}</p>
-          {!isSecure && <Chip tone="warn">HTTP · not encrypted</Chip>}
+          <div className="flex items-center gap-1.5">
+            {searchQuery !== null && (
+              <button type="button" onClick={() => setForceFrame(false)} className="text-[9px] font-bold text-[var(--accent-2)]">Back to Results</button>
+            )}
+            {!isSecure && <Chip tone="warn">HTTP · not encrypted</Chip>}
+          </div>
         </div>
         <div className="bento relative h-[57dvh] min-h-[320px] overflow-hidden bg-white">
-          <iframe key={`${activeUrl}-${refresh}`} src={activeUrl} title={`Web page: ${new URL(activeUrl).hostname}`} className="h-full w-full border-0 bg-white" sandbox="allow-forms allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" />
+          <iframe
+            key={`${activeUrl}-${refresh}`}
+            src={activeUrl}
+            title={`Web page: ${new URL(activeUrl).hostname}`}
+            className="h-full w-full border-0 bg-white"
+            sandbox="allow-same-origin allow-forms allow-scripts allow-popups allow-popups-to-escape-sandbox"
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
         </div>
-        <div className="bento mt-2 flex items-start gap-2 p-2.5">
-          <Shield size={13} className="mt-0.5 shrink-0 text-[var(--accent-2)]" />
-          <p className="text-[9px] leading-relaxed text-[var(--muted)]">The page is isolated in a sandboxed frame; some sites intentionally block in-app display or require browser features this frame disables. Use “Open outside” if the page is blank. Avoid entering sensitive credentials on unfamiliar sites.</p>
+        <div className="bento mt-2 flex items-center justify-between gap-2 p-2.5">
+          <div className="flex min-w-0 flex-1 items-start gap-2">
+            <Shield size={13} className="mt-0.5 shrink-0 text-[var(--accent-2)]" />
+            <p className="text-[9px] leading-relaxed text-[var(--muted)]">If this site blocks WebView embedding (“refused to connect”), tap External / Custom Tab to open it directly.</p>
+          </div>
+          <Btn small variant="soft" onClick={() => void openExternalUrl(activeUrl)}><ExternalLink size={11} /> Open</Btn>
         </div>
       </>}
       <Section title="Privacy note" className="mt-3">

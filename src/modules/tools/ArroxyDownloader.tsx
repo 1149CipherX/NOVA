@@ -203,8 +203,13 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
           signal: ctrl.signal,
         });
         if (!resolved.ok || !resolved.data?.url) {
-          const reason = !resolved.ok ? resolved.error.message : (resolved.data?.error?.code || resolved.data?.text || 'No stream URL returned.');
-          setDlError(`In-app extraction blocked/unavailable (${reason}). YouTube often restricts public web CORS endpoints — tap "yt-dlp Script" below or point Arroxy to your own Termux/local Cobalt server (http://127.0.0.1:9000).`);
+          const code = !resolved.ok ? resolved.error.message : (resolved.data?.error?.code || resolved.data?.text || 'No stream URL returned.');
+          const isTurnstile = typeof code === 'string' && /auth\.jwt|turnstile|400|403/i.test(code);
+          setDlError(
+            isTurnstile
+              ? `Public ${new URL(ep).hostname} now requires Turnstile browser captcha (error.api.auth.jwt.missing). Use the "yt-dlp Script" tab below, play playlists directly in Media Player, or point Arroxy to a local Termux Cobalt server.`
+              : `In-app extraction blocked/unavailable (${code}). Tap "yt-dlp Script" below or point Arroxy to your own Termux/local Cobalt server (http://127.0.0.1:9000).`,
+          );
           return;
         }
         targetStreamUrl = resolved.data.url;
@@ -428,6 +433,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
               message={dlError}
               actions={[
                 ...(firstUrl ? [{ label: 'Queue in yt-dlp Script →', variant: 'grad' as const, onClick: () => { add(); setModeTab('script'); } }] : []),
+                ...(/[?&]list=|\/browse\/VL/i.test(firstUrl) ? [{ label: 'Play YT Playlist Audio', onClick: () => onNavigate('media', 'yt') }] : []),
                 { label: 'Media Player', onClick: () => onNavigate('media') },
                 ...(firstUrl && /^https?:\/\//i.test(firstUrl) ? [{ label: 'Open in Browser', onClick: () => onNavigate('browser', firstUrl) }] : []),
               ]}

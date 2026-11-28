@@ -128,6 +128,7 @@ async function fetchWithTimeout(url: string, timeoutMs = 10000): Promise<Respons
 }
 
 const POPULAR_CITIES = [
+  { id: 'city-islamabad', city: 'Islamabad', country: 'Pakistan', lat: 33.6844, lon: 73.0479 },
   { id: 'city-karachi', city: 'Karachi', country: 'Pakistan', lat: 24.8607, lon: 67.0011 },
   { id: 'city-lahore', city: 'Lahore', country: 'Pakistan', lat: 31.5204, lon: 74.358 },
   { id: 'city-london', city: 'London', country: 'United Kingdom', lat: 51.5072, lon: -0.1276 },
@@ -181,6 +182,25 @@ export async function refreshWeather(place: LiveWeather): Promise<LiveWeather> {
   return fetchCityWeather(place.city);
 }
 
+async function fetchWikimediaFeaturedNews(): Promise<WorldHeadline[]> {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(now.getUTCDate()).padStart(2, '0');
+  const res = await netJson<{ news?: { story?: string; links?: { titles?: { normalized?: string }; content_urls?: { desktop?: { page?: string } } }[] }[] }>({
+    providerId: 'wikipedia',
+    url: `https://en.wikipedia.org/api/rest_v1/feed/featured/${y}/${m}/${d}`,
+    timeoutMs: 9000,
+  });
+  if (!res.ok || !Array.isArray(res.data?.news)) return [];
+  return res.data.news.flatMap(item => {
+    const cleanTitle = stripTags(item.story ?? '').replace(/^<!--.*?-->\s*/g, '').trim();
+    const link = item.links?.[0]?.content_urls?.desktop?.page;
+    if (!cleanTitle || !link) return [];
+    return [{ title: cleanTitle, url: link, source: 'Wikipedia In the News', publishedAt: now.toISOString() }];
+  });
+}
+
 export async function fetchWorldHeadlines(): Promise<WorldHeadline[]> {
   const feeds = [
     { label: 'Google News · World', url: 'https://news.google.com/rss/search?q=world+news&hl=en-US&gl=US&ceid=US:en' },
@@ -206,9 +226,12 @@ export async function fetchWorldHeadlines(): Promise<WorldHeadline[]> {
   };
   const batches = await Promise.allSettled(feeds.map(readFeed));
   const seen = new Set<string>();
-  const headlines = batches.flatMap(result => result.status === 'fulfilled' ? result.value : [])
+  let headlines = batches.flatMap(result => result.status === 'fulfilled' ? result.value : [])
     .filter(item => { const key = item.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); if (!key || seen.has(key)) return false; seen.add(key); return true; })
     .sort((a, b) => Date.parse(b.publishedAt ?? '') - Date.parse(a.publishedAt ?? ''));
+  if (!headlines.length) {
+    headlines = await fetchWikimediaFeaturedNews().catch(() => []);
+  }
   if (!headlines.length) throw new Error('International news feeds are unavailable right now. Check your connection and try again.');
   return headlines.slice(0, 30);
 }
@@ -239,12 +262,24 @@ async function readGpsOnce(): Promise<LiveWeather | null> {
 }
 
 let bootStarted = false;
-/** Fetches global headlines and major-city weather at launch without blocking the app. */
-export function bootWorldDesk(): void {
-  if (bootStarted) return;
+let bootInFlight: Promise<void> | null = null;
+/** Fetches global headlines and major-city weather when online without latching offline failures. */
+export function bootWorldDesk(force = false): Promise<void> {
+  if (!isOnlineNow()) return Promise.resolve();
+  if (bootInFlight) return bootInFlight;
+  if (bootStarted && !force) return Promise.resolve();
   bootStarted = true;
-  void refreshWorldHeadlines().catch(() => { /* world desk explains offline/service errors */ });
-  void fetchAndStorePopularWeather();
+  bootInFlight = Promise.allSettled([
+    refreshWorldHeadlines().catch(() => []),
+    fetchAndStorePopularWeather(),
+  ]).then(([newsOutcome]) => {
+    const hasNews = newsOutcome.status === 'fulfilled' && Array.isArray(newsOutcome.value) && newsOutcome.value.length > 0;
+    const hasWeather = lsGet<LiveWeather[]>('nova_world_weather', []).length > 0;
+    if (!hasNews && !hasWeather) bootStarted = false;
+  }).finally(() => {
+    bootInFlight = null;
+  });
+
   // Avoid triggering a location permission prompt at startup. Reuse GPS only if
   // the user has already granted permission; the desk offers an explicit button.
   if (navigator.permissions?.query) {
@@ -257,6 +292,56 @@ export function bootWorldDesk(): void {
       });
     }).catch(() => undefined);
   }
+  return bootInFlight;
+}
+
+export interface WebSearchResult {
+  abstract?: string;
+  abstractSource?: string;
+  abstractUrl?: string;
+  topics: { text: string; url: string }[];
+  wiki: WikiHit[];
+}
+
+/** CORS-open live web & encyclopedia search safe inside WebView without X-Frame-Options blocks. */
+export async function fetchWebSearchBrief(query: string, signal?: AbortSignal): Promise<WebSearchResult> {
+  const clean = query.trim();
+  const [ddgRes, wikiRes] = await Promise.allSettled([
+    netJson<{
+      AbstractText?: string;
+      AbstractSource?: string;
+      AbstractURL?: string;
+      RelatedTopics?: { Text?: string; FirstURL?: string; Topics?: { Text?: string; FirstURL?: string }[] }[];
+    }>({
+      providerId: 'duckduckgo',
+      url: `https://api.duckduckgo.com/?q=${encodeURIComponent(clean)}&format=json&no_redirect=1&no_html=1`,
+      timeoutMs: 7000,
+      signal,
+    }),
+    wikiSearch('en', clean, signal),
+  ]);
+  const ddg = ddgRes.status === 'fulfilled' && ddgRes.value.ok ? ddgRes.value.data : null;
+  const topics: { text: string; url: string }[] = [];
+  for (const t of ddg?.RelatedTopics ?? []) {
+    if (t.Text && t.FirstURL) topics.push({ text: t.Text, url: t.FirstURL });
+    if (Array.isArray(t.Topics)) {
+      for (const sub of t.Topics) {
+        if (sub.Text && sub.FirstURL) topics.push({ text: sub.Text, url: sub.FirstURL });
+      }
+    }
+    if (topics.length >= 6) break;
+  }
+  const wiki = wikiRes.status === 'fulfilled' ? wikiRes.value.slice(0, 6) : [];
+  if (!ddg?.AbstractText && !topics.length && !wiki.length && !isOnlineNow()) {
+    throw new Error('Offline: web search requires an active internet connection.');
+  }
+  return {
+    abstract: ddg?.AbstractText || undefined,
+    abstractSource: ddg?.AbstractSource || undefined,
+    abstractUrl: ddg?.AbstractURL || undefined,
+    topics: topics.slice(0, 6),
+    wiki,
+  };
 }
 
 export async function requestGpsWeather(): Promise<LiveWeather> {

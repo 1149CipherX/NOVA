@@ -21,6 +21,7 @@ export type NetProviderId =
   | 'cloudflare-doh'
   | 'lan-http-probe'
   | 'youtube-oembed'
+  | 'duckduckgo'
   | 'arroxy-api';
 
 export interface NetProviderMeta {
@@ -94,6 +95,13 @@ export const NET_PROVIDERS: Record<NetProviderId, NetProviderMeta> = {
     host: 'www.youtube.com',
     dataSent: 'The public video URL you pasted in Arroxy (to resolve title, creator, and thumbnail preview).',
     purpose: 'Displays video details and downloadable thumbnail preview in Arroxy.',
+  },
+  duckduckgo: {
+    id: 'duckduckgo',
+    label: 'DuckDuckGo Instant Answer API',
+    host: 'api.duckduckgo.com',
+    dataSent: 'The web search query you typed in Browser.',
+    purpose: 'Provides CORS-open in-app instant web search results inside WebView without iframe frame blocks.',
   },
   'arroxy-api': {
     id: 'arroxy-api',

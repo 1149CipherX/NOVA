@@ -832,6 +832,11 @@ try {
   await page.waitForFunction(() => location.hash.includes('browser'), null, { timeout: 4000 });
   const browserSearchVal = await page.getByLabel('Website address or search').inputValue();
   assert.ok(browserSearchVal.includes('duckduckgo.com/?q='), `Expected Result Web Search to open DuckDuckGo in Browser, got: ${browserSearchVal}`);
+  await page.getByText(/In-app WebView search reader/i).first().waitFor({ timeout: 4000 });
+  await page.evaluate(() => { location.hash = 'worlddesk'; });
+  await page.getByRole('button', { name: 'Wikipedia' }).click();
+  await page.getByRole('button', { name: 'اردو' }).waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: 'Surprise me article' }).waitFor({ timeout: 4000 });
   await page.evaluate(() => { location.hash = 'examprep'; });
   await page.getByRole('button', { name: 'Off', exact: true }).click();
 
