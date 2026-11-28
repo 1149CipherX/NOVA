@@ -543,6 +543,41 @@ function resolveTopicPayload(topic: SmartNudgeTopic, dayIdx: number): { title: s
     const p = buildPersonalizedNudge();
     return { title: p.title, body: p.body, moduleId: p.moduleId, target: p.target };
   }
+  if (topic.id === 'exam') {
+    const s = lsGet<{ examSeasonMode?: string }>('nova_settings', {});
+    const mode = s.examSeasonMode;
+    if (mode === 'exams-near') {
+      return {
+        title: 'Exams Are Near · Lock Your Date Sheet',
+        body: 'Search the FBISE date sheet online, save your paper dates, and audit weak chapters.',
+        moduleId: 'examprep',
+        target: 'datesheet',
+      };
+    }
+    if (mode === 'grinding') {
+      return {
+        title: 'Grinding Starts · Deep Study Block',
+        body: 'Stay locked in: drill weak SLO concepts, clear due Review cards, and notify friends/family your study hours.',
+        moduleId: 'examprep',
+      };
+    }
+    if (mode === 'during-exams') {
+      return {
+        title: 'During Exams · Next Paper Focus',
+        body: 'Quickly refresh key formulas and open mistakes, then rest well before the hall.',
+        moduleId: 'formulas',
+        target: 'arena',
+      };
+    }
+    if (mode === 'done-results') {
+      return {
+        title: 'Exams Done · Check Expected Result Date',
+        body: 'Tap to run a web search for official FBISE result dates and alerts.',
+        moduleId: 'examprep',
+        target: 'results',
+      };
+    }
+  }
   if (topic.id === 'motivation') {
     const snap = getInterestSnapshot();
     const topLabel = snap.ranked[0]?.score > 0 ? snap.ranked[0].label : 'Focus & Mastery';
@@ -765,7 +800,7 @@ function hashCode(s: string): number {
   return h;
 }
 
-function showWebOrSwNotification(title: string, body: string, tag: string, moduleId?: string, target?: string): void {
+export function showWebOrSwNotification(title: string, body: string, tag: string, moduleId?: string, target?: string): void {
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     if ('serviceWorker' in navigator) {
@@ -794,6 +829,12 @@ function showWebOrSwNotification(title: string, body: string, tag: string, modul
       emitNovaEvent('nova:open-target', { module: moduleId ?? 'home', target });
     };
   } catch { /* notifications unavailable */ }
+}
+
+/** Fires an immediate in-app toast + web/SW/native notification for study/exam lifecycle events. */
+export function firePhaseNotification(title: string, body: string, tag: string, moduleId = 'examprep', target?: string): void {
+  toast(title, { body, moduleId, target, urgency: 'hard' });
+  showWebOrSwNotification(title, body, tag, moduleId, target);
 }
 
 function fire(r: Reminder) {

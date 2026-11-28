@@ -801,8 +801,25 @@ try {
   await page.getByRole('button', { name: 'Move right', exact: true }).click();
   await page.waitForTimeout(100);
 
+  // Exam Season Modes: Exams Near (Date Sheet), Grinding, During Exams, Notifications to Others & Done/Result Web Search
+  await page.evaluate(() => { location.hash = 'examprep'; });
+  await page.getByRole('button', { name: 'Exams Near', exact: true }).click();
+  await page.getByRole('button', { name: /Web Search Date Sheet/i }).waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /Add paper/i }).click();
+  await page.getByText(/My Exam Date Sheet \(1\)/i).first().waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: 'Grinding', exact: true }).click();
+  await page.getByRole('button', { name: 'In Exams', exact: true }).click();
+  await page.getByText(/Next paper:/i).first().waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: 'Done · Results', exact: true }).click();
+  await page.getByRole('button', { name: /Search Web/i }).click();
+  await page.waitForFunction(() => location.hash.includes('browser'), null, { timeout: 4000 });
+  const browserSearchVal = await page.getByLabel('Website address or search').inputValue();
+  assert.ok(browserSearchVal.includes('duckduckgo.com/?q='), `Expected Result Web Search to open DuckDuckGo in Browser, got: ${browserSearchVal}`);
+  await page.evaluate(() => { location.hash = 'examprep'; });
+  await page.getByRole('button', { name: 'Off', exact: true }).click();
+
   assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);
-  console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, notification media controls, .ics alarms & Study visuals verified.`);
+  console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, Exam Season Modes & Web Search, notification media controls, .ics alarms & Study visuals verified.`);
 } finally {
   await browser?.close();
   server.close();

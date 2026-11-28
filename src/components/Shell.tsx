@@ -217,11 +217,11 @@ export function Shell({
           {settings.experimental?.showExamCountdownPill !== false && isModuleAllowedInMode('examprep', settings.contentMode, settings) && (
             <button
               type="button"
-              onClick={() => onNavigate('examprep')}
+              onClick={() => onNavigate('examprep', settings.examSeasonMode === 'done-results' ? 'results' : settings.examSeasonMode === 'exams-near' ? 'datesheet' : undefined)}
               aria-label="Board exam countdown"
               className="nova-zen-hide shrink-0 flex items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--accent-2)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent-2)_10%,transparent)] px-2 py-1 text-[9px] font-bold text-[var(--accent-2)] tabular"
             >
-              <CalendarDays size={10} /> {daysUntil(settings.examDate)}d
+              <CalendarDays size={10} /> {settings.examSeasonMode === 'done-results' ? 'Result?' : settings.examSeasonMode === 'during-exams' ? 'Exams' : settings.examSeasonMode === 'grinding' ? `${daysUntil(settings.examDate)}d Grind` : settings.examSeasonMode === 'exams-near' ? `${daysUntil(settings.examDate)}d Near` : `${daysUntil(settings.examDate)}d`}
             </button>
           )}
           <button onClick={() => setPaletteOpen(true)} aria-label="Search everything" className="bento bento-tile grid h-10 w-10 place-items-center"><Search size={16} /></button>

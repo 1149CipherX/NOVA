@@ -1,15 +1,23 @@
 import { ArrowLeft, ArrowRight, Copy, ExternalLink, Globe, LockKeyhole, RefreshCw, Search, Shield, X } from 'lucide-react';
 import { useState } from 'react';
 import { detectAndroidCapabilities, openExternalUrl } from '@/lib/androidBridge';
+import { buildWebSearchUrl, currentExamYear } from '@/lib/examModes';
 import { copyText, toast } from '@/lib/utils';
 import { Btn, Chip, ErrorAlert, ModuleShell, Section, type ModuleProps } from '@/components/ui';
 
 const START_PAGES = [
   { label: 'DuckDuckGo', url: 'https://duckduckgo.com/' },
+  { label: 'FBISE Official', url: 'https://www.fbise.edu.pk/' },
   { label: 'Wikipedia', url: 'https://www.wikipedia.org/' },
   { label: 'MDN Web Docs', url: 'https://developer.mozilla.org/' },
-  { label: 'Project Gutenberg', url: 'https://www.gutenberg.org/' },
 ];
+
+function resolveInitialAddress(target?: string): string {
+  if (!target) return '';
+  if (target.startsWith('search:')) return buildWebSearchUrl(target.slice(7));
+  const fixedProto = target.replace(/^(https?:)\/+/, '$1//');
+  return /^https?:\/\//i.test(fixedProto) ? fixedProto : '';
+}
 
 function normalizeAddress(raw: string): string {
   const input = raw.trim();
@@ -22,7 +30,7 @@ function normalizeAddress(raw: string): string {
 }
 
 export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
-  const initial = target && /^https?:\/\//i.test(target) ? target : '';
+  const initial = resolveInitialAddress(target);
   const [address, setAddress] = useState(initial);
   const [activeUrl, setActiveUrl] = useState(initial);
   const [history, setHistory] = useState<string[]>(initial ? [initial] : []);
@@ -85,6 +93,16 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
         <Section title="Start somewhere">
           <div className="grid grid-cols-2 gap-2">
             {START_PAGES.map(page => <button key={page.url} onClick={() => open(page.url)} className="bento bento-tile min-h-12 p-3 text-left"><span className="flex items-center gap-1.5 text-[11px] font-semibold"><Globe size={13} className="text-[var(--accent-2)]" />{page.label}</span><span className="mt-1 block truncate text-[8px] text-[var(--muted)]">{new URL(page.url).hostname}</span></button>)}
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button onClick={() => open(`FBISE HSSC-II annual date sheet ${currentExamYear()}`)} className="bento bento-tile min-h-10 p-2.5 text-left">
+              <span className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[var(--warn)]"><Search size={12} /> Find Date Sheet</span>
+              <span className="mt-0.5 block truncate text-[8.5px] text-[var(--muted)]">Web search FBISE {currentExamYear()}</span>
+            </button>
+            <button onClick={() => open(`FBISE HSSC-II annual result ${currentExamYear()} date`)} className="bento bento-tile min-h-10 p-2.5 text-left">
+              <span className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[var(--ok)]"><Search size={12} /> Check Result Date</span>
+              <span className="mt-0.5 block truncate text-[8.5px] text-[var(--muted)]">Web search FBISE {currentExamYear()}</span>
+            </button>
           </div>
         </Section>
       </> : <>

@@ -807,6 +807,14 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     if (examDate !== undefined && (typeof examDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(examDate))) {
       return 'Invalid exam date format.';
     }
+    const examSeasonMode = data.nova_settings.examSeasonMode;
+    if (examSeasonMode !== undefined && !['off', 'exams-near', 'grinding', 'during-exams', 'done-results'].includes(String(examSeasonMode))) {
+      return 'Invalid examSeasonMode in settings.';
+    }
+    const examResultQuery = data.nova_settings.examResultQuery;
+    if (examResultQuery !== undefined && (typeof examResultQuery !== 'string' || examResultQuery.length > 160)) {
+      return 'Invalid examResultQuery in settings.';
+    }
     if (data.nova_settings.experimental !== undefined) {
       if (!isPlainObj(data.nova_settings.experimental)) return 'Invalid experimental flags in settings.';
       for (const flag of ['swipeNav', 'slideTransitions', 'studyWakeLock', 'smartWeakRadar', 'autoPersistStorage', 'lowPowerMode', 'adaptiveHomeFeed', 'batteryAwareLite', 'readingRuler', 'zenStudyChrome', 'dyslexiaFont', 'compactCards', 'showExamCountdownPill', 'showFloatingFab', 'quietStudyAlerts', 'streakShield', 'adaptiveTiming', 'novaChallenges', 'vibrantCategoryColors', 'largeTouchTargets', 'focusDimInactive', 'smartDailyCourseNudge', 'soundFx']) {
@@ -816,7 +824,7 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     }
   }
 
-  for (const arrKey of ['nova_srs_cards', 'nova_reminders', 'nova_study_tasks', 'nova_stickies', 'nova_written_practice', 'nova_map_pins'] as const) {
+  for (const arrKey of ['nova_srs_cards', 'nova_reminders', 'nova_study_tasks', 'nova_stickies', 'nova_written_practice', 'nova_map_pins', 'nova_datesheet'] as const) {
     if (arrKey in data && data[arrKey] != null && !Array.isArray(data[arrKey])) {
       return `Invalid list structure for ${arrKey}.`;
     }
@@ -1404,6 +1412,7 @@ export async function importSecureBackup(json: string, passphrase?: string): Pro
 }
 
 export type ContentMode = 'all' | 'study' | 'tools' | 'entertainment';
+export type ExamSeasonMode = 'off' | 'exams-near' | 'grinding' | 'during-exams' | 'done-results';
 export type DedicatedPurposeId = 'studies' | 'entertainment' | 'research' | 'online' | 'tools' | 'mind';
 export interface PurposeStash {
   lastOpen?: unknown[];
@@ -1483,13 +1492,15 @@ export interface NovaSettings {
   purposeStash?: PurposeStash | null;      // preserved history from stopped modules when dedicated mode is active
   experimental?: Partial<ExperimentalPrefs>;
   examDate: string;       // ISO date of board exam
+  examSeasonMode?: ExamSeasonMode; // lifecycle phase around exams & results
+  examResultQuery?: string; // customizable web search query for result date lookup
   bio: string;
 }
 
 export const DEFAULT_SETTINGS: NovaSettings = {
   name: 'Student', theme: 'nebula', fontScale: 100, contrast: 'normal',
   motion: 'full', haptics: true, focusMode: false, contentMode: 'all', showPlayerInStudy: true,
-  experimental: DEFAULT_EXPERIMENTAL, examDate: '2027-05-15', bio: 'HSSC-II · FBISE ICS',
+  experimental: DEFAULT_EXPERIMENTAL, examDate: '2027-05-15', examSeasonMode: 'off', bio: 'HSSC-II · FBISE ICS',
 };
 
 export function effectiveContentMode(s: Partial<NovaSettings>): ContentMode {
@@ -1650,6 +1661,8 @@ export function applySettings(s: NovaSettings) {
   d.setAttribute('data-contrast', s.contrast);
   d.setAttribute('data-focus', mode === 'study' ? 'academic' : 'all');
   d.setAttribute('data-content-mode', mode);
+  if (s.examSeasonMode && s.examSeasonMode !== 'off') d.setAttribute('data-exam-phase', s.examSeasonMode);
+  else d.removeAttribute?.('data-exam-phase');
   if (s.purposeLock) d.setAttribute('data-purpose', s.purposeLock);
   else d.removeAttribute?.('data-purpose');
   if (s.experimental?.lowPowerMode || d.getAttribute?.('data-battery-saver') === '1') d.setAttribute('data-perf', 'lite');
@@ -1684,6 +1697,8 @@ export function runMigrations() {
   if (v < 3) {
     if (lsGet('nova_quran_goal', null) == null) lsSet('nova_quran_goal', { pagesPerDay: 2 });
   }
+  if (lsGet('nova_datesheet', null) == null) lsSet('nova_datesheet', []);
+  if (lsGet('nova_exam_phase_notified', null) == null) lsSet('nova_exam_phase_notified', {});
   if (v !== NOVA_SCHEMA_VERSION) lsSet('nova_schema', NOVA_SCHEMA_VERSION);
 }
 

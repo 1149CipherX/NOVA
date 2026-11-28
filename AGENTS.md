@@ -301,6 +301,9 @@
     - **Block Smash:** Genuine pointer/touch drag-pick-and-drop with floating lifted piece overlay, centered ghost snap preview, pre-drop gold row/column smash highlights (`getClearPreview`), combo banner & flash animation, `drawSmartTray` guaranteeing a fitting piece when space exists, SFX, and preserved 1-tap accessibility.
     - **3D Runner:** Continuous Z-sweep collision detection eliminating tunneling, tighter lane hit window, anti-3-lane-wall spawning, 3-orb coin trails, `touch-none` swipes, `ResizeObserver` responsive canvas sizing, 3D Hover-Jet visuals with thruster flames, event popups, and SFX.
     - **2048:** 2 initial starting tiles, direct `touch-none` pointer swipe + Arrow/WASD keyboard controls, merge/spawn pop animations, responsive 3–4 digit font scaling, authentic tile palette, score delta badge, and merge SFX.
+  - **Exam Season Modes, Date Sheet Builder, Study Notices to Others & Result Web Search (`examModes.ts`, `storage.ts`, `reminders.ts`, `ExamPrep.tsx`, `Home.tsx`, `Browser.tsx`, `Shell.tsx`, `SettingsNotificationsSection.tsx`):**
+    - Added 4 lifecycle modes (`exams-near`, `grinding`, `during-exams`, `done-results`, plus `off`) backed in `NovaSettings.examSeasonMode` and `nova_datesheet`.
+    - Added Date Sheet manager (per-subject date/time, auto-sync to countdown, `Queue reminders`, `.ics` export), FBISE Date Sheet & Result Date live web search launcher (`Browser` `search:` deep links + external tabs), phase-tuned daily notifications & boot exam-done alert, and 1-tap **"Notifications to Others"** (`Parents / Family`, `Friends / Peers`, `Study Group`) via `nativeShareText`.
 
 ---
 

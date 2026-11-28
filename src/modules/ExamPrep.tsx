@@ -1,15 +1,23 @@
-import { useMemo, useState } from 'react';
-import { Activity, CalendarClock, Check, Layers, NotebookPen, Plus, Sparkles, Target, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Activity, BellRing, CalendarClock, CalendarPlus, Check, ExternalLink, Flame, Layers, NotebookPen, Plus, Search, Send, Sparkles, Target, Trash2, X } from 'lucide-react';
 import { Btn, Chip, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { SUBJECTS } from '@/data/subjects/study';
 import { OFFICIAL_PAPER_SOURCES, OFFICIAL_PAST_PAPER_ARCHIVE, OFFICIAL_MODEL_PAPER_HUB } from '@/data/subjects/officialPaperSources';
 import { addXp } from '@/lib/xp';
 import { BLOOMS_EXAM_SYSTEM } from '@/data/subjects/moreStudySystems';
 import { openExternalUrl } from '@/lib/androidBridge';
-import { lsGet } from '@/lib/storage';
+import {
+  activateExamSeasonMode, addDateSheetEntry, buildDateSheetIcs, buildStudyNoticeForOthers,
+  currentExamYear, EXAM_PHASE_BY_ID, EXAM_PHASE_LIST, FBISE_RESULT_PORTAL_URL, findNextPaper, getDateSheet, getDateSheetPresets,
+  getResultSearchPresets, openExternalWebSearch, openInAppWebSearch, removeDateSheetEntry, scheduleDateSheetReminders, sendStudyUpdateToOthers,
+  type DateSheetEntry, type StudyNoticeRecipient,
+} from '@/lib/examModes';
+import { addReminder, firePhaseNotification } from '@/lib/reminders';
+import { getSettings, lsGet, saveSettings, type ExamSeasonMode } from '@/lib/storage';
 import { computeSmartStudyPrescription, syncMissedQuestionsToSrs } from '@/lib/studyIntelligence';
-import { dayKey, toast, uid } from '@/lib/utils';
+import { dayKey, daysUntil, download, toast, uid } from '@/lib/utils';
 import type { SrsCard } from '@/lib/srs';
+import { cn } from '@/utils/cn';
 
 // Confidence per unit: 0 Not started · 1 Weak · 2 Okay · 3 Strong
 type Conf = 0 | 1 | 2 | 3;
@@ -27,12 +35,22 @@ const dateShift = (offset: number) => { const d = new Date(); d.setHours(12, 0, 
 // Lower rank = study sooner: weak first, then untouched, then okay, then strong.
 const rank = (c: Conf) => (c === 1 ? 0 : c === 0 ? 1 : c === 2 ? 2 : 3);
 
-export default function ExamPrep({ onBack, onNavigate }: ModuleProps) {
+export default function ExamPrep({ onBack, onNavigate, target }: ModuleProps) {
   const [examDate, setExamDate] = useLocalState<string>('nova_examprep_date', '');
   const [prog, setProg] = useLocalState<Progressmap>('nova_examprep_progress', {});
   const [mistakes, setMistakes] = useLocalState<Mistake[]>('nova_examprep_mistakes', []);
   const [cards, setCards] = useLocalState<SrsCard[]>('nova_srs_cards', []);
-  const [tab, setTab] = useState<'focus' | 'week' | 'insights' | 'syllabus' | 'mistakes' | 'official'>('focus');
+  const [tab, setTab] = useState<'focus' | 'datesheet' | 'week' | 'insights' | 'syllabus' | 'mistakes' | 'official'>(
+    target === 'datesheet' || target === 'results' ? 'datesheet' : 'focus',
+  );
+  const [settings, setSettingsState] = useState(getSettings);
+  const [dateSheet, setDateSheet] = useState<DateSheetEntry[]>(() => getDateSheet());
+  const [dsSubject, setDsSubject] = useState(SUBJECTS[0]?.name ?? 'Computer Science');
+  const [dsDate, setDsDate] = useState(() => getSettings().examDate || dayKey());
+  const [dsTime, setDsTime] = useState('09:00');
+  const [resultQuery, setResultQuery] = useState(() => getSettings().examResultQuery || `FBISE HSSC-II annual result ${currentExamYear()} date`);
+  const [recipient, setRecipient] = useState<StudyNoticeRecipient>('parents');
+  const [customNoticeNote, setCustomNoticeNote] = useState('');
   const [plannerTasks, setPlannerTasks] = useLocalState<PlannerTask[]>('nova_study_tasks', []);
   const [openSubject, setOpenSubject] = useState<string>(SUBJECTS[0]?.id ?? '');
   const [adding, setAdding] = useState(false);
@@ -41,6 +59,34 @@ export default function ExamPrep({ onBack, onNavigate }: ModuleProps) {
   const [mFix, setMFix] = useState('');
   const [mReason, setMReason] = useState<Reason>('Concept gap');
   const [showMastered, setShowMastered] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      const s = getSettings();
+      setSettingsState(s);
+      setDateSheet(getDateSheet());
+    };
+    window.addEventListener('nova:settings', sync);
+    window.addEventListener('nova:ls', sync);
+    return () => {
+      window.removeEventListener('nova:settings', sync);
+      window.removeEventListener('nova:ls', sync);
+    };
+  }, []);
+  useEffect(() => {
+    if (target === 'datesheet' || target === 'results') setTab('datesheet');
+  }, [target]);
+
+  const examPhase: ExamSeasonMode = settings.examSeasonMode ?? 'off';
+  const nextPaper = findNextPaper(dateSheet);
+  const dateSheetPresets = useMemo(() => getDateSheetPresets(), []);
+  const resultPresets = useMemo(() => getResultSearchPresets(), []);
+  const noticePreview = buildStudyNoticeForOthers(examPhase, recipient, customNoticeNote);
+  const switchPhase = (phase: ExamSeasonMode) => {
+    activateExamSeasonMode(phase, { syncStudyFocus: phase === 'grinding', silent: phase === 'off' });
+    setSettingsState(getSettings());
+    if (phase === 'exams-near' || phase === 'done-results') setTab('datesheet');
+  };
 
   const units = useMemo(() => SUBJECTS.flatMap(s => s.units.map((u, i) => ({ sid: s.id, sname: s.name, i, title: u.title, k: key(s.id, i) }))), []);
   const confOf = (k: string): Conf => prog[k]?.c ?? 0;
@@ -174,7 +220,280 @@ export default function ExamPrep({ onBack, onNavigate }: ModuleProps) {
       </div>
     </div>
 
-    <Tabs tabs={[{ id: 'focus', label: "Today's focus" }, { id: 'week', label: '7-day plan' }, { id: 'insights', label: 'Smart focus' }, { id: 'syllabus', label: 'Syllabus' }, { id: 'mistakes', label: 'Mistakes' }, { id: 'official', label: 'Official papers' }]} active={tab} onChange={setTab} />
+    <div className="bento mb-3 p-3">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--accent-2)]">
+          <Flame size={13} /> Exam Season Modes
+        </p>
+        <Chip tone={examPhase === 'off' ? 'muted' : examPhase === 'done-results' ? 'ok' : examPhase === 'during-exams' ? 'bad' : 'warn'}>
+          {examPhase === 'off' ? 'Standard' : EXAM_PHASE_BY_ID[examPhase].label}
+        </Chip>
+      </div>
+      <div className="flex flex-wrap gap-1" role="group" aria-label="Exam season phase">
+        <button
+          type="button"
+          onClick={() => switchPhase('off')}
+          className={cn('rounded-lg border px-2 py-1 text-[9.5px] font-bold', examPhase === 'off' ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+        >
+          Off
+        </button>
+        {EXAM_PHASE_LIST.map(p => (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => switchPhase(p.id)}
+            className={cn('rounded-lg border px-2 py-1 text-[9.5px] font-bold', examPhase === p.id ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+          >
+            {p.shortLabel}
+          </button>
+        ))}
+      </div>
+      {examPhase !== 'off' && (
+        <div className="mt-2.5 rounded-xl border border-white/10 bg-white/[.03] p-2.5">
+          <p className="text-[10.5px] font-semibold" style={{ color: EXAM_PHASE_BY_ID[examPhase].accent }}>
+            {EXAM_PHASE_BY_ID[examPhase].badge} · {EXAM_PHASE_BY_ID[examPhase].studyFocusHint}
+          </p>
+          {examPhase === 'exams-near' && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <Btn small variant="grad" onClick={() => openInAppWebSearch(dateSheetPresets[0].query, onNavigate)}>
+                <Search size={12} /> Web Search Date Sheet
+              </Btn>
+              <Btn small variant="soft" onClick={() => void openExternalWebSearch(dateSheetPresets[0].query)}>
+                <ExternalLink size={12} /> Outside Browser
+              </Btn>
+              <Btn small onClick={() => setTab('datesheet')}><CalendarPlus size={12} /> Build Date Sheet</Btn>
+            </div>
+          )}
+          {examPhase === 'grinding' && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <Btn
+                small
+                variant="grad"
+                onClick={() => {
+                  const nextStudy = settings.contentMode !== 'study';
+                  saveSettings({ ...settings, contentMode: nextStudy ? 'study' : 'all', focusMode: nextStudy });
+                  toast(nextStudy ? 'Study Focus enabled for Grinding' : 'Restored All Modules');
+                }}
+              >
+                {settings.contentMode === 'study' ? 'Study Focus: ON' : 'Lock Study Focus'}
+              </Btn>
+              <Btn small variant="soft" onClick={() => onNavigate('system')}>Pomodoro 50/10</Btn>
+              <Btn
+                small
+                onClick={() => void sendStudyUpdateToOthers('grinding', recipient, customNoticeNote).then(res => toast(res.status === 'copied' ? 'Grinding status copied' : 'Shared study update', { body: res.text.slice(0, 90) }))}
+              >
+                <Send size={12} /> Notify Others
+              </Btn>
+            </div>
+          )}
+          {examPhase === 'during-exams' && (
+            <div className="mt-2 space-y-1.5">
+              <p className="text-[10px] text-[var(--muted)]">
+                Next paper: <b className="text-[var(--ink)]">{nextPaper ? `${nextPaper.subject} · ${nextPaper.date} (${nextPaper.time})` : `${examDate || settings.examDate} (add subjects in Date Sheet)`}</b>
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                <Btn small variant="grad" onClick={() => onNavigate('formulas', 'arena')}>Formula Vault</Btn>
+                <Btn small variant="soft" onClick={() => setTab('mistakes')}>Open Mistakes</Btn>
+                <Btn
+                  small
+                  onClick={() => void sendStudyUpdateToOthers('during-exams', recipient, customNoticeNote).then(res => toast(res.status === 'copied' ? 'Exam notice copied' : 'Shared exam status', { body: res.text.slice(0, 90) }))}
+                >
+                  <Send size={12} /> Notify Others
+                </Btn>
+              </div>
+            </div>
+          )}
+          {examPhase === 'done-results' && (
+            <div className="mt-2 space-y-2">
+              <div className="flex gap-1.5">
+                <input
+                  value={resultQuery}
+                  onChange={e => {
+                    setResultQuery(e.target.value);
+                    saveSettings({ ...getSettings(), examResultQuery: e.target.value });
+                  }}
+                  aria-label="Result web search query"
+                  className="field h-8 flex-1 text-[10.5px]"
+                  placeholder={`FBISE HSSC-II result ${currentExamYear()} expected date`}
+                />
+                <Btn small variant="grad" onClick={() => openInAppWebSearch(resultQuery || `FBISE HSSC-II result ${currentExamYear()} date`, onNavigate)}>
+                  <Search size={12} /> Search Web
+                </Btn>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <Btn small variant="soft" onClick={() => void openExternalWebSearch(resultQuery || `FBISE HSSC-II result ${currentExamYear()} date`)}>
+                  <ExternalLink size={12} /> Outside Browser
+                </Btn>
+                <Btn small onClick={() => void openExternalUrl(FBISE_RESULT_PORTAL_URL)}>FBISE Result Portal</Btn>
+                <Btn
+                  small
+                  onClick={() => {
+                    const tomorrow = new Date(Date.now() + 24 * 3600000).toISOString();
+                    addReminder({
+                      title: 'When is the result? Check FBISE update',
+                      body: `Web search: ${resultQuery || `FBISE HSSC-II result ${currentExamYear()}`}`,
+                      at: tomorrow,
+                      urgency: 'hard',
+                      moduleId: 'examprep',
+                      target: 'results',
+                    });
+                    firePhaseNotification('Result Watch Alert Armed', `Query saved: "${resultQuery}". Scheduled check reminder for tomorrow.`, 'nova-result-watch', 'examprep', 'results');
+                  }}
+                >
+                  <BellRing size={12} /> Result Alert
+                </Btn>
+                <Btn
+                  small
+                  onClick={() => void sendStudyUpdateToOthers('done-results', recipient, customNoticeNote).then(res => toast(res.status === 'copied' ? 'Exams-done message copied' : 'Shared exams-done update', { body: res.text.slice(0, 90) }))}
+                >
+                  <Send size={12} /> Tell Others
+                </Btn>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+
+    <Tabs tabs={[{ id: 'focus', label: "Today's focus" }, { id: 'datesheet', label: 'Date Sheet & Notices' }, { id: 'week', label: '7-day plan' }, { id: 'insights', label: 'Smart focus' }, { id: 'syllabus', label: 'Syllabus' }, { id: 'mistakes', label: 'Mistakes' }, { id: 'official', label: 'Official papers' }]} active={tab} onChange={setTab} />
+
+    {tab === 'datesheet' && <div className="mt-3 space-y-3">
+      <div className="bento p-3">
+        <p className="text-[12px] font-bold">Find Official Date Sheet &amp; Result Dates (Web Search)</p>
+        <p className="mt-0.5 text-[9.5px] text-[var(--muted)]">Run live web searches inside NOVA Browser or your device browser — your local study data stays private offline.</p>
+        <div className="mt-2 space-y-1.5">
+          {dateSheetPresets.map(p => (
+            <div key={p.query} className="flex items-center justify-between gap-2 rounded-lg bg-white/[.04] px-2.5 py-1.5">
+              <span className="min-w-0 flex-1 truncate text-[10.5px] font-semibold">{p.label}</span>
+              <Btn small variant="soft" onClick={() => openInAppWebSearch(p.query, onNavigate)}><Search size={11} /> Search</Btn>
+              <Btn small onClick={() => void openExternalWebSearch(p.query)} ariaLabel={`Open outside search for ${p.label}`}><ExternalLink size={11} /></Btn>
+            </div>
+          ))}
+          {resultPresets.map(p => (
+            <div key={p.query} className="flex items-center justify-between gap-2 rounded-lg bg-white/[.04] px-2.5 py-1.5">
+              <span className="min-w-0 flex-1 truncate text-[10.5px] font-semibold text-[var(--ok)]">{p.label}</span>
+              <Btn small variant="soft" onClick={() => openInAppWebSearch(p.query, onNavigate)}><Search size={11} /> Search</Btn>
+              <Btn small onClick={() => void openExternalWebSearch(p.query)} ariaLabel={`Open outside search for ${p.label}`}><ExternalLink size={11} /></Btn>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="bento p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-[12px] font-bold">My Exam Date Sheet ({dateSheet.length})</p>
+          {nextPaper && <Chip tone="warn">Next: {nextPaper.subject} ({daysUntil(nextPaper.date)}d)</Chip>}
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          <select aria-label="Date sheet subject" value={dsSubject} onChange={e => setDsSubject(e.target.value)} className="field col-span-2 text-[11px]">
+            {SUBJECTS.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
+            <option value="Practical / Viva">Practical / Viva</option>
+          </select>
+          <input aria-label="Paper date" type="date" value={dsDate} onChange={e => setDsDate(e.target.value)} className="field text-[11px]" />
+          <input aria-label="Paper start time" type="time" value={dsTime} onChange={e => setDsTime(e.target.value)} className="field text-[11px]" />
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <Btn
+            small
+            variant="grad"
+            onClick={() => {
+              if (!dsDate) return;
+              const updated = addDateSheetEntry({ subject: dsSubject, date: dsDate, time: dsTime || '09:00' });
+              setDateSheet(updated);
+              setExamDate(updated[0]?.date ?? dsDate);
+              toast('Paper added to Date Sheet', { body: `${dsSubject} on ${dsDate} at ${dsTime || '09:00'}` });
+            }}
+          >
+            <Plus size={12} /> Add paper
+          </Btn>
+          {dateSheet.length > 0 && (
+            <>
+              <Btn
+                small
+                variant="soft"
+                onClick={() => {
+                  const n = scheduleDateSheetReminders(dateSheet);
+                  toast(n > 0 ? `Scheduled ${n} exam reminders` : 'All upcoming papers already scheduled');
+                }}
+              >
+                <BellRing size={12} /> Queue reminders
+              </Btn>
+              <Btn
+                small
+                onClick={() => {
+                  download(`nova-datesheet-${dayKey()}.ics`, buildDateSheetIcs(dateSheet), 'text/calendar');
+                  toast('Date Sheet .ics exported', { body: 'Import into your phone Calendar for closed-app exam alarms.' });
+                }}
+              >
+                <CalendarPlus size={12} /> Export .ics
+              </Btn>
+            </>
+          )}
+        </div>
+        {dateSheet.length > 0 && (
+          <div className="mt-2.5 space-y-1.5">
+            {dateSheet.map(item => (
+              <div key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-white/[.04] px-2.5 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[11px] font-semibold">{item.subject}</p>
+                  <p className="text-[9.5px] text-[var(--muted)]">{item.date} · {item.time}</p>
+                </div>
+                <Chip tone={item.date < dayKey() ? 'ok' : daysUntil(item.date) <= 2 ? 'bad' : 'info'}>
+                  {item.date < dayKey() ? 'Done' : daysUntil(item.date) === 0 ? 'Today' : `${daysUntil(item.date)}d`}
+                </Chip>
+                <button
+                  type="button"
+                  aria-label={`Remove ${item.subject} paper`}
+                  onClick={() => setDateSheet(removeDateSheetEntry(item.id))}
+                  className="p-1 text-[var(--muted)]"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="bento p-3">
+        <p className="text-[12px] font-bold">Notifications to Others (Around Studies)</p>
+        <p className="mt-0.5 text-[9.5px] text-[var(--muted)]">Keep parents, friends, or study partners updated around your exam phase &amp; study blocks.</p>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {([
+            ['parents', 'Parents / Family'],
+            ['friends', 'Friends / Peers'],
+            ['study-group', 'Study Group'],
+          ] as [StudyNoticeRecipient, string][]).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setRecipient(id)}
+              className={cn('rounded-lg border px-2.5 py-1 text-[9.5px] font-bold', recipient === id ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <input
+          value={customNoticeNote}
+          onChange={e => setCustomNoticeNote(e.target.value)}
+          placeholder="Optional note (e.g. free after 5 PM, exam room #4)"
+          aria-label="Custom study status note"
+          className="field mt-2 w-full text-[10.5px]"
+        />
+        <p className="mt-2 rounded-lg bg-white/[.03] p-2 text-[10px] leading-relaxed text-[var(--muted)]">{noticePreview.text}</p>
+        <Btn
+          small
+          variant="grad"
+          className="mt-2 w-full"
+          onClick={() => void sendStudyUpdateToOthers(examPhase, recipient, customNoticeNote).then(res => {
+            toast(res.status === 'copied' ? 'Study status copied to clipboard' : 'Shared study update', { body: noticePreview.title });
+          })}
+        >
+          <Send size={12} /> Share / Notify {recipient === 'parents' ? 'Parents' : recipient === 'friends' ? 'Friends' : 'Study Group'}
+        </Btn>
+      </div>
+    </div>}
 
     {tab === 'focus' && <div className="mt-3">
       <Section title="Study these next" right={<span className="text-[10px] text-[var(--muted)]">weak first</span>}>

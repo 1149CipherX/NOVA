@@ -1,17 +1,21 @@
 import { Trophy, Brain, ArrowRight, BarChart2, BookOpen, BookOpenCheck, Crown, Download, Flame, Globe, Layers, Lightbulb, MoonStar, Network, QrCode, ScanSearch, Sparkles, TerminalSquare, Timer, Wrench, Settings2, CalendarClock, ShieldCheck, FunctionSquare, Compass, Zap, Globe2, Link2, Target, AlertTriangle, Gamepad2, Dices, Music, Sigma, Atom, Code2, BookOpenText, Palette, Lock, Sliders, BarChart3, TrendingUp, Shuffle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { getSettings, lsGet, saveSettings, storageQuotaStatus } from '@/lib/storage';
+import { getSettings, lsGet, saveSettings, storageQuotaStatus, type ExamSeasonMode } from '@/lib/storage';
 import { SUBJECTS } from '@/data/subjects/study';
 import { PUZZLE_COUNT } from '@/lib/chess';
 import { LEARNING_PATHS } from '@/data/knowledge/learningPaths';
 import { dueCards, type SrsCard } from '@/lib/srs';
+import {
+  activateExamSeasonMode, checkExamLifecycleAlerts, currentExamYear,
+  EXAM_PHASE_BY_ID, EXAM_PHASE_LIST, findNextPaper, openInAppWebSearch, sendStudyUpdateToOthers,
+} from '@/lib/examModes';
 import { computeSmartStudyPrescription } from '@/lib/studyIntelligence';
 import { computeUsageInsights, formatDurationShort } from '@/lib/usageTracker';
 import { getInterestSnapshot, type InterestTopicId } from '@/lib/interestEngine';
 import { pickNovaChallenge, runStreakGuardianCheck } from '@/lib/novaEngine';
 import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 import { getStreak, todayXp } from '@/lib/xp';
-import { dayKey, daysUntil, fmtBytes, timeAgo } from '@/lib/utils';
+import { dayKey, daysUntil, fmtBytes, timeAgo, toast } from '@/lib/utils';
 import { isModuleAllowedInMode, moduleById, MODULES, PURPOSE_GROUPS } from './registry';
 import { Btn, Section, useLocalState, type ModuleProps } from '@/components/ui';
 import { OnboardingCard } from '@/components/OnboardingModal';
@@ -321,6 +325,73 @@ export default function Home({ onNavigate }: ModuleProps) {
           </div>
         </div>
       )}
+
+      {mode !== 'entertainment' && mode !== 'tools' && isVisible('examprep') && !settings.purposeLock && (() => {
+        const phase: ExamSeasonMode = settings.examSeasonMode ?? 'off';
+        const lifecycle = checkExamLifecycleAlerts();
+        const nextPaper = findNextPaper();
+        const activeMeta = phase !== 'off' ? EXAM_PHASE_BY_ID[phase] : null;
+        return (
+          <div className="bento mb-3 p-3" style={activeMeta ? { borderColor: `${activeMeta.accent}44` } : undefined}>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[10.5px] font-bold">
+                <CalendarClock size={13} className="text-[var(--accent-2)]" />
+                {activeMeta ? `Exam Mode · ${activeMeta.label}` : 'Exam Season Modes'}
+              </span>
+              {lifecycle.suggestedMode && lifecycle.suggestedMode !== 'off' && phase === 'off' && (() => {
+                const suggested = lifecycle.suggestedMode;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => activateExamSeasonMode(suggested, { syncStudyFocus: suggested === 'grinding' })}
+                    className="text-[9px] font-bold text-[var(--warn)]"
+                  >
+                    Suggested: {EXAM_PHASE_BY_ID[suggested].shortLabel} →
+                  </button>
+                );
+              })()}
+            </div>
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Home exam season mode">
+              {EXAM_PHASE_LIST.map(p => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => activateExamSeasonMode(phase === p.id ? 'off' : p.id, { syncStudyFocus: p.id === 'grinding', silent: phase === p.id })}
+                  className={`rounded-lg border px-2 py-1 text-[9px] font-bold ${phase === p.id ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]'}`}
+                >
+                  {p.shortLabel}
+                </button>
+              ))}
+            </div>
+            {phase === 'exams-near' && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Btn small variant="grad" onClick={() => openInAppWebSearch(`FBISE HSSC-II annual date sheet ${currentExamYear()}`, onNavigate)}>Find Date Sheet (Web)</Btn>
+                <Btn small variant="soft" onClick={() => onNavigate('examprep', 'datesheet')}>Date Sheet &amp; Alerts</Btn>
+              </div>
+            )}
+            {phase === 'grinding' && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Btn small variant="grad" onClick={() => onNavigate('examprep')}>Weak Focus</Btn>
+                <Btn small variant="soft" onClick={() => void sendStudyUpdateToOthers('grinding', 'parents').then(r => toast(r.status === 'copied' ? 'Study status copied' : 'Shared study update', { body: r.text.slice(0, 90) }))}>Notify Others: Studying</Btn>
+              </div>
+            )}
+            {phase === 'during-exams' && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {nextPaper && <span className="text-[9.5px] font-semibold text-[var(--muted)]">Next: {nextPaper.subject} ({nextPaper.date})</span>}
+                <Btn small variant="grad" onClick={() => onNavigate('formulas', 'arena')}>Formulas</Btn>
+                <Btn small variant="soft" onClick={() => void sendStudyUpdateToOthers('during-exams', 'friends').then(r => toast(r.status === 'copied' ? 'Exam notice copied' : 'Shared exam status', { body: r.text.slice(0, 90) }))}>Notify Others</Btn>
+              </div>
+            )}
+            {phase === 'done-results' && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Btn small variant="grad" onClick={() => openInAppWebSearch(settings.examResultQuery || `FBISE HSSC-II annual result ${currentExamYear()} date`, onNavigate)}>Search Result Date (Web)</Btn>
+                <Btn small variant="soft" onClick={() => onNavigate('examprep', 'results')}>Result Watch</Btn>
+                <Btn small onClick={() => void sendStudyUpdateToOthers('done-results', 'friends').then(r => toast(r.status === 'copied' ? 'Exams-done message copied' : 'Shared update', { body: r.text.slice(0, 90) }))}>Tell Friends: Done</Btn>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {mode !== 'entertainment' && mode !== 'tools' && (isVisible('planner') || isVisible('lifeos') || isVisible('system')) && <DailyBriefing onNavigate={onNavigate} />}
 

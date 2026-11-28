@@ -1,6 +1,8 @@
-import { Atom, BarChart3, BellRing, BookOpen, CalendarPlus, Code2, Globe, MoonStar, Plus, ShieldCheck, Sigma, Sparkles, Trash2, TrendingUp, VolumeX, Zap } from 'lucide-react';
-import { lsGet } from '@/lib/storage';
+import { useState } from 'react';
+import { Atom, BarChart3, BellRing, BookOpen, CalendarPlus, Code2, Globe, MoonStar, Plus, Send, ShieldCheck, Sigma, Sparkles, Trash2, TrendingUp, VolumeX, Zap } from 'lucide-react';
+import { getSettings, lsGet, type ExamSeasonMode } from '@/lib/storage';
 import { detectAndroidCapabilities } from '@/lib/androidBridge';
+import { activateExamSeasonMode, EXAM_PHASE_LIST, sendStudyUpdateToOthers, type StudyNoticeRecipient } from '@/lib/examModes';
 import { addBatteryEventTrigger, addReminder, buildReminderIcs, buildSmartPackIcs, detectBridge, firePersonalizedInterestAlert, fireSampleSmartNudge, getEventTriggers, getReminders, removeEventTrigger, removeReminder, saveEventTriggers, saveSmartNudgePrefs, setAllSmartNudges, simulateBatteryEvent, SMART_NUDGE_TOPICS, snoozeReminder, supportsNotificationTrigger, syncNativeReminders, type BatteryTelemetry, type BridgeKind, type EventTriggerRule, type Reminder, type SmartNudgePref } from '@/lib/reminders';
 import { getInterestSnapshot, INTEREST_TOPICS, resetInterestProfile, setInterestPersonalization, setInterestSource, toggleMutedTopic, toggleSeededInterest, type InterestSources, type InterestTopicId } from '@/lib/interestEngine';
 import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
@@ -81,6 +83,8 @@ export function SettingsNotificationsSection({
     ...FACTS.filter(f => savedIds.includes(f.id)).map(f => f.topic),
   ];
   const snap = getInterestSnapshot(savedThemes);
+  const [examPhase, setExamPhase] = useState<ExamSeasonMode>(() => getSettings().examSeasonMode ?? 'off');
+  const [noticeTarget, setNoticeTarget] = useState<StudyNoticeRecipient>('parents');
 
   return (
     <Accordion
@@ -126,6 +130,62 @@ export function SettingsNotificationsSection({
       {'Notification' in window && Notification.permission === 'default' && !detectAndroidCapabilities().hasLocalNotifications && !detectAndroidCapabilities().isAndroidWebView && (
         <Btn small className="mb-3 w-full" onClick={() => void Notification.requestPermission().then(() => { setBridge(detectBridge()); void syncNativeReminders(); })}>Allow background web notifications</Btn>
       )}
+      <div className="bento mb-3 p-2.5">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-bold text-[var(--accent-2)]">Exam Lifecycle &amp; Study Notices to Others</p>
+            <p className="text-[9px] text-[var(--muted)]">Switch study season phase to tune notifications &amp; send 1-tap study updates to parents or peers.</p>
+          </div>
+          <Chip tone={examPhase === 'off' ? 'muted' : 'accent'}>{examPhase === 'off' ? 'Off' : examPhase}</Chip>
+        </div>
+        <div className="mb-2 flex flex-wrap gap-1">
+          <button
+            type="button"
+            onClick={() => { activateExamSeasonMode('off', { silent: true }); setExamPhase('off'); toast('Exam phase mode turned off'); }}
+            className={cn('rounded-lg border px-2 py-1 text-[9px] font-bold', examPhase === 'off' ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+          >
+            Off
+          </button>
+          {EXAM_PHASE_LIST.map(p => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => {
+                activateExamSeasonMode(p.id, { syncStudyFocus: p.id === 'grinding' });
+                setExamPhase(p.id);
+                setReminders(getReminders());
+              }}
+              className={cn('rounded-lg border px-2 py-1 text-[9px] font-bold', examPhase === p.id ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+            >
+              {p.shortLabel}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            aria-label="Study notice recipient"
+            value={noticeTarget}
+            onChange={e => setNoticeTarget(e.target.value as StudyNoticeRecipient)}
+            className="field h-8 flex-1 py-0 text-[10px]"
+          >
+            <option value="parents">Notify: Parents / Family</option>
+            <option value="friends">Notify: Friends / Peers</option>
+            <option value="study-group">Notify: Study Group / Tutor</option>
+          </select>
+          <Btn
+            small
+            variant="soft"
+            onClick={() => {
+              void sendStudyUpdateToOthers(examPhase, noticeTarget).then(res => {
+                toast(res.status === 'copied' ? 'Study status copied to clipboard' : 'Shared study update', { body: res.text.slice(0, 110) });
+              });
+            }}
+          >
+            <Send size={11} /> Notify others
+          </Btn>
+        </div>
+      </div>
+
       <div className="bento mb-3 p-2.5">
         <div className="mb-1.5 flex items-center justify-between gap-2">
           <div>

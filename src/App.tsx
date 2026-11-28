@@ -10,6 +10,7 @@ import { exportSubjectFileBlobs, importSubjectFileBlobs } from '@/lib/subjectFil
 import { getAppLock } from '@/lib/appLock';
 import { flushPendingIdbWrites, initIdbDatasetLayer, requestPersistentStorage } from '@/lib/idbDatasets';
 import { hydrateReminderEngine } from '@/lib/reminders';
+import { checkExamLifecycleAlerts } from '@/lib/examModes';
 import { hideNativeSplash, registerNativeBackButtonBridge, registerNativeLifecycleBridge, setKeepAwakeNative, setPrivacyScreenNative, syncNativeSystemBars } from '@/lib/androidBridge';
 import { markModuleVisit, recordModuleSeconds } from '@/lib/usageTracker';
 import { isNovaModuleTarget, onNovaEvent } from '@/lib/events';
@@ -201,7 +202,14 @@ export default function App() {
   const pendingScrollRef = useRef<number | null>(null);
   const routeRef = useRef(route);
   routeRef.current = route;
-  const hashGuard = useRef(false);
+  const guardHash = useRef<string | null>(null);
+  const setHashSilently = (id: string, target?: string) => {
+    const h = '#' + id + (target ? '/' + encodeURIComponent(target) : '');
+    if (location.hash === h) return;
+    guardHash.current = h;
+    location.hash = h.slice(1);
+    setTimeout(() => { if (guardHash.current === h) guardHash.current = null; }, 50);
+  };
 
   const navigate = useCallback((id: string, target?: string) => {
     const valid = moduleById(id) ? id : 'home';
@@ -221,9 +229,7 @@ export default function App() {
     }
     const next: Route = { id: valid, target, nonce: uid(), dir };
     setRoute(next);
-    hashGuard.current = true;
-    location.hash = valid + (target ? '/' + encodeURIComponent(target) : '');
-    setTimeout(() => { hashGuard.current = false; }, 50);
+    setHashSilently(valid, target);
     // continue-where-you-left-off (record only modules active in current workspace so paused groups keep zero trace)
     if (isModuleAllowedInMode(valid, s.contentMode, s)) {
       const last = lsGet<{ id: string; target?: string; at: string }[]>('nova_last_open', []);
@@ -241,9 +247,7 @@ export default function App() {
     const next: Route = prev ? { id: prev.id, target: prev.target, nonce: uid(), dir: 'right' } : { id: 'home', nonce: uid(), dir: 'right' };
     // Back navigation must not push the current route back onto the stack.
     setRoute(next);
-    hashGuard.current = true;
-    location.hash = next.id + (next.target ? '/' + encodeURIComponent(next.target) : '');
-    setTimeout(() => { hashGuard.current = false; }, 50);
+    setHashSilently(next.id, next.target);
   }, []);
 
   // Restore saved scroll position immediately after the restored section renders (including lazy Suspense chunks).
@@ -299,6 +303,7 @@ export default function App() {
       setTimeout(() => boot.remove(), 400);
     }
     try { hydrateReminderEngine(); } catch { /* engine optional */ }
+    try { checkExamLifecycleAlerts(true); } catch { /* optional */ }
     setProfileBackupHooks({ exportAvatar: exportAvatarDataUrl, importAvatar: importAvatarDataUrl, restoreExactAvatar: restoreExactAvatarDataUrl });
     setLifeAudioBackupHooks({ exportClips: exportLifeAudioClips, importClips: importLifeAudioClips });
     setSubjectFileBackupHooks({ exportFiles: exportSubjectFileBlobs, importFiles: importSubjectFileBlobs });
@@ -315,7 +320,11 @@ export default function App() {
       }));
     }
     const syncFromHash = () => {
-      if (hashGuard.current) return;
+      if (guardHash.current && location.hash === guardHash.current) {
+        guardHash.current = null;
+        return;
+      }
+      guardHash.current = null;
       const parsed = parseHashOrQuery();
       if (parsed.invalidSlug) {
         location.hash = 'home';
@@ -352,9 +361,7 @@ export default function App() {
       scrollMapRef.current.clear();
       pendingScrollRef.current = 0;
       setRoute({ id: 'home', nonce: uid(), dir: 'fade' });
-      hashGuard.current = true;
-      location.hash = 'home';
-      setTimeout(() => { hashGuard.current = false; }, 50);
+      setHashSilently('home');
     };
     window.addEventListener(PURPOSE_CHANGED_EVENT, onPurposeChanged);
     window.addEventListener('hashchange', syncFromHash);

@@ -69,8 +69,10 @@ export function stepRunner(prev: RunnerState, dt: number, pace = 1): RunnerState
   const s: RunnerState = { ...prev, obstacles: prev.obstacles.map(o => ({ ...o })) };
   s.speed = Math.min(1.65, 0.58 + s.dist * 0.014) * pace;
   const deltaDist = s.speed * dt;
+  const prevDistTicks = Math.floor(prev.dist * 14);
   s.dist += deltaDist;
-  s.score += Math.floor(deltaDist * 14 * s.combo);
+  const nextDistTicks = Math.floor(s.dist * 14);
+  s.score += Math.max(0, nextDistTicks - prevDistTicks) * s.combo;
   s.laneX += (s.lane - s.laneX) * Math.min(1, dt * 13);
   if (s.jumpT > 0) s.jumpT = Math.max(0, s.jumpT - dt);
   if (s.slideT > 0) s.slideT = Math.max(0, s.slideT - dt);
