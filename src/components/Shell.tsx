@@ -315,7 +315,7 @@ export function Shell({
         )}
       </main>
 
-      <MiniPlayer onOpen={() => onNavigate('media')} hidden={current === 'media' || !isModuleAllowedInMode('media', settings.contentMode, settings) || (settings.contentMode === 'study' && !settings.showPlayerInStudy)} />
+      <MiniPlayer onOpen={() => onNavigate('media')} hidden={current === 'media' || current === 'chess' || !isModuleAllowedInMode('media', settings.contentMode, settings) || (settings.contentMode === 'study' && !settings.showPlayerInStudy)} />
 
       {settings.experimental?.showFloatingFab && (
         <div

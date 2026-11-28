@@ -233,13 +233,20 @@ try {
   const pyBody = await page.evaluate(() => document.body.innerText);
   assert.ok(pyBody.includes('Salam Ayesha! Score 95/100 (Distinction)'), 'Python Lab interactive input() failed');
 
-  // Interactive check: Chess Puzzles load directly (1 puzzle at a time like Play Engine)
+  // Interactive check: Chess Home Menu -> Puzzles clean zero-scroll arena
   await page.evaluate(() => { location.hash = 'chess'; });
   await page.waitForTimeout(300);
-  await page.getByRole('button', { name: /^Puzzles\s+\d+\/60/i }).click();
+  await page.getByRole('button', { name: /^Puzzles\s+\d+\/75/i }).click();
   await page.waitForTimeout(200);
-  const chessBody = await page.evaluate(() => document.body.innerText);
-  assert.ok(/#1\s*\/\s*60/.test(chessBody) && /Select #/i.test(chessBody), 'Chess Puzzles did not load directly into single-puzzle Play Engine UI');
+  const chessMetrics = await page.evaluate(() => ({
+    text: document.body.innerText,
+    scrollH: document.documentElement.scrollHeight,
+    innerH: window.innerHeight,
+    scrollW: document.documentElement.scrollWidth,
+    innerW: window.innerWidth,
+  }));
+  assert.ok(/Puzzle #1\/75/i.test(chessMetrics.text) && /#1/.test(chessMetrics.text), 'Chess Puzzles did not open clean Puzzle Arena');
+  assert.ok(chessMetrics.scrollH <= chessMetrics.innerH + 2 && chessMetrics.scrollW <= chessMetrics.innerW + 2, `Chess Puzzles overflowed viewport: ${chessMetrics.scrollW}x${chessMetrics.scrollH} vs ${chessMetrics.innerW}x${chessMetrics.innerH}`);
 
   // Interactive check: Arcade 13 games including Block Smash, Sudoku & 3D Runner
   await page.evaluate(() => { location.hash = 'arcade'; });

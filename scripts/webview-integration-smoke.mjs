@@ -464,13 +464,30 @@ try {
   await page.getByRole('tab', { name: /Computer Science/i }).click();
   await page.getByRole('heading', { name: /Big-O/i }).waitFor({ timeout: 3000 });
 
-  // Chess Flip + Import Puzzles + Engine Play check
+  // Chess Home Menu -> Play (AI / Friends zero-scroll + captures), Settings (Auto-Queen), Themes & Puzzles Import check
   await page.evaluate(() => { location.hash = 'chess'; });
+  await page.getByRole('button', { name: /Play\s+Play with AI/i }).click();
+  await page.getByRole('button', { name: /Start Play with AI/i }).click();
   await page.getByRole('button', { name: 'Flip chess board' }).click();
-  await page.getByRole('button', { name: /^Puzzles\s+\d+\/60/i }).click();
-  await page.getByRole('button', { name: /Import Puzzles/i }).click();
+  const playNoScroll = await page.evaluate(() => ({
+    sw: document.documentElement.scrollWidth,
+    iw: window.innerWidth,
+    sh: document.documentElement.scrollHeight,
+    ih: window.innerHeight,
+  }));
+  assert.ok(playNoScroll.sw <= playNoScroll.iw + 2 && playNoScroll.sh <= playNoScroll.ih + 2, `Chess Play scrolled: ${JSON.stringify(playNoScroll)}`);
+  await page.getByRole('button', { name: 'Back to Chess menu' }).click();
+  await page.getByRole('button', { name: /Settings\s+Auto-Queen/i }).click();
+  await page.getByRole('switch', { name: 'Always promote to Queen' }).click();
+  await page.getByRole('button', { name: 'Back to home' }).click();
+  await page.getByRole('button', { name: /Themes\s+8 boards/i }).click();
+  await page.getByRole('button', { name: /Royal Walnut/i }).click();
+  await page.getByRole('button', { name: 'Back to home' }).click();
+  await page.getByRole('button', { name: /All Puzzles & Import/i }).click();
+  await page.getByRole('button', { name: /Import FEN \/ JSON/i }).click();
   await page.getByRole('button', { name: /Sample pack/i }).click();
   await page.getByRole('button', { name: /Import Now/i }).click();
+  await page.getByRole('button', { name: 'Open puzzle list' }).click();
   await page.getByText(/Imported \(3\)/i).first().waitFor({ timeout: 4000 });
 
   // Arcade UI Spotlight + Category Filter check

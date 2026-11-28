@@ -304,6 +304,9 @@
   - **Exam Season Modes, Date Sheet Builder, Study Notices to Others & Result Web Search (`examModes.ts`, `storage.ts`, `reminders.ts`, `ExamPrep.tsx`, `Home.tsx`, `Browser.tsx`, `Shell.tsx`, `SettingsNotificationsSection.tsx`):**
     - Added 4 lifecycle modes (`exams-near`, `grinding`, `during-exams`, `done-results`, plus `off`) backed in `NovaSettings.examSeasonMode` and `nova_datesheet`.
     - Added Date Sheet manager (per-subject date/time, auto-sync to countdown, `Queue reminders`, `.ics` export), FBISE Date Sheet & Result Date live web search launcher (`Browser` `search:` deep links + external tabs), phase-tuned daily notifications & boot exam-done alert, and 1-tap **"Notifications to Others"** (`Parents / Family`, `Friends / Peers`, `Study Group`) via `nativeShareText`.
+  - **Chess Grandmaster Overhaul (`chess.ts`, `Chess.tsx`, `storage.ts`):**
+    - Added dedicated **Home Menu** (`Play`, `Puzzles`, `Themes`, `Settings`), **Play Setup** (`Play with AI` with strength/side/openings/clock & `Play with Friends` 2P), clean zero-scroll **Play & Puzzle Arenas** showing only the players, board, capture counts `(N) pieces`, and `+N` extra material score.
+    - Added **Themes Studio** (`8` board palettes, `6` piece styles, `4` highlight accents), **Chess Settings** (`Always Promote to Queen`, legal dots, last-move/check glow, coords, 2P auto-flip, sound/unrated toggles, tactics & scoring guide), and expanded curated puzzles from `60 → 75`.
 
 ---
 

@@ -401,6 +401,23 @@ export const CURATED_PUZZLES: CuratedPuzzle[] = [
   { fen: '7k/6pp/8/8/8/3b4/3r1PPP/6K1 b - - 0 1', difficulty: 'hard', theme: 'Black d3-d2 corridor mate' },
   { fen: '2r3k1/5ppp/8/8/8/6b1/5PPP/6K1 b - - 0 1', difficulty: 'hard', theme: 'Black bishop-rook Rc1#' },
   { fen: '6k1/5ppp/8/8/5b2/8/5qPP/7K b - - 0 1', difficulty: 'hard', theme: 'Black corner queen e1 mate' },
+
+  // Bonus Grandmaster Drill Pack (15)
+  { fen: '4k3/8/4K3/8/8/8/8/Q7 w - - 0 1', difficulty: 'easy', theme: 'Queen corner opposition Qh8#' },
+  { fen: '2k5/8/2K5/8/8/8/8/7R w - - 0 1', difficulty: 'easy', theme: 'Eighth-rank rook opposition Rh8#' },
+  { fen: '7k/6p1/6B1/8/8/8/5PPP/3R2K1 w - - 0 1', difficulty: 'easy', theme: 'Bishop seals h7 for Rd8#' },
+  { fen: '6k1/6p1/5pBp/8/8/8/4Q3/6K1 w - - 0 1', difficulty: 'medium', theme: 'Pawn-pocket Qe8#' },
+  { fen: '7k/5ppp/8/5N2/8/8/6Q1/6K1 w - - 0 1', difficulty: 'medium', theme: 'Corner corridor mate Qa8#' },
+  { fen: '6k1/5p1p/5B2/8/8/2Q5/5PPP/6K1 w - - 0 1', difficulty: 'medium', theme: 'Dark-square control Qc8#' },
+  { fen: '6k1/5p1p/6pB/8/8/1Q6/5PPP/6K1 w - - 0 1', difficulty: 'medium', theme: 'G7 grip back-rank Qb8#' },
+  { fen: '4k3/8/4K3/8/8/8/1Q6/8 w - - 0 1', difficulty: 'easy', theme: 'Center opposition Qh8#' },
+  { fen: '6k1/5ppp/4N3/8/8/8/5PPP/2R3K1 w - - 0 1', difficulty: 'medium', theme: 'Outpost knight Rc8#' },
+  { fen: '6k1/5ppp/8/8/8/4q3/5PPP/4B1K1 b - - 0 1', difficulty: 'hard', theme: 'Black queen captures e1 mate' },
+  { fen: '6k1/5ppp/8/8/8/2b5/4qPPP/7K b - - 0 1', difficulty: 'hard', theme: 'Black bishop battery Qd1#' },
+  { fen: '6k1/5ppp/8/8/8/6b1/3q1PPP/7K b - - 0 1', difficulty: 'hard', theme: 'Black diagonal battery Qc1#' },
+  { fen: '6k1/5ppp/8/8/8/8/1q3PPP/6K1 b - - 0 1', difficulty: 'easy', theme: 'Black b2 corridor Qa1#' },
+  { fen: '1k6/ppp5/8/8/8/8/5PPP/3R2K1 w - - 0 1', difficulty: 'easy', theme: 'Queenside pawn cage Rd8#' },
+  { fen: '6k1/5ppp/8/4B3/8/8/1Q3PPP/6K1 w - - 0 1', difficulty: 'medium', theme: 'Long back-rank queen mate Qb8#' },
 ];
 
 export function findMates(s: ChessState): Move[] {
@@ -524,6 +541,191 @@ export function boardMaterialAdvantage(board: Piece[]): number {
   return score;
 }
 
+const STANDARD_COUNTS: Record<string, number> = {
+  Q: 1, R: 2, B: 2, N: 2, P: 8,
+  q: 1, r: 2, b: 2, n: 2, p: 8,
+};
+const CAPTURE_ORDER = ['q', 'r', 'b', 'n', 'p'] as const;
+
+export interface CaptureSummary {
+  capturedByWhite: string[]; // lowercase black pieces captured by White
+  capturedByBlack: string[]; // uppercase white pieces captured by Black
+  countW: number;
+  countB: number;
+  extraW: number;
+  extraB: number;
+}
+
+/** Computes captured piece lists, capture counts, and material extra score relative to a starting board. */
+export function computeCapturesAndExtra(board: Piece[], referenceBoard?: Piece[]): CaptureSummary {
+  const refCounts: Record<string, number> = referenceBoard
+    ? referenceBoard.reduce<Record<string, number>>((acc, p) => {
+        if (p && p.toUpperCase() !== 'K') acc[p] = (acc[p] ?? 0) + 1;
+        return acc;
+      }, {})
+    : { ...STANDARD_COUNTS };
+  const curCounts: Record<string, number> = {};
+  for (const p of board) {
+    if (p && p.toUpperCase() !== 'K') curCounts[p] = (curCounts[p] ?? 0) + 1;
+  }
+  const capturedByWhite: string[] = [];
+  const capturedByBlack: string[] = [];
+  for (const low of CAPTURE_ORDER) {
+    const missB = Math.max(0, (refCounts[low] ?? 0) - (curCounts[low] ?? 0));
+    for (let i = 0; i < missB; i++) capturedByWhite.push(low);
+    const up = low.toUpperCase();
+    const missW = Math.max(0, (refCounts[up] ?? 0) - (curCounts[up] ?? 0));
+    for (let i = 0; i < missW; i++) capturedByBlack.push(up);
+  }
+  const adv = boardMaterialAdvantage(board);
+  return {
+    capturedByWhite,
+    capturedByBlack,
+    countW: capturedByWhite.length,
+    countB: capturedByBlack.length,
+    extraW: adv > 0 ? adv : 0,
+    extraB: adv < 0 ? Math.abs(adv) : 0,
+  };
+}
+
+export interface ChessBoardTheme {
+  id: string;
+  name: string;
+  light: string;
+  dark: string;
+  border: string;
+  note: string;
+}
+
+export const CHESS_BOARD_THEMES: ChessBoardTheme[] = [
+  { id: 'nebula', name: 'Nebula Dusk', light: '#473e63', dark: '#241e38', border: '#8b5cf6', note: 'Signature NOVA cosmic indigo Contrast' },
+  { id: 'classic', name: 'Tournament Green', light: '#ebecd0', dark: '#739552', border: '#a3e635', note: 'Official tournament Staunton standard' },
+  { id: 'walnut', name: 'Royal Walnut', light: '#e0c6a4', dark: '#8d593a', border: '#d97706', note: 'Warm carved heirloom hardwood grain' },
+  { id: 'glacier', name: 'Glacier Frost', light: '#e2e9f0', dark: '#6d94be', border: '#38bdf8', note: 'Crisp high-legibility slate blue' },
+  { id: 'emerald', name: 'Emerald Jade', light: '#d6eee3', dark: '#2e7d63', border: '#10b981', note: 'Calm optical contrast for long blitz' },
+  { id: 'marble', name: 'Ivory Marble', light: '#f2f0ec', dark: '#6c727f', border: '#94a3b8', note: 'Clean studio stone finish' },
+  { id: 'obsidian', name: 'Obsidian Night', light: '#333b4d', dark: '#171c26', border: '#22d3ee', note: 'Low-glare OLED dark board' },
+  { id: 'sunset', name: 'Crimson Amber', light: '#f3d6c4', dark: '#9d4347', border: '#fb7185', note: 'Bold Championship red-rose contrast' },
+];
+
+export interface ChessPieceStyle {
+  id: string;
+  name: string;
+  desc: string;
+  whiteColor: string;
+  blackColor: string;
+  whiteShadow: string;
+  blackShadow: string;
+  outlineMode?: boolean;
+}
+
+export const CHESS_PIECE_STYLES: ChessPieceStyle[] = [
+  {
+    id: 'classic', name: 'Classic Staunton', desc: 'Crisp ivory white & deep obsidian ink',
+    whiteColor: '#f8fafc', blackColor: '#14111d',
+    whiteShadow: '0 2px 3px rgba(0,0,0,0.85)', blackShadow: '0 0 2px rgba(255,255,255,0.65), 0 1px 1px rgba(255,255,255,0.35)',
+  },
+  {
+    id: 'royal', name: 'Royal Gold', desc: 'Warm gilded champagne white vs midnight onyx',
+    whiteColor: '#fde68a', blackColor: '#0f172a',
+    whiteShadow: '0 2px 4px rgba(0,0,0,0.9)', blackShadow: '0 0 3px rgba(251,191,36,0.55)',
+  },
+  {
+    id: 'neon', name: 'Neon Cyber', desc: 'Cyan glow white pieces vs violet shadow black',
+    whiteColor: '#a5f3fc', blackColor: '#1e1035',
+    whiteShadow: '0 0 6px rgba(34,211,238,0.8), 0 1px 2px rgba(0,0,0,0.9)', blackShadow: '0 0 4px rgba(168,85,247,0.85)',
+  },
+  {
+    id: 'crystal', name: 'Pure Outline', desc: 'Clean hollow white silhouettes & inked black',
+    whiteColor: '#ffffff', blackColor: '#18181b',
+    whiteShadow: '0 1px 3px rgba(0,0,0,0.85)', blackShadow: '0 0 2px rgba(255,255,255,0.75)',
+    outlineMode: true,
+  },
+  {
+    id: 'carved', name: 'Carved Ivory', desc: 'Warm bone cream white & espresso umber black',
+    whiteColor: '#fef3c7', blackColor: '#2c1810',
+    whiteShadow: '0 2px 3px rgba(44,24,16,0.8)', blackShadow: '0 0 2px rgba(254,243,199,0.5)',
+  },
+  {
+    id: 'emerald', name: 'Mint & Charcoal', desc: 'Soft jade white pieces against deep charcoal',
+    whiteColor: '#bbf7d0', blackColor: '#111827',
+    whiteShadow: '0 2px 3px rgba(0,0,0,0.85)', blackShadow: '0 0 3px rgba(52,211,153,0.55)',
+  },
+];
+
+export const CHESS_HIGHLIGHT_STYLES = [
+  { id: 'violet', name: 'NOVA Violet', color: '#8b5cf6', dot: '#22d3ee' },
+  { id: 'gold', name: 'Classic Gold', color: '#eab308', dot: '#fde047' },
+  { id: 'cyan', name: 'Cyber Cyan', color: '#06b6d4', dot: '#67e8f9' },
+  { id: 'emerald', name: 'Forest Emerald', color: '#10b981', dot: '#6ee7b7' },
+] as const;
+
+export interface ChessPrefs {
+  boardTheme: string;
+  pieceStyle: string;
+  highlightStyle: 'violet' | 'gold' | 'cyan' | 'emerald';
+  alwaysQueen: boolean;
+  showLegalMoves: boolean;
+  showCoords: boolean;
+  highlightLastMove: boolean;
+  autoFlip2P: boolean;
+  confirmSound: boolean;
+  aiDifficulty: 'adaptive' | 'beginner' | 'club' | 'tactician' | 'master';
+  clockMinutes: 0 | 3 | 5 | 10 | 15;
+  clockIncSec: 0 | 2 | 5;
+}
+
+export const DEFAULT_CHESS_PREFS: ChessPrefs = {
+  boardTheme: 'nebula',
+  pieceStyle: 'classic',
+  highlightStyle: 'violet',
+  alwaysQueen: false,
+  showLegalMoves: true,
+  showCoords: true,
+  highlightLastMove: true,
+  autoFlip2P: false,
+  confirmSound: true,
+  aiDifficulty: 'adaptive',
+  clockMinutes: 0,
+  clockIncSec: 0,
+};
+
+export interface ChessOpening {
+  id: string;
+  name: string;
+  eco: string;
+  fen: string;
+  idea: string;
+}
+
+export const CHESS_OPENINGS: ChessOpening[] = [
+  { id: 'standard', name: 'Standard Start', eco: 'A00', fen: START_FEN, idea: 'Balanced full-game starting position.' },
+  { id: 'italian', name: 'Italian Game', eco: 'C50', fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3', idea: 'Rapid piece development targeting Black’s f7 weak square.' },
+  { id: 'sicilian', name: 'Sicilian Defense', eco: 'B20', fen: 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2', idea: 'Asymmetrical counter-attack fighting for the d4 square.' },
+  { id: 'queens-gambit', name: 'Queen’s Gambit', eco: 'D06', fen: 'rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq c3 0 2', idea: 'Offers c-pawn to seize central space with d4 and e4.' },
+  { id: 'ruy-lopez', name: 'Ruy Lopez (Spanish)', eco: 'C60', fen: 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3', idea: 'Pressures c6 defender of e5 with long-term positional edge.' },
+  { id: 'french', name: 'French Defense', eco: 'C00', fen: 'rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', idea: 'Solid pawn chain aiming to strike White’s center with ...d5 and ...c5.' },
+  { id: 'london', name: 'London System', eco: 'D02', fen: 'rnbqkb1r/ppp1pppp/5n2/3p4/3P1B2/5N2/PPP1PPPP/RN1QKB1R b KQkq - 3 3', idea: 'Resilient bishop-on-f4 pyramid setup for clean middlegames.' },
+  { id: 'kings-indian', name: 'King’s Indian Setup', eco: 'E60', fen: 'rnbqkb1r/pppppp1p/5np1/8/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 0 4', idea: 'Hypermodern fianchetto attacking the center from afar.' },
+];
+
+export const CHESS_TACTIC_GUIDES: { title: string; badge: string; tip: string }[] = [
+  { title: 'Piece Scoring Values', badge: 'P=1 · N/B=3 · R=5 · Q=9', tip: 'Captured pieces show your total captured count, while +N Extra Score displays net material lead.' },
+  { title: 'Fork (Double Attack)', badge: 'Tactic', tip: 'Attack two undefended enemy pieces at once—knights excel at king + queen royal forks.' },
+  { title: 'Pin & Skewer', badge: 'Tactic', tip: 'Use bishops, rooks, or queens along lines so moving the front piece exposes the King or Queen behind it.' },
+  { title: 'Back-Rank Awareness', badge: 'Mate Pattern', tip: 'Create an escape square (luft like h3/g3) when your King sits behind three unmoved pawns.' },
+  { title: 'Endgame King Activity', badge: 'Endgame', tip: 'Once queens leave the board, march your King toward the center—Kings fight strongly in endgames.' },
+  { title: 'Auto-Queen vs Underpromotion', badge: 'Promotion', tip: 'Turn on Always Promote to Queen in Settings for fast bullet/blitz speed, or keep off to avoid stalemates.' },
+];
+
+export function chessRankTitle(elo: number): string {
+  if (elo >= 1650) return 'Grandmaster';
+  if (elo >= 1400) return 'Candidate Master';
+  if (elo >= 1200) return 'Club Tactician';
+  if (elo >= 1000) return 'Rising Player';
+  return 'Apprentice';
+}
+
 export const SAMPLE_IMPORT_FENS = [
   '6k1/5ppp/8/3Q4/8/8/5PPP/6K1 w - - 0 1 | Back-rank queen sniper | Qd8# | easy',
   '5rk1/5Npp/8/8/8/8/8/4R1K1 w - - 0 1 | Rook-knight smothered threat | Re8 | medium',
@@ -532,5 +734,9 @@ export const SAMPLE_IMPORT_FENS = [
 
 export const PIECE_GLYPH: Record<string, string> = {
   K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
+  k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟',
+};
+export const PIECE_SOLID_GLYPH: Record<string, string> = {
+  K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟',
   k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟',
 };

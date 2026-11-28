@@ -18,7 +18,7 @@ export const ALL_LS_KEYS = [
   'nova_srs_cards', 'nova_exam_result', 'nova_last_open', 'nova_freq',
   'nova_stickies', 'nova_search_recent', 'nova_qr_hist', 'nova_reminders', 'nova_media_meta',
   'nova_health_goals', 'nova_health_progress', 'nova_habits', 'nova_pomo_stats',
-  'nova_chess_elo', 'nova_chess_stats', 'nova_puzzles_done', 'nova_chess_custom_puzzles', 'nova_arcade_best',
+  'nova_chess_elo', 'nova_chess_stats', 'nova_chess_prefs', 'nova_puzzles_done', 'nova_chess_custom_puzzles', 'nova_arcade_best',
   'nova_cyber_streak', 'nova_cyber_last', 'nova_cyber_audit', 'nova_psych_decoded',
   'nova_python_done', 'nova_python_basics_done', 'nova_python_draft', 'nova_python_snippets', 'nova_python_exercise_drafts', 'nova_speed_mastery',
   'nova_health_profile', 'nova_graphs_seen',
