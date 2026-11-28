@@ -38,6 +38,7 @@ import { EVENTS } from '@/data/knowledge/timeline';
 import { CAREERS } from '@/data/knowledge/careers';
 import { FACTS, QUOTES } from '@/data/knowledge/dailyInspire';
 import { RIDDLES } from '@/data/knowledge/riddles';
+import { LINGUA_POPULAR_COUNT, LINGUA_RARE_COUNT } from '@/data/knowledge/linguaData';
 
 export interface ModuleMeta { id: string; name: string; group: string; desc: string; icon: LucideIcon; offlineReady?: boolean }
 
@@ -47,7 +48,7 @@ export const GROUPS = ['Study', 'Learning & Cyber', 'Games & Brain', 'Tools', 'S
 export const STUDY_MODULE_IDS = new Set([
   'planner', 'examprep', 'books', 'quickquiz', 'dailyquest', 'learningpaths', 'skills', 'achievements',
   'glossary', 'timelines', 'writinglab', 'careers', 'review', 'studylibrary',
-  'subjects', 'graphexplainer', 'exam', 'english', 'studyhub', 'mathlab', 'physicslab',
+  'subjects', 'graphexplainer', 'exam', 'english', 'lingua', 'studyhub', 'mathlab', 'physicslab',
   'speedcalc', 'formulas', 'gk', 'worldmap', 'cyber', 'typing', 'ethics', 'links',
   'pythonlab', 'terminal', 'network', 'toolbox', 'docs', 'customize', 'system', 'lifeos',
   'quran', 'notes', 'future', 'inspire', 'brainteasers', 'psych',
@@ -108,7 +109,7 @@ export const PURPOSE_GROUPS: Record<DedicatedPurposeId, PurposeGroupSpec> = {
     tabs: [['home', 'Home'], ['gk', 'GK Atlas'], ['worldmap', 'Map'], ['timelines', 'Timelines'], ['more', 'Research']],
     moduleIds: new Set([
       'gk', 'worldmap', 'timelines', 'books', 'inspire', 'glossary', 'skills', 'graphexplainer',
-      'studylibrary', 'careers', 'worlddesk', 'links', 'notes', 'docs', 'achievements',
+      'studylibrary', 'careers', 'lingua', 'worlddesk', 'links', 'notes', 'docs', 'achievements',
     ]),
   },
   online: {
@@ -219,6 +220,7 @@ export const MODULES: ModuleMeta[] = [
   { id: 'subjects', name: 'Subjects', group: 'Study', desc: `${SUBJECTS.length} vaults · units · MCQ banks`, icon: BookOpen },
   { id: 'exam', name: 'Exam Hall', group: 'Study', desc: 'Timed FBISE-style papers', icon: Timer },
   { id: 'english', name: 'English Course', group: 'Study', desc: 'Grammar · vocab · RC roadmap', icon: Languages },
+  { id: 'lingua', name: 'Lingua', group: 'Learning & Cyber', desc: `${LINGUA_POPULAR_COUNT} popular · ${LINGUA_RARE_COUNT} rare languages · phrasebook & quiz`, icon: Languages },
   { id: 'studyhub', name: 'Study Hub', group: 'Study', desc: 'ICS · SQL · logic · Python · Fibonacci', icon: Cpu },
   { id: 'mathlab', name: 'Math Lab', group: 'Study', desc: 'Vedic tricks · drills · grapher', icon: Sigma },
   { id: 'physicslab', name: 'Physics Lab', group: 'Study', desc: 'Motion · electricity · waves · modern physics calculators', icon: Atom },

@@ -20,6 +20,7 @@ import { VOCAB } from '@/data/subjects/learn';
 import { TEMPLATES } from '@/data/knowledge/writing';
 import { LEARNING_PATHS } from '@/data/knowledge/learningPaths';
 import { SKILL_TRACKS } from '@/data/knowledge/skillsData';
+import { LINGUA_LANGUAGES } from '@/data/knowledge/linguaData';
 
 export type SearchKind = 'module' | 'content' | 'note' | 'action';
 export interface SearchDocument {
@@ -107,6 +108,7 @@ export function buildSearchIndex(): SearchDocument[] {
   addRecords(docs, 'writinglab', 'Writing Template', TEMPLATES as unknown[], 100);
   addRecords(docs, 'learningpaths', 'Learning Path', LEARNING_PATHS as unknown[], 50);
   addRecords(docs, 'skills', 'Skill Track', SKILL_TRACKS as unknown[], 50);
+  addRecords(docs, 'lingua', 'Language', LINGUA_LANGUAGES as unknown[], 50);
 
   const notes = lsGet<Array<{ id?: string; kind?: string; text?: string; items?: Array<{ t?: string; done?: boolean }>; pinned?: boolean }>>('nova_stickies', []);
   notes.forEach((note, index) => {

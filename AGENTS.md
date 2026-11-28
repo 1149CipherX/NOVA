@@ -315,6 +315,8 @@
     - Added KaTeX-enriched STEM & HSSC-II MCQs, short/long questions, worked Solved Answers, Starter Flashcards, Formulas, Glossary terms, Facts, Quotes, GK briefs/capitals/MCQs, Riddles, Books, Careers, Cyber techniques, Psychology effects/biases, and Ethics items across all major sections.
   - **WebView Online Reliability Upgrades (`online.ts`, `netClient.ts`, `WorldDesk.tsx`, `Browser.tsx`, `ArroxyDownloader.tsx`):**
     - Added automatic offline-recovery latching (`bootWorldDesk(force)` + online reconnect retry), Islamabad weather city preset, city-local sunrise/sunset time formatting, Wikipedia REST In-the-News fallback when `rss2json` throttles, `WIKI_LANGS` switcher (`English` / `اردو` / `Simple`) with RTL support + random article button in `WorldDesk`, CORS-open DuckDuckGo + Wikipedia WebView Search Reader inside `Browser.tsx` (fixing `duckduckgo.com refused to connect.`), and clearer Turnstile + YT Playlist routing inside `ArroxyDownloader.tsx`.
+  - **Lingua Studio (`Lingua.tsx`, `src/data/knowledge/linguaData.ts`, `registry.ts`, `search.ts`, `storage.ts`):**
+    - Added offline-first **Lingua** language-basics module with **Popular (`8`)** (`Arabic`, `Spanish`, `French`, `Mandarin Chinese`, `Japanese`, `German`, `Turkish`, `Korean`) and **Rare & Heritage (`8`)** (`Burushaski`, `Kalasha`, `Balti`, `Sanskrit`, `Latin`, `Basque`, `Welsh`, `Icelandic`) modes (`160` total phrases), phonetic toggle, Sound & Script cards, WebView-safe speech button, SRS flashcard saving (`nova_srs_cards`), mastered progress tracking (`nova_lingua_progress`), and interactive Quiz Arena (`59` modules / `59` lazy routes).
 
 ---
 

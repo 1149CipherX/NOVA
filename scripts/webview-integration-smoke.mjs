@@ -888,6 +888,15 @@ try {
   await page.getByRole('button', { name: /Open Playlist in YouTube Music/i }).waitFor({ timeout: 4000 });
   await page.getByRole('button', { name: 'Stop YouTube audio', exact: true }).click();
 
+  // Lingua Module: Popular & Rare Languages, Phrasebook + Quiz Arena
+  await page.evaluate(() => { location.hash = 'lingua'; });
+  await page.getByRole('button', { name: /Rare \(8\)/i }).click();
+  await page.getByRole('button', { name: /Burushaski/i }).first().click();
+  await page.getByText(/Hunza, Nagar/i).first().waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /Mark Peace/i }).first().click();
+  await page.getByRole('button', { name: 'Quiz Arena' }).click();
+  await page.getByText(/Question 1 \/ 8/i).waitFor({ timeout: 4000 });
+
   assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);
   console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, Exam Season Modes & Web Search, KaTeX math rendering & YT audio-only playlists, notification media controls, .ics alarms & Study visuals verified.`);
 } finally {

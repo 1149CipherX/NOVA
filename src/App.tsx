@@ -35,6 +35,7 @@ const REGISTRY: Record<string, Lazy> = {
   studylibrary: L(import('@/modules/StudyLibrary')),
   exam: L(import('@/modules/Exam')),
   english: L(import('@/modules/EnglishLab'), 'EnglishLab'),
+  lingua: L(import('@/modules/Lingua')),
   studyhub: L(import('@/modules/StudyExtra'), 'StudyHub'),
   mathlab: L(import('@/modules/StudyExtra'), 'MathLab'),
   physicslab: L(import('@/modules/PhysicsLab'), 'PhysicsLab'),

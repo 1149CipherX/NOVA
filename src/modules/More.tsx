@@ -8,7 +8,7 @@ import { Btn, ModuleShell, Section, type ModuleProps } from '@/components/ui';
 const STUDY_SECTIONS: { title: string; ids: string[] }[] = [
   { title: 'Subjects & Revision', ids: ['subjects', 'graphexplainer', 'review', 'studylibrary', 'exam', 'examprep', 'planner', 'customize'] },
   { title: 'ICS Sciences & Practice Labs', ids: ['mathlab', 'physicslab', 'formulas', 'speedcalc', 'studyhub', 'pythonlab', 'terminal', 'network', 'toolbox'] },
-  { title: 'Riddles, Skills & Exam Support', ids: ['skills', 'brainteasers', 'psych', 'english', 'writinglab', 'docs', 'glossary', 'timelines', 'gk', 'worldmap', 'typing', 'books', 'quickquiz', 'dailyquest', 'learningpaths', 'achievements', 'cyber', 'ethics', 'links', 'quran', 'notes', 'system', 'lifeos', 'careers', 'future'] },
+  { title: 'Riddles, Skills & Exam Support', ids: ['skills', 'lingua', 'brainteasers', 'psych', 'english', 'writinglab', 'docs', 'glossary', 'timelines', 'gk', 'worldmap', 'typing', 'books', 'quickquiz', 'dailyquest', 'learningpaths', 'achievements', 'cyber', 'ethics', 'links', 'quran', 'notes', 'system', 'lifeos', 'careers', 'future'] },
 ];
 
 const TOOLS_SECTIONS: { title: string; ids: string[] }[] = [
