@@ -862,6 +862,17 @@ try {
   });
   assert.ok(ytHostCheck && ytHostCheck.referrerPolicy === 'strict-origin-when-cross-origin', `Expected strict-origin-when-cross-origin referrerPolicy (fixes Error 153), got ${JSON.stringify(ytHostCheck)}`);
   assert.ok(ytHostCheck.clipW <= 2 && ytHostCheck.clipH <= 2, `Expected clipped 1x1 audio-only container, got ${JSON.stringify(ytHostCheck)}`);
+  // Verify Error 153 automatically upgrades to the HTTPS WebView relay
+  await page.evaluate(() => {
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: 'https://www.youtube.com',
+      data: JSON.stringify({ event: 'onError', info: 153 }),
+    }));
+  });
+  await page.waitForFunction(() => {
+    const src = document.querySelector('iframe[title^="Background YouTube audio"]')?.getAttribute('src') || '';
+    return src.includes('yt-audio-relay.html');
+  }, null, { timeout: 4000 });
   // Verify Error 150 handler gracefully clears Playing state & exposes recovery link
   await page.evaluate(() => {
     window.dispatchEvent(new MessageEvent('message', {

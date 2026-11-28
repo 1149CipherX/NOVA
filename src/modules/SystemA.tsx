@@ -39,6 +39,9 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   useEffect(() => {
     if (target === 'yt') setMediaTab('yt');
   }, [target]);
+  useEffect(() => {
+    if (mediaTab === 'yt' && yt.online) ytMusic.prewarm();
+  }, [mediaTab, yt.online]);
   const s = useMediaState();
   const tracks = getTracks();
   const hostRef = useRef<HTMLDivElement>(null);

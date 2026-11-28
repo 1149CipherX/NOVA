@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>NOVA YouTube Audio Relay</title>
+</head>
+<body style="margin:0;padding:0;background:#000;overflow:hidden;">
+<script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  var rawList = (params.get('list') || '').replace(/[^A-Za-z0-9_-]/g, '');
+  var autoplay = params.get('autoplay') === '0' ? '0' : '1';
+  var f = document.createElement('iframe');
+  f.id = 'yt';
+  f.width = '240';
+  f.height = '160';
+  f.allow = 'autoplay; encrypted-media';
+  f.referrerPolicy = 'strict-origin-when-cross-origin';
+  f.style.border = '0';
+  f.src = 'https://www.youtube.com/embed/videoseries?list=' + encodeURIComponent(rawList)
+    + '&autoplay=' + autoplay + '&enablejsapi=1&playsinline=1&rel=0&loop=1&origin='
+    + encodeURIComponent(location.origin);
+  document.body.appendChild(f);
+
+  var pump = null;
+  function sendListen() {
+    try {
+      if (f.contentWindow) {
+        f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'nova-yt-relay' }), '*');
+      }
+    } catch (e) {}
+  }
+
+  f.addEventListener('load', function () {
+    sendListen();
+    if (pump) clearInterval(pump);
+    var tries = 0;
+    pump = setInterval(function () {
+      tries += 1;
+      sendListen();
+      if (tries >= 24) {
+        clearInterval(pump);
+        pump = null;
+      }
+    }, 300);
+  });
+
+  window.addEventListener('message', function (ev) {
+    if (f.contentWindow && ev.source === f.contentWindow) {
+      try { window.parent.postMessage(ev.data, '*'); } catch (e) {}
+      return;
+    }
+    if (ev.source === window.parent && f.contentWindow) {
+      try {
+        var msg = typeof ev.data === 'string' && ev.data.charAt(0) === '{' ? JSON.parse(ev.data) : null;
+        if (msg && msg.novaRelayCmd === 'switchList' && msg.list) {
+          var nextId = String(msg.list).replace(/[^A-Za-z0-9_-]/g, '');
+          f.contentWindow.postMessage(JSON.stringify({
+            event: 'command',
+            func: 'loadPlaylist',
+            args: [{ list: nextId, listType: 'playlist', index: 0 }]
+          }), '*');
+          return;
+        }
+      } catch (e) {}
+      try { f.contentWindow.postMessage(ev.data, '*'); } catch (e) {}
+    }
+  });
+})();
+</script>
+</body>
+</html>

@@ -3,6 +3,10 @@
 // Streams audio from embed-verified or custom YouTube / YouTube Music playlists
 // inside an invisible clipped 240x160 embed host (no visible video frame) so
 // music plays continuously while navigating NOVA when online.
+// On `file://` Android WebView origins (AppMint / WebToApk), automatically
+// routes playback through the HTTPS GitHub Pages relay so YouTube receives a
+// valid HTTPS embedder Referer (eliminating Error 153) and keeps a prewarmed
+// player ready so taps trigger audio within the WebView user gesture.
 // ═════════════════════════════════════════════════════════════════════════════
 import { Pause, Play, Radio, SkipBack, SkipForward, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -18,6 +22,13 @@ export interface YtPlaylistItem {
   author?: string;
   url: string;
   custom?: boolean;
+}
+
+export const YT_WEBVIEW_RELAY_URL = 'https://1149cipherx.github.io/NOVA/yt-audio-relay.html';
+
+export function needsYtWebviewRelay(): boolean {
+  if (typeof window === 'undefined') return false;
+  return !/^https?:$/.test(window.location.protocol);
 }
 
 /** Curated playlists verified via headless Chromium embed check (`playerState: 1`, `err: []`). */
@@ -117,6 +128,9 @@ export interface YtPlayerState {
   playlist: YtPlaylistItem | null;
   playing: boolean;
   ready: boolean;
+  prewarmed: boolean;
+  useRelay: boolean;
+  embedListId: string;
   shuffle: boolean;
   volume: number;
   trackTitle: string;
@@ -135,6 +149,9 @@ class YtAudioController {
   playlist: YtPlaylistItem | null = null;
   playing = false;
   ready = false;
+  prewarmed = false;
+  useRelay = needsYtWebviewRelay();
+  embedListId = YT_DEFAULT_PLAYLISTS[0].id;
   shuffle = false;
   volume = 85;
   trackTitle = '';
@@ -150,6 +167,7 @@ class YtAudioController {
   iframeEl: HTMLIFrameElement | null = null;
   private listeners = new Set<() => void>();
   private handshakeTimer: number | null = null;
+  private connectTimeout: number | null = null;
   private sleepTimer: number | null = null;
   private errorRetries = 0;
 
@@ -163,7 +181,7 @@ class YtAudioController {
         this.online = false;
         this.playing = false;
         this.ready = false;
-        this.clearHandshake();
+        this.clearTimers();
         this.emit();
       });
       window.addEventListener('nova:local-media-play', () => {
@@ -187,6 +205,9 @@ class YtAudioController {
       playlist: this.playlist,
       playing: this.playing,
       ready: this.ready,
+      prewarmed: this.prewarmed,
+      useRelay: this.useRelay,
+      embedListId: this.embedListId,
       shuffle: this.shuffle,
       volume: this.volume,
       trackTitle: this.trackTitle,
@@ -209,32 +230,49 @@ class YtAudioController {
     }
   }
 
-  private postCmd(func: string, args: unknown[] = []) {
+  private clearConnectTimeout() {
+    if (this.connectTimeout !== null) {
+      window.clearTimeout(this.connectTimeout);
+      this.connectTimeout = null;
+    }
+  }
+
+  private clearTimers() {
+    this.clearHandshake();
+    this.clearConnectTimeout();
+  }
+
+  private postRaw(payload: unknown) {
     try {
-      this.iframeEl?.contentWindow?.postMessage(
-        JSON.stringify({ event: 'command', func, args }),
-        '*',
-      );
+      this.iframeEl?.contentWindow?.postMessage(JSON.stringify(payload), '*');
     } catch { /* ignore postMessage restrictions */ }
+  }
+
+  private postCmd(func: string, args: unknown[] = []) {
+    this.postRaw({ event: 'command', func, args });
   }
 
   private flushReadySettings() {
     this.postCmd('setVolume', [this.volume]);
     if (this.shuffle) this.postCmd('setShuffle', [true]);
-    if (this.playing) this.postCmd('playVideo');
+    if (this.playlist && this.playing) this.postCmd('playVideo');
+  }
+
+  /** Pre-mounts the silent embed host on entering YT Playlists so Android WebView user-gesture playback runs inside clicks. */
+  prewarm() {
+    if (this.prewarmed || !isOnlineNow()) return;
+    this.prewarmed = true;
+    this.useRelay = needsYtWebviewRelay() || this.useRelay;
+    if (!this.playlist) {
+      this.embedListId = YT_DEFAULT_PLAYLISTS[0].id;
+    }
+    this.emit();
   }
 
   initBridge() {
-    this.clearHandshake();
+    this.clearTimers();
     this.ready = false;
-    const sendHello = () => {
-      try {
-        this.iframeEl?.contentWindow?.postMessage(
-          JSON.stringify({ event: 'listening', id: 'nova-yt-audio' }),
-          '*',
-        );
-      } catch { /* ignore */ }
-    };
+    const sendHello = () => this.postRaw({ event: 'listening', id: 'nova-yt-audio' });
     sendHello();
     let tries = 0;
     this.handshakeTimer = window.setInterval(() => {
@@ -245,30 +283,60 @@ class YtAudioController {
       }
       sendHello();
     }, 300);
+
+    if (this.playlist) {
+      this.connectTimeout = window.setTimeout(() => {
+        if (this.playlist && !this.ready && !this.error) {
+          this.playing = false;
+          this.error = this.useRelay
+            ? 'YouTube WebView relay did not respond in time. Check internet/GitHub Pages relay or open directly in YouTube Music.'
+            : 'YouTube embed timed out. Check connection or open directly in YouTube Music.';
+          this.emit();
+        }
+      }, 10000);
+    }
   }
 
   private handlePlaybackError(code: number | string) {
-    this.clearHandshake();
+    this.clearTimers();
     const numeric = typeof code === 'number' ? code : (code === 'auth' ? 150 : 0);
-    // Try skipping to next track when an individual video inside a playlist is unembeddable (100/101/150)
+
+    // If direct embed throws Error 153 inside a WebView/restricted origin, switch seamlessly to the HTTPS relay!
+    if ((numeric === 153 || code === 'embedder.identity.missing.referrer') && !this.useRelay && this.playlist) {
+      this.useRelay = true;
+      this.ready = false;
+      this.error = null;
+      this.loadNonce += 1;
+      this.emit();
+      return;
+    }
+
     if ((numeric === 100 || numeric === 101 || numeric === 150) && this.trackCount > 1 && this.errorRetries < 3) {
       this.errorRetries += 1;
       this.postCmd('nextVideo');
       return;
     }
+
     this.playing = false;
     this.error =
       numeric === 153 || code === 'embedder.identity.missing.referrer'
-        ? 'Embedded stream blocked by this environment (Error 153). Tap “Open in YT Music” below to listen.'
+        ? 'Embedded stream blocked by this environment (Error 153). Tap “Open Playlist in YouTube Music” below to listen.'
         : numeric === 101 || numeric === 150 || code === 'auth'
-          ? 'This playlist or its tracks disable third-party embedding (Error 150). Try an NCS / Lofi preset or open it directly in YT Music.'
+          ? 'This playlist or track disables third-party embedding (Error 150). Try an Lofi Girl / NCS preset or open in YT Music.'
           : 'Unable to stream this playlist audio right now (Error ' + String(code) + '). Check connection or open externally.';
     toast('YouTube playlist could not embed', { body: this.error });
     this.emit();
   }
 
   handleMessage(ev: MessageEvent) {
-    if (typeof ev.origin === 'string' && !/^https:\/\/(?:www\.|music\.)?youtube(?:-nocookie)?\.com$/i.test(ev.origin)) return;
+    if (typeof ev.origin === 'string') {
+      let relayOrigin = '';
+      try { relayOrigin = new URL(YT_WEBVIEW_RELAY_URL).origin; } catch { /* ignore */ }
+      const allowed =
+        ev.origin === relayOrigin ||
+        /^https:\/\/(?:www\.|music\.)?youtube(?:-nocookie)?\.com$/i.test(ev.origin);
+      if (!allowed) return;
+    }
     if (typeof ev.data !== 'string' || !ev.data.startsWith('{')) return;
     try {
       const msg = JSON.parse(ev.data) as {
@@ -285,13 +353,14 @@ class YtAudioController {
 
       if (msg.event === 'onReady') {
         this.ready = true;
-        this.clearHandshake();
+        this.clearTimers();
         this.flushReadySettings();
         this.emit();
         return;
       }
 
       if (msg.event === 'onError') {
+        if (!this.playlist) return;
         const code = typeof msg.info === 'number' || typeof msg.info === 'string' ? msg.info : 150;
         this.handlePlaybackError(code);
         return;
@@ -302,9 +371,13 @@ class YtAudioController {
         let changed = false;
         if (!this.ready) {
           this.ready = true;
-          this.clearHandshake();
+          this.clearTimers();
           this.flushReadySettings();
           changed = true;
+        }
+        if (!this.playlist) {
+          if (changed) this.emit();
+          return;
         }
         const errCode = info.videoData?.errorCode;
         if (errCode) {
@@ -369,24 +442,43 @@ class YtAudioController {
       return;
     }
     this.pauseLocalAndAnnounce();
-    const same = this.playlist?.id === item.id;
+    this.prewarmed = true;
+    this.useRelay = needsYtWebviewRelay() || this.useRelay;
+    const sameLoaded = this.embedListId === item.id && this.ready;
     this.playlist = item;
     this.online = true;
     this.error = null;
     this.errorRetries = 0;
-    if (!same || !this.ready) {
-      this.trackTitle = item.title;
-      this.trackAuthor = item.author || 'YouTube Audio Stream';
-      this.playlistIndex = 0;
-      this.trackCount = 0;
-      this.currentTime = 0;
-      this.duration = 0;
-      this.ready = false;
-      this.loadNonce += 1;
-    }
     this.playing = true;
+
+    if (sameLoaded) {
+      // Same playlist already cued/ready inside iframe -> trigger synchronously within click gesture
+      this.postCmd('setVolume', [this.volume]);
+      this.postCmd('playVideo');
+      this.emit();
+      return;
+    }
+
+    this.trackTitle = item.title;
+    this.trackAuthor = item.author || 'YouTube Audio Stream';
+    this.playlistIndex = 0;
+    this.trackCount = 0;
+    this.currentTime = 0;
+    this.duration = 0;
+    this.embedListId = item.id;
+
+    if (this.useRelay && this.ready && this.iframeEl) {
+      // Reuse prewarmed WebView relay iframe so playback preserves click gesture
+      this.postRaw({ novaRelayCmd: 'switchList', list: item.id });
+      this.postCmd('setVolume', [this.volume]);
+      this.postCmd('playVideo');
+      this.emit();
+      return;
+    }
+
+    this.ready = false;
+    this.loadNonce += 1;
     this.emit();
-    if (same && this.ready) this.postCmd('playVideo');
   }
 
   toggle() {
@@ -396,12 +488,11 @@ class YtAudioController {
       return;
     }
     if (this.error) {
-      // Retry clean reload when recovering from an error state
-      this.loadNonce += 1;
       this.error = null;
       this.errorRetries = 0;
       this.ready = false;
       this.playing = true;
+      this.loadNonce += 1;
       this.emit();
       return;
     }
@@ -488,11 +579,12 @@ class YtAudioController {
   }
 
   stop() {
-    this.clearHandshake();
+    this.clearTimers();
     this.setSleep(null);
     this.postCmd('stopVideo');
     this.playlist = null;
     this.playing = false;
+    this.prewarmed = false;
     this.ready = false;
     this.error = null;
     this.errorRetries = 0;
@@ -532,8 +624,11 @@ export function useYtMusicState(): YtPlayerState {
   return snap;
 }
 
-export function buildYtAudioEmbedUrl(playlistId: string): string {
-  const base = `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(playlistId)}&autoplay=1&enablejsapi=1&playsinline=1&rel=0&loop=1`;
+export function buildYtAudioEmbedUrl(playlistId: string, useRelay = false, autoplay = true): string {
+  if (useRelay) {
+    return `${YT_WEBVIEW_RELAY_URL}?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}`;
+  }
+  const base = `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}&enablejsapi=1&playsinline=1&rel=0&loop=1`;
   try {
     if (typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)) {
       return `${base}&origin=${encodeURIComponent(window.location.origin)}`;
@@ -542,7 +637,7 @@ export function buildYtAudioEmbedUrl(playlistId: string): string {
   return base;
 }
 
-/** Clipped invisible 240x160 audio-only YouTube embed host mounted at Shell level so songs play reliably without showing any video. */
+/** Clipped invisible 240x160 audio-only YouTube embed host mounted at Shell level so songs play reliably across WebView & web without showing any video. */
 export function YtMusicBackgroundHost() {
   const s = useYtMusicState();
   const ref = useRef<HTMLIFrameElement>(null);
@@ -553,12 +648,16 @@ export function YtMusicBackgroundHost() {
     return () => window.removeEventListener('message', onMsg);
   }, []);
 
+  const active = s.online && (Boolean(s.playlist) || s.prewarmed);
   useEffect(() => {
     ytMusic.iframeEl = ref.current;
     return () => { ytMusic.iframeEl = null; };
-  }, [s.playlist?.id, s.loadNonce]);
+  }, [active, s.useRelay, s.embedListId, s.loadNonce]);
 
-  if (!s.playlist || !s.online) return null;
+  if (!active) return null;
+
+  const autoplay = Boolean(s.playlist && s.playing);
+  const frameKey = s.useRelay ? `relay-${s.loadNonce}` : `yt-${s.embedListId}-${s.loadNonce}`;
 
   return (
     <div
@@ -567,9 +666,9 @@ export function YtMusicBackgroundHost() {
     >
       <iframe
         ref={ref}
-        key={`${s.playlist.id}-${s.loadNonce}`}
-        title={`Background YouTube audio: ${s.playlist.title}`}
-        src={buildYtAudioEmbedUrl(s.playlist.id)}
+        key={frameKey}
+        title={`Background YouTube audio: ${s.playlist?.title || 'Prewarmed'}`}
+        src={buildYtAudioEmbedUrl(s.embedListId, s.useRelay, autoplay)}
         width={240}
         height={160}
         allow="autoplay; encrypted-media"
