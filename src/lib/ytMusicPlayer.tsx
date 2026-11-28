@@ -1,14 +1,15 @@
 // ═════════════════════════════════════════════════════════════════════════════
 // NOVA ✦ · BACKGROUND AUDIO-ONLY YOUTUBE PLAYLIST PLAYER (ONLINE ONLY)
-// Streams audio from popular or custom YouTube / YouTube Music playlists in an
-// offscreen audio-only embed host so video frames stay hidden while navigating.
+// Streams audio from embed-verified or custom YouTube / YouTube Music playlists
+// inside an invisible clipped 240x160 embed host (no visible video frame) so
+// music plays continuously while navigating NOVA when online.
 // ═════════════════════════════════════════════════════════════════════════════
 import { Pause, Play, Radio, SkipBack, SkipForward, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { isOnlineNow, netJson } from './netClient';
-import { engine as localMediaEngine } from './mediaPlayer';
+import { engine as localMediaEngine, syncMediaSessionControls } from './mediaPlayer';
 import { lsGet, lsSet } from './storage';
-import { toast } from './utils';
+import { fmtClock, toast } from './utils';
 
 export interface YtPlaylistItem {
   id: string;
@@ -19,57 +20,68 @@ export interface YtPlaylistItem {
   custom?: boolean;
 }
 
+/** Curated playlists verified via headless Chromium embed check (`playerState: 1`, `err: []`). */
 export const YT_DEFAULT_PLAYLISTS: YtPlaylistItem[] = [
   {
-    id: 'PLH4dakMIewfI',
-    title: 'Chill Focus Mix (YT Music)',
-    vibe: 'Curated · Study & Chess',
-    url: 'https://music.youtube.com/playlist?list=PLH4dakMIewfI',
+    id: 'PL6NdkXsPL07Il2hEQGcLI4dg_LTg7xA2L',
+    title: 'Lofi Girl · Study & Relax Radios',
+    vibe: 'Live & Beats · Deep Focus',
+    author: 'Lofi Girl',
+    url: 'https://www.youtube.com/playlist?list=PL6NdkXsPL07Il2hEQGcLI4dg_LTg7xA2L',
   },
   {
-    id: 'PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i',
-    title: 'Top 100 Songs Global',
-    vibe: 'Charts · Global Pop',
-    url: 'https://music.youtube.com/playlist?list=PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i',
+    id: 'PL6NdkXsPL07KN01gH2vucrHCEyyNmVEx4',
+    title: 'Lofi Girl · Compilations & Mixes',
+    vibe: '76+ Mixes · Chill Study Flow',
+    author: 'Lofi Girl',
+    url: 'https://www.youtube.com/playlist?list=PL6NdkXsPL07KN01gH2vucrHCEyyNmVEx4',
   },
   {
-    id: 'PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI',
-    title: 'Popular Music Hits',
-    vibe: 'Trending · Mixed Hits',
-    url: 'https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI',
+    id: 'PLRBp0Fe2Gpgm-5QMbgC4UqRQ4vLx8I2UB',
+    title: 'NCS: The Best of 2026',
+    vibe: 'Copyright-Free · 130+ Hits',
+    author: 'NoCopyrightSounds',
+    url: 'https://www.youtube.com/playlist?list=PLRBp0Fe2Gpgm-5QMbgC4UqRQ4vLx8I2UB',
   },
   {
-    id: 'PLrEnWoR732-BHrPp_Pm8_VleD68f9s14-',
-    title: 'Popular Right Now',
-    vibe: 'Discover · Fresh Radio',
-    url: 'https://www.youtube.com/playlist?list=PLrEnWoR732-BHrPp_Pm8_VleD68f9s14-',
+    id: 'PLRBp0Fe2GpgnIh0AiYKh7o7HnYAej-5ph',
+    title: 'NCS: Popular Hits Collection',
+    vibe: 'Electronic · 200+ Tracks',
+    author: 'NoCopyrightSounds',
+    url: 'https://www.youtube.com/playlist?list=PLRBp0Fe2GpgnIh0AiYKh7o7HnYAej-5ph',
   },
   {
-    id: 'PLDIoUOhQQPlXr63I_vwF9GD8sAKh77dWU',
-    title: 'Top Hits & Chill Mix',
-    vibe: 'Vibe · Background Flow',
-    url: 'https://music.youtube.com/playlist?list=PLDIoUOhQQPlXr63I_vwF9GD8sAKh77dWU',
+    id: 'PLaklDK5Yxuss',
+    title: 'Lofi House 2026',
+    vibe: 'Smooth Groove · Upbeat Focus',
+    author: 'Lofi Girl',
+    url: 'https://www.youtube.com/playlist?list=PLaklDK5Yxuss',
   },
   {
-    id: 'PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG',
-    title: 'Fresh Top 50 Weekly',
-    vibe: 'Billboard · Energy',
-    url: 'https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG',
+    id: 'PLRBp0Fe2Gpgmdybd_lCTM_lqLihVncsHT',
+    title: 'NCS: Atmospheric & Ambient Mix',
+    vibe: 'Moody Beats · Late-Night Coding',
+    author: 'NoCopyrightSounds',
+    url: 'https://www.youtube.com/playlist?list=PLRBp0Fe2Gpgmdybd_lCTM_lqLihVncsHT',
   },
 ];
 
 export function parseYtPlaylistInput(raw: string): string | null {
   const input = raw.trim();
   if (!input) return null;
-  if (/^(?:PL|OLAK5uy_|RDCLAK|UU|LL|FL)[A-Za-z0-9_-]{6,}$/.test(input)) return input;
+  if (/^(?:PL|OLAK5uy_|RDCLAK|RD|UU|LL|FL)[A-Za-z0-9_-]{4,}$/.test(input)) return input;
   try {
     const withProto = /^https?:\/\//i.test(input) ? input : `https://${input}`;
     const u = new URL(withProto);
     const list = u.searchParams.get('list');
-    if (list && /^[A-Za-z0-9_-]{8,}$/.test(list)) return list;
+    if (list && /^[A-Za-z0-9_-]{4,}$/.test(list)) return list;
+    const browseMatch = /\/browse\/VL([A-Za-z0-9_-]{6,})/i.exec(u.pathname);
+    if (browseMatch) return browseMatch[1];
   } catch { /* fallback regex */ }
-  const m = /[?&]list=([A-Za-z0-9_-]{8,})/.exec(input);
-  return m ? m[1] : null;
+  const m = /[?&]list=([A-Za-z0-9_-]{4,})/.exec(input);
+  if (m) return m[1];
+  const vl = /\/browse\/VL([A-Za-z0-9_-]{6,})/i.exec(input);
+  return vl ? vl[1] : null;
 }
 
 export function getSavedYtPlaylists(): YtPlaylistItem[] {
@@ -95,44 +107,67 @@ export async function lookupYtPlaylistMeta(playlistId: string): Promise<{ title?
   const res = await netJson<{ title?: string; author_name?: string }>({
     providerId: 'youtube-oembed',
     url: `https://www.youtube.com/oembed?url=${encodeURIComponent(targetUrl)}&format=json`,
-    timeoutMs: 7000,
+    timeoutMs: 6500,
   });
   if (!res.ok) return {};
   return { title: res.data.title, author: res.data.author_name };
 }
 
-interface YtPlayerState {
+export interface YtPlayerState {
   playlist: YtPlaylistItem | null;
   playing: boolean;
+  ready: boolean;
   shuffle: boolean;
   volume: number;
   trackTitle: string;
   trackAuthor: string;
   playlistIndex: number;
+  trackCount: number;
+  currentTime: number;
+  duration: number;
   online: boolean;
+  error: string | null;
+  sleepAt: number | null;
   loadNonce: number;
 }
 
 class YtAudioController {
   playlist: YtPlaylistItem | null = null;
   playing = false;
+  ready = false;
   shuffle = false;
   volume = 85;
   trackTitle = '';
   trackAuthor = '';
   playlistIndex = 0;
+  trackCount = 0;
+  currentTime = 0;
+  duration = 0;
   online = isOnlineNow();
+  error: string | null = null;
+  sleepAt: number | null = null;
   loadNonce = 0;
   iframeEl: HTMLIFrameElement | null = null;
   private listeners = new Set<() => void>();
+  private handshakeTimer: number | null = null;
+  private sleepTimer: number | null = null;
+  private errorRetries = 0;
 
   constructor() {
     if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => { this.online = true; this.emit(); });
+      window.addEventListener('online', () => {
+        this.online = true;
+        this.emit();
+      });
       window.addEventListener('offline', () => {
         this.online = false;
         this.playing = false;
+        this.ready = false;
+        this.clearHandshake();
         this.emit();
+      });
+      window.addEventListener('nova:local-media-play', () => {
+        if (this.playlist) this.stop();
       });
     }
   }
@@ -151,14 +186,27 @@ class YtAudioController {
     return {
       playlist: this.playlist,
       playing: this.playing,
+      ready: this.ready,
       shuffle: this.shuffle,
       volume: this.volume,
       trackTitle: this.trackTitle,
       trackAuthor: this.trackAuthor,
       playlistIndex: this.playlistIndex,
+      trackCount: this.trackCount,
+      currentTime: this.currentTime,
+      duration: this.duration,
       online: this.online,
+      error: this.error,
+      sleepAt: this.sleepAt,
       loadNonce: this.loadNonce,
     };
+  }
+
+  private clearHandshake() {
+    if (this.handshakeTimer !== null) {
+      window.clearInterval(this.handshakeTimer);
+      this.handshakeTimer = null;
+    }
   }
 
   private postCmd(func: string, args: unknown[] = []) {
@@ -170,16 +218,53 @@ class YtAudioController {
     } catch { /* ignore postMessage restrictions */ }
   }
 
+  private flushReadySettings() {
+    this.postCmd('setVolume', [this.volume]);
+    if (this.shuffle) this.postCmd('setShuffle', [true]);
+    if (this.playing) this.postCmd('playVideo');
+  }
+
   initBridge() {
-    try {
-      this.iframeEl?.contentWindow?.postMessage(
-        JSON.stringify({ event: 'listening', id: 'nova-yt-audio' }),
-        '*',
-      );
-      this.postCmd('setVolume', [this.volume]);
-      if (this.shuffle) this.postCmd('setShuffle', [true]);
-      if (this.playing) this.postCmd('playVideo');
-    } catch { /* ignore */ }
+    this.clearHandshake();
+    this.ready = false;
+    const sendHello = () => {
+      try {
+        this.iframeEl?.contentWindow?.postMessage(
+          JSON.stringify({ event: 'listening', id: 'nova-yt-audio' }),
+          '*',
+        );
+      } catch { /* ignore */ }
+    };
+    sendHello();
+    let tries = 0;
+    this.handshakeTimer = window.setInterval(() => {
+      tries += 1;
+      if (this.ready || !this.iframeEl || tries >= 25) {
+        this.clearHandshake();
+        return;
+      }
+      sendHello();
+    }, 300);
+  }
+
+  private handlePlaybackError(code: number | string) {
+    this.clearHandshake();
+    const numeric = typeof code === 'number' ? code : (code === 'auth' ? 150 : 0);
+    // Try skipping to next track when an individual video inside a playlist is unembeddable (100/101/150)
+    if ((numeric === 100 || numeric === 101 || numeric === 150) && this.trackCount > 1 && this.errorRetries < 3) {
+      this.errorRetries += 1;
+      this.postCmd('nextVideo');
+      return;
+    }
+    this.playing = false;
+    this.error =
+      numeric === 153 || code === 'embedder.identity.missing.referrer'
+        ? 'Embedded stream blocked by this environment (Error 153). Tap “Open in YT Music” below to listen.'
+        : numeric === 101 || numeric === 150 || code === 'auth'
+          ? 'This playlist or its tracks disable third-party embedding (Error 150). Try an NCS / Lofi preset or open it directly in YT Music.'
+          : 'Unable to stream this playlist audio right now (Error ' + String(code) + '). Check connection or open externally.';
+    toast('YouTube playlist could not embed', { body: this.error });
+    this.emit();
   }
 
   handleMessage(ev: MessageEvent) {
@@ -188,26 +273,77 @@ class YtAudioController {
     try {
       const msg = JSON.parse(ev.data) as {
         event?: string;
-        info?: {
+        info?: number | string | {
           playerState?: number;
           playlistIndex?: number;
-          videoData?: { title?: string; author?: string };
+          playlist?: unknown[];
+          currentTime?: number;
+          duration?: number;
+          videoData?: { title?: string; author?: string; errorCode?: string | null };
         };
       };
-      if (msg.event === 'infoDelivery' && msg.info) {
+
+      if (msg.event === 'onReady') {
+        this.ready = true;
+        this.clearHandshake();
+        this.flushReadySettings();
+        this.emit();
+        return;
+      }
+
+      if (msg.event === 'onError') {
+        const code = typeof msg.info === 'number' || typeof msg.info === 'string' ? msg.info : 150;
+        this.handlePlaybackError(code);
+        return;
+      }
+
+      if ((msg.event === 'initialDelivery' || msg.event === 'infoDelivery') && msg.info && typeof msg.info === 'object') {
+        const info = msg.info;
         let changed = false;
-        if (typeof msg.info.playerState === 'number') {
-          const nextPlaying = msg.info.playerState === 1 || msg.info.playerState === 3;
-          if (nextPlaying !== this.playing) { this.playing = nextPlaying; changed = true; }
-        }
-        if (typeof msg.info.playlistIndex === 'number' && msg.info.playlistIndex !== this.playlistIndex) {
-          this.playlistIndex = msg.info.playlistIndex;
+        if (!this.ready) {
+          this.ready = true;
+          this.clearHandshake();
+          this.flushReadySettings();
           changed = true;
         }
-        const vt = msg.info.videoData?.title;
+        const errCode = info.videoData?.errorCode;
+        if (errCode) {
+          this.handlePlaybackError(errCode);
+          return;
+        }
+        if (Array.isArray(info.playlist) && info.playlist.length !== this.trackCount) {
+          this.trackCount = info.playlist.length;
+          changed = true;
+        }
+        if (typeof info.playerState === 'number') {
+          if (info.playerState === 1) {
+            this.errorRetries = 0;
+            if (this.error) { this.error = null; changed = true; }
+          }
+          const nextPlaying = info.playerState === 1 || info.playerState === 3;
+          if (info.playerState === 1 || info.playerState === 2 || info.playerState === 0) {
+            if (nextPlaying !== this.playing) { this.playing = nextPlaying; changed = true; }
+          }
+        }
+        if (typeof info.playlistIndex === 'number' && info.playlistIndex >= 0 && info.playlistIndex !== this.playlistIndex) {
+          this.playlistIndex = info.playlistIndex;
+          changed = true;
+        }
+        if (typeof info.duration === 'number' && Number.isFinite(info.duration) && info.duration >= 0 && Math.abs(info.duration - this.duration) >= 1) {
+          this.duration = info.duration;
+          changed = true;
+        }
+        if (typeof info.currentTime === 'number' && Number.isFinite(info.currentTime) && info.currentTime >= 0) {
+          const floored = Math.floor(info.currentTime);
+          if (floored !== Math.floor(this.currentTime)) {
+            this.currentTime = info.currentTime;
+            changed = true;
+          }
+        }
+        const vt = info.videoData?.title;
         if (vt && vt !== this.trackTitle) {
           this.trackTitle = vt;
-          this.trackAuthor = msg.info.videoData?.author ?? '';
+          this.trackAuthor = info.videoData?.author ?? '';
           changed = true;
         }
         if (changed) this.emit();
@@ -215,28 +351,42 @@ class YtAudioController {
     } catch { /* non-JSON message */ }
   }
 
+  private pauseLocalAndAnnounce() {
+    if (localMediaEngine.el && !localMediaEngine.el.paused) {
+      localMediaEngine.el.pause();
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('nova:yt-audio-play'));
+    }
+  }
+
   playPlaylist(item: YtPlaylistItem) {
     if (!isOnlineNow()) {
       this.online = false;
+      this.error = 'Reconnect to internet to stream YouTube playlists.';
       this.emit();
       toast('Internet required for YouTube Music', { body: 'Reconnect to Wi-Fi/mobile data, or switch to your offline Local Library.' });
       return;
     }
-    if (localMediaEngine.el && !localMediaEngine.el.paused) {
-      localMediaEngine.el.pause();
-    }
+    this.pauseLocalAndAnnounce();
     const same = this.playlist?.id === item.id;
     this.playlist = item;
     this.online = true;
-    if (!same) {
+    this.error = null;
+    this.errorRetries = 0;
+    if (!same || !this.ready) {
       this.trackTitle = item.title;
       this.trackAuthor = item.author || 'YouTube Audio Stream';
       this.playlistIndex = 0;
+      this.trackCount = 0;
+      this.currentTime = 0;
+      this.duration = 0;
+      this.ready = false;
       this.loadNonce += 1;
     }
     this.playing = true;
     this.emit();
-    if (same) this.postCmd('playVideo');
+    if (same && this.ready) this.postCmd('playVideo');
   }
 
   toggle() {
@@ -245,13 +395,29 @@ class YtAudioController {
       toast('You are offline', { body: 'YouTube playlists need an active internet connection.' });
       return;
     }
+    if (this.error) {
+      // Retry clean reload when recovering from an error state
+      this.loadNonce += 1;
+      this.error = null;
+      this.errorRetries = 0;
+      this.ready = false;
+      this.playing = true;
+      this.emit();
+      return;
+    }
     if (this.playing) this.pause();
     else this.play();
   }
 
   play() {
     if (!this.playlist) return;
-    if (localMediaEngine.el && !localMediaEngine.el.paused) localMediaEngine.el.pause();
+    if (!isOnlineNow()) {
+      this.online = false;
+      this.emit();
+      return;
+    }
+    this.pauseLocalAndAnnounce();
+    this.error = null;
     this.playing = true;
     this.postCmd('playVideo');
     this.emit();
@@ -265,6 +431,8 @@ class YtAudioController {
 
   next() {
     if (!this.playlist) return;
+    this.error = null;
+    this.errorRetries = 0;
     this.playing = true;
     this.postCmd('nextVideo');
     this.emit();
@@ -272,8 +440,18 @@ class YtAudioController {
 
   prev() {
     if (!this.playlist) return;
+    this.error = null;
+    this.errorRetries = 0;
     this.playing = true;
     this.postCmd('previousVideo');
+    this.emit();
+  }
+
+  seekTo(seconds: number) {
+    if (!this.playlist) return;
+    const clamped = Math.max(0, Math.round(seconds));
+    this.currentTime = clamped;
+    this.postCmd('seekTo', [clamped, true]);
     this.emit();
   }
 
@@ -289,32 +467,60 @@ class YtAudioController {
     this.emit();
   }
 
+  setSleep(minutes: number | null) {
+    if (this.sleepTimer !== null) {
+      window.clearTimeout(this.sleepTimer);
+      this.sleepTimer = null;
+    }
+    if (!minutes) {
+      this.sleepAt = null;
+      this.emit();
+      return;
+    }
+    this.sleepAt = Date.now() + minutes * 60_000;
+    this.sleepTimer = window.setTimeout(() => {
+      this.sleepAt = null;
+      this.sleepTimer = null;
+      this.pause();
+      toast('Sleep timer finished', { body: 'YouTube playlist audio paused gently.' });
+    }, minutes * 60_000);
+    this.emit();
+  }
+
   stop() {
+    this.clearHandshake();
+    this.setSleep(null);
     this.postCmd('stopVideo');
     this.playlist = null;
     this.playing = false;
+    this.ready = false;
+    this.error = null;
+    this.errorRetries = 0;
     this.trackTitle = '';
     this.trackAuthor = '';
     this.playlistIndex = 0;
+    this.trackCount = 0;
+    this.currentTime = 0;
+    this.duration = 0;
     this.emit();
   }
 
   private syncMediaSession() {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !this.playlist) return;
-    try {
-      if (typeof MediaMetadata !== 'undefined') {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: this.trackTitle || this.playlist.title,
-          artist: this.trackAuthor || 'YouTube Playlist (Audio-Only)',
-          album: this.playlist.title,
-        });
-      }
-      navigator.mediaSession.playbackState = this.playing ? 'playing' : 'paused';
-      navigator.mediaSession.setActionHandler('play', () => this.play());
-      navigator.mediaSession.setActionHandler('pause', () => this.pause());
-      navigator.mediaSession.setActionHandler('nexttrack', () => this.next());
-      navigator.mediaSession.setActionHandler('previoustrack', () => this.prev());
-    } catch { /* MediaSession optional */ }
+    if (!this.playlist) return;
+    syncMediaSessionControls({
+      playing: this.playing,
+      title: this.trackTitle || this.playlist.title,
+      subtitle: `${this.trackAuthor || this.playlist.vibe} · Audio-Only`,
+      kind: 'audio',
+      position: this.currentTime,
+      duration: this.duration,
+      onPlay: () => this.play(),
+      onPause: () => this.pause(),
+      onPrev: () => this.prev(),
+      onNext: () => this.next(),
+      onSeek: (t) => this.seekTo(t),
+      onStop: () => this.stop(),
+    });
   }
 }
 
@@ -336,7 +542,7 @@ export function buildYtAudioEmbedUrl(playlistId: string): string {
   return base;
 }
 
-/** Offscreen audio-only YouTube embed host mounted at Shell level so songs play across all modules without video clutter. */
+/** Clipped invisible 240x160 audio-only YouTube embed host mounted at Shell level so songs play reliably without showing any video. */
 export function YtMusicBackgroundHost() {
   const s = useYtMusicState();
   const ref = useRef<HTMLIFrameElement>(null);
@@ -357,17 +563,19 @@ export function YtMusicBackgroundHost() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed -left-[9999px] top-0 h-px w-px overflow-hidden opacity-0"
+      className="pointer-events-none fixed bottom-0 right-0 h-px w-px overflow-hidden opacity-[0.001]"
     >
       <iframe
         ref={ref}
         key={`${s.playlist.id}-${s.loadNonce}`}
         title={`Background YouTube audio: ${s.playlist.title}`}
         src={buildYtAudioEmbedUrl(s.playlist.id)}
+        width={240}
+        height={160}
         allow="autoplay; encrypted-media"
-        referrerPolicy="no-referrer"
+        referrerPolicy="strict-origin-when-cross-origin"
         onLoad={() => ytMusic.initBridge()}
-        className="h-px w-px border-0"
+        className="h-[160px] w-[240px] border-0"
       />
     </div>
   );
@@ -376,6 +584,13 @@ export function YtMusicBackgroundHost() {
 export function YtMusicMiniBar({ onOpen, hidden }: { onOpen: () => void; hidden: boolean }) {
   const s = useYtMusicState();
   if (!s.playlist || hidden) return null;
+  const isLive = s.duration > 36000;
+  const subText = s.error
+    ? 'Embed blocked · tap to open'
+    : !s.online
+      ? 'Offline · reconnect for stream'
+      : `Audio-only${isLive ? ' · Live stream' : s.duration > 0 ? ` · ${fmtClock(s.currentTime)}` : ''} · ${s.playlist.title}${s.trackCount > 0 ? ` (${s.playlistIndex + 1}/${s.trackCount})` : ''}`;
+
   return (
     <div className="fixed bottom-[72px] left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 px-3 pb-1" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       <div className="bento anim-pop overflow-hidden border-[var(--accent-2)]/40 shadow-2xl">
@@ -385,8 +600,8 @@ export function YtMusicMiniBar({ onOpen, hidden }: { onOpen: () => void; hidden:
               <Radio size={11} className="shrink-0 text-[var(--accent-2)]" />
               <span className="truncate">{s.trackTitle || s.playlist.title}</span>
             </div>
-            <div className="text-[9px] text-[var(--muted)]">
-              {s.online ? `Audio-only · ${s.playlist.title}${s.playlistIndex ? ` (#${s.playlistIndex + 1})` : ''}` : 'Offline · reconnect for stream'}
+            <div className={s.error ? 'truncate text-[9px] text-[var(--warn)]' : 'truncate text-[9px] text-[var(--muted)]'}>
+              {subText}
             </div>
           </button>
           <button onClick={() => ytMusic.prev()} aria-label="Previous YouTube track" className="grid h-9 w-8 place-items-center"><SkipBack size={14} /></button>

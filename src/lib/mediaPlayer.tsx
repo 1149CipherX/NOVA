@@ -380,6 +380,11 @@ class MediaEngine {
 
   constructor() {
     this.restoreLastTrack();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('nova:yt-audio-play', () => {
+        if (this.el && !this.el.paused) this.el.pause();
+      });
+    }
   }
 
   /** Restores the previously active track metadata into paused floating controls across reloads. */
@@ -446,6 +451,7 @@ class MediaEngine {
   async play(id: string) {
     const meta = getTracks().find(t => t.id === id);
     if (!meta) return;
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nova:local-media-play'));
     const blob = await get<Blob>(id, store);
     if (!blob) { toast('File missing', { body: 'This track’s media could not be found in local storage.' }); return; }
     this.unload();

@@ -844,12 +844,32 @@ try {
   await page.evaluate(() => { location.hash = 'media'; });
   await page.getByRole('button', { name: /YT Playlists/i }).click();
   await page.getByText(/Background Audio-Only YouTube Player/i).first().waitFor({ timeout: 4000 });
-  await page.getByLabel('YouTube playlist link or ID').fill('https://music.youtube.com/playlist?list=PLH4dakMIewfI');
-  await page.getByLabel('Custom playlist name').fill('Hehe Chess Mix');
+  await page.getByText('Lofi Girl · Study & Relax Radios').first().waitFor({ timeout: 4000 });
+  await page.getByLabel('YouTube playlist link or ID').fill('https://music.youtube.com/browse/VLPL6NdkXsPL07KN01gH2vucrHCEyyNmVEx4');
+  await page.getByLabel('Custom playlist name').fill('Browse VL Focus Mix');
   await page.getByRole('button', { name: /Add & Play/i }).click();
   await page.getByRole('button', { name: 'Stop YouTube audio', exact: true }).waitFor({ timeout: 4000 });
-  const ytFrameBox = await page.locator('iframe[src*="youtube"]').first().boundingBox();
-  assert.ok(ytFrameBox && ytFrameBox.x < -100, `Expected offscreen audio-only YT iframe (no visible video), got ${JSON.stringify(ytFrameBox)}`);
+  const ytHostCheck = await page.evaluate(() => {
+    const f = document.querySelector('iframe[src*="youtube"]');
+    if (!f) return null;
+    const p = f.parentElement?.getBoundingClientRect();
+    return {
+      referrerPolicy: f.getAttribute('referrerpolicy') || f.referrerPolicy,
+      src: f.getAttribute('src') || '',
+      clipW: p ? Math.round(p.width) : -1,
+      clipH: p ? Math.round(p.height) : -1,
+    };
+  });
+  assert.ok(ytHostCheck && ytHostCheck.referrerPolicy === 'strict-origin-when-cross-origin', `Expected strict-origin-when-cross-origin referrerPolicy (fixes Error 153), got ${JSON.stringify(ytHostCheck)}`);
+  assert.ok(ytHostCheck.clipW <= 2 && ytHostCheck.clipH <= 2, `Expected clipped 1x1 audio-only container, got ${JSON.stringify(ytHostCheck)}`);
+  // Verify Error 150 handler gracefully clears Playing state & exposes recovery link
+  await page.evaluate(() => {
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: 'https://www.youtube.com',
+      data: JSON.stringify({ event: 'onError', info: 150 }),
+    }));
+  });
+  await page.getByRole('button', { name: /Open Playlist in YouTube Music/i }).waitFor({ timeout: 4000 });
   await page.getByRole('button', { name: 'Stop YouTube audio', exact: true }).click();
 
   assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);

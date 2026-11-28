@@ -5,7 +5,7 @@ import {
   getSavedYtPlaylists, lookupYtPlaylistMeta, parseYtPlaylistInput, removeCustomYtPlaylist,
   saveCustomYtPlaylist, useYtMusicState, YT_DEFAULT_PLAYLISTS, ytMusic, type YtPlaylistItem,
 } from '@/lib/ytMusicPlayer';
-import { detectAndroidCapabilities, lockOrientationNative } from '@/lib/androidBridge';
+import { detectAndroidCapabilities, lockOrientationNative, openExternalUrl } from '@/lib/androidBridge';
 import { getSettings, saveSettings } from '@/lib/storage';
 import { UNIVERSITIES, AID_CHECKLIST } from '@/data/knowledge/knowledge';
 import { fmtBytes, fmtClock, haptic, timeAgo, toast, weekKey, dayKey } from '@/lib/utils';
@@ -33,8 +33,12 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   const yt = useYtMusicState();
   const [ytUrl, setYtUrl] = useState('');
   const [ytLabel, setYtLabel] = useState('');
+  const [ytSleepMin, setYtSleepMin] = useState(0);
   const [customYtLists, setCustomYtLists] = useState<YtPlaylistItem[]>(() => getSavedYtPlaylists());
   const [addingYt, setAddingYt] = useState(false);
+  useEffect(() => {
+    if (target === 'yt') setMediaTab('yt');
+  }, [target]);
   const s = useMediaState();
   const tracks = getTracks();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -170,8 +174,37 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
               <div className="mt-3 rounded-xl border border-[var(--accent-2)]/35 bg-black/25 p-3">
                 <p className="truncate text-[13px] font-bold">{yt.trackTitle || yt.playlist.title}</p>
                 <p className="text-[10px] text-[var(--muted)]">
-                  {yt.trackAuthor || yt.playlist.vibe} · Track #{yt.playlistIndex + 1}
+                  {yt.trackAuthor || yt.playlist.vibe} · Track #{yt.playlistIndex + 1}{yt.trackCount > 0 ? ` of ${yt.trackCount}` : ''}{!yt.ready && !yt.error ? ' · Connecting…' : ''}
                 </p>
+                {yt.error && (
+                  <div role="alert" className="mt-2 rounded-lg border border-[var(--warn)]/40 bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] p-2 text-[10px] text-[var(--warn)]">
+                    <p>{yt.error}</p>
+                    <button
+                      type="button"
+                      onClick={() => void openExternalUrl(yt.playlist!.url)}
+                      className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-[var(--warn)]/40 bg-black/25 px-2 py-1 text-[9.5px] font-bold text-[var(--ink)]"
+                    >
+                      <Link2 size={11} /> Open Playlist in YouTube Music
+                    </button>
+                  </div>
+                )}
+                {yt.duration > 0 && yt.duration <= 36000 && (
+                  <div className="mt-2">
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.floor(yt.duration)}
+                      value={Math.min(Math.floor(yt.duration), Math.floor(yt.currentTime))}
+                      aria-label="Seek YouTube track"
+                      onChange={e => ytMusic.seekTo(Number(e.target.value))}
+                      className="w-full"
+                    />
+                    <div className="flex justify-between text-[9px] text-[var(--muted)] tabular">
+                      <span>{fmtClock(yt.currentTime)}</span>
+                      <span>{fmtClock(yt.duration)}</span>
+                    </div>
+                  </div>
+                )}
                 <div className="mt-2.5 flex items-center justify-center gap-2">
                   <button type="button" onClick={() => ytMusic.toggleShuffle()} aria-label="Shuffle YouTube playlist" className={cn('grid h-9 w-9 place-items-center rounded-lg', yt.shuffle ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}><Shuffle size={15} /></button>
                   <button type="button" onClick={() => ytMusic.prev()} aria-label="Previous YouTube track" className="grid h-10 w-10 place-items-center rounded-lg bg-white/[.05]"><SkipBack size={17} /></button>
@@ -181,18 +214,39 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
                   <button type="button" onClick={() => ytMusic.next()} aria-label="Next YouTube track" className="grid h-10 w-10 place-items-center rounded-lg bg-white/[.05]"><SkipForward size={17} /></button>
                   <button type="button" onClick={() => ytMusic.stop()} aria-label="Stop YouTube audio" className="grid h-9 w-9 place-items-center rounded-lg text-[var(--muted)]"><Trash2 size={14} /></button>
                 </div>
-                <div className="mt-2.5 flex items-center gap-2">
-                  <Volume2 size={13} className="shrink-0 text-[var(--muted)]" />
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={yt.volume}
-                    aria-label="YouTube audio volume"
-                    onChange={e => ytMusic.setVolume(Number(e.target.value))}
-                    className="w-full"
-                  />
-                  <span className="w-8 text-right text-[9.5px] font-bold tabular text-[var(--muted)]">{yt.volume}%</span>
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-[140px] flex-1 items-center gap-2">
+                    <Volume2 size={13} className="shrink-0 text-[var(--muted)]" />
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={yt.volume}
+                      aria-label="YouTube audio volume"
+                      onChange={e => ytMusic.setVolume(Number(e.target.value))}
+                      className="w-full"
+                    />
+                    <span className="w-8 text-right text-[9.5px] font-bold tabular text-[var(--muted)]">{yt.volume}%</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Moon size={12} className="text-[var(--muted)]" />
+                    <select
+                      value={ytSleepMin}
+                      aria-label="YouTube sleep timer"
+                      className="field h-8 w-24 py-0 text-[10px]"
+                      onChange={e => {
+                        const v = Number(e.target.value);
+                        setYtSleepMin(v);
+                        ytMusic.setSleep(v || null);
+                        if (v) toast(`YouTube sleep timer: ${v} min`);
+                      }}
+                    >
+                      <option value={0}>Sleep off</option>
+                      <option value={15}>15 min</option>
+                      <option value={30}>30 min</option>
+                      <option value={60}>60 min</option>
+                    </select>
+                  </div>
                 </div>
               </div>
             )}
@@ -250,15 +304,14 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
                         <Trash2 size={13} />
                       </button>
                     )}
-                    <a
-                      href={pl.url}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => void openExternalUrl(pl.url)}
                       aria-label={`Open ${pl.title} link`}
                       className="p-1.5 text-[var(--muted)] hover:text-[var(--accent-2)]"
                     >
                       <Link2 size={13} />
-                    </a>
+                    </button>
                   </div>
                 );
               })}
