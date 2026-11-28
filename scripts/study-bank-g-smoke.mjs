@@ -1,11 +1,11 @@
 import ts from 'typescript';
 import fs from 'node:fs';
 
-const file = 'src/data/studyBankG.ts';
+const file = 'src/data/banks/studyBankG.ts';
 const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 if (source.parseDiagnostics.length) throw new Error('BANK_G has TypeScript syntax errors.');
-const study = fs.readFileSync('src/data/study.ts', 'utf8');
-if (!study.includes("import { BANK_G } from './studyBankG';") || !study.includes('...Object.entries(BANK_G)')) throw new Error('BANK_G is not merged into the shared subject content path.');
+const study = fs.readFileSync('src/data/subjects/study.ts', 'utf8');
+if (!study.includes("import { BANK_G } from '../banks/studyBankG';") || !study.includes('...Object.entries(BANK_G)')) throw new Error('BANK_G is not merged into the shared subject content path.');
 let bank;
 for (const statement of source.statements) {
   if (!ts.isVariableStatement(statement)) continue;

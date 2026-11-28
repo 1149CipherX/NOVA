@@ -1,17 +1,17 @@
 // Content pack 3 smoke test: structural validity of new Learning Paths, Writing formats and Careers.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const { X3_LEARNING_PATHS: P, X3_WRITING: W, X3_CAREERS: C } = await import('../src/data/contentPack3.ts');
+const { X3_LEARNING_PATHS: P, X3_WRITING: W, X3_CAREERS: C } = await import('../src/data/expansions/contentPack3.ts');
 const read = f => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const registry = read('src/modules/registry.ts');
-const careersSrc = read('src/data/careers.ts');
+const careersSrc = read('src/data/knowledge/careers.ts');
 const TAGS = [...careersSrc.match(/export const TAGS = \[([^\]]+)\]/)[1].matchAll(/'(\w+)'/g)].map(m => m[1]);
 const existing = f => [...read(f).matchAll(/^\s+id: '([a-z0-9-]+)'/gm)].map(m => m[1]);
 
 // Learning paths
 assert.equal(P.length, 4);
 assert.equal(new Set(P.map(p => p.id)).size, 4);
-for (const id of existing('src/data/learningPaths.ts')) assert.ok(!P.some(p => p.id === id), `path id collides: ${id}`);
+for (const id of existing('src/data/knowledge/learningPaths.ts')) assert.ok(!P.some(p => p.id === id), `path id collides: ${id}`);
 for (const p of P) {
   assert.ok(p.title && p.subtitle && p.icon, p.id);
   assert.ok(registry.includes(`id: '${p.tool.id}'`), `${p.id}: unknown tool module ${p.tool.id}`);
@@ -29,7 +29,7 @@ const counts = [0, 0, 0, 0]; for (const p of P) for (const q of p.checkpoint) co
 assert.ok(Math.max(...counts) <= 6, `answer positions too lopsided: ${counts}`);
 
 // Writing formats
-const writingExisting = [...(read('src/data/writing.ts') + read('src/data/expansion.ts')).matchAll(/id: '([a-z0-9-]+)', name:/g)].map(m => m[1]);
+const writingExisting = [...(read('src/data/knowledge/writing.ts') + read('src/data/expansions/expansion.ts')).matchAll(/id: '([a-z0-9-]+)', name:/g)].map(m => m[1]);
 assert.equal(W.length, 6);
 for (const t of W) {
   assert.ok(!writingExisting.includes(t.id), `writing id collides: ${t.id}`);
@@ -46,7 +46,7 @@ for (const t of W) {
 }
 
 // Careers
-const careerTitles = [...(careersSrc + read('src/data/expansion.ts') + read('src/data/expansion2.ts')).matchAll(/title: '([^']+)', tags/g)].map(m => m[1].toLowerCase());
+const careerTitles = [...(careersSrc + read('src/data/expansions/expansion.ts') + read('src/data/expansions/expansion2.ts')).matchAll(/title: '([^']+)', tags/g)].map(m => m[1].toLowerCase());
 assert.equal(C.length, 6);
 assert.equal(new Set(C.map(c => c.id)).size, 6);
 for (const c of C) {
@@ -57,9 +57,9 @@ for (const c of C) {
 }
 
 // Merge wiring + user-facing count
-assert.match(read('src/data/learningPaths.ts'), /LEARNING_PATHS\.push\(\.\.\.X3_LEARNING_PATHS\.filter/);
-assert.match(read('src/data/writing.ts'), /TEMPLATES\.push\(\.\.\.X3_WRITING\.filter/);
+assert.match(read('src/data/knowledge/learningPaths.ts'), /LEARNING_PATHS\.push\(\.\.\.X3_LEARNING_PATHS\.filter/);
+assert.match(read('src/data/knowledge/writing.ts'), /TEMPLATES\.push\(\.\.\.X3_WRITING\.filter/);
 assert.match(careersSrc, /CAREERS\.push\(\.\.\.X3_CAREERS\.filter/);
-const total = existing('src/data/learningPaths.ts').length + P.length;
+const total = existing('src/data/knowledge/learningPaths.ts').length + P.length;
 assert.match(registry, new RegExp(`${total} guided tracks`), `registry description should say ${total} guided tracks`);
 console.log(`Content pack 3 smoke test passed (${P.length} paths, ${W.length} writing formats, ${C.length} careers).`);

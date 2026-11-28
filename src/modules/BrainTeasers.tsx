@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Brain, Check, Eye, HelpCircle, RotateCcw, Shuffle } from 'lucide-react';
-import { RIDDLES, RIDDLE_KINDS, RIDDLES_SOLVED_KEY, riddleOfDay, type Riddle, type RiddleKind } from '@/data/riddles';
-import { dayNumber } from '@/data/dailyInspire';
+import { RIDDLES, RIDDLE_KINDS, RIDDLES_SOLVED_KEY, riddleOfDay, type Riddle, type RiddleKind } from '@/data/knowledge/riddles';
+import { dayNumber } from '@/data/knowledge/dailyInspire';
 import { Btn, Chip, Empty, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/lib/utils';
 

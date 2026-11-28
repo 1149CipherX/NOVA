@@ -1,7 +1,7 @@
 import { FunctionSquare, Play, RotateCcw, Star, Lightbulb } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { FORMULAS, PHYSICS_CONSTANTS, type Formula } from '@/data/formulas';
-import { FORMULA_DETAILS, FORMULA_MEMORY_HOOKS, FORMULA_TECHNIQUES, FORMULA_VARIABLE_QUIZ } from '@/data/formulaLearning';
+import { FORMULAS, PHYSICS_CONSTANTS, type Formula } from '@/data/subjects/formulas';
+import { FORMULA_DETAILS, FORMULA_MEMORY_HOOKS, FORMULA_TECHNIQUES, FORMULA_VARIABLE_QUIZ } from '@/data/subjects/formulaLearning';
 import { addXp } from '@/lib/xp';
 import { haptic, seededShuffle, hashStr } from '@/lib/utils';
 import { Accordion, Btn, Chip, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';

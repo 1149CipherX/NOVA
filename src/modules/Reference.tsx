@@ -1,7 +1,7 @@
 import { ShieldCheck, Scale, Brain, Flame, Check, FlaskConical, Lock, Link2, Terminal, Eye, AlertTriangle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { CYBER, PECA, PSYCH, VIRTUES, VICES, LEGAL_MYTHS, ETHIC_SCENARIOS } from '@/data/knowledge';
-import { CYBER_AUDIT_CHECKS, CYBER_EMERGENCY_PLAYBOOKS, HUMAN_DECODE_SCENARIOS, HUMAN_READING_GUIDES } from '@/data/moduleEmpowerPack';
+import { CYBER, PECA, PSYCH, VIRTUES, VICES, LEGAL_MYTHS, ETHIC_SCENARIOS } from '@/data/knowledge/knowledge';
+import { CYBER_AUDIT_CHECKS, CYBER_EMERGENCY_PLAYBOOKS, HUMAN_DECODE_SCENARIOS, HUMAN_READING_GUIDES } from '@/data/knowledge/moduleEmpowerPack';
 import { addXp } from '@/lib/xp';
 import { dayKey, hashStr, seededShuffle, sha256Hex, yesterdayKey, haptic, toast } from '@/lib/utils';
 import { Accordion, Btn, Chip, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';

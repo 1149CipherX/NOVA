@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { History, Search } from 'lucide-react';
 import { Btn, Chip, Empty, ModuleShell, Progress, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
-import { EVENTS, TRACKS, type Ev, type Track } from '@/data/timeline';
+import { EVENTS, TRACKS, type Ev, type Track } from '@/data/knowledge/timeline';
 import { addXp } from '@/lib/xp';
 import { cn, toast } from '@/lib/utils';
 

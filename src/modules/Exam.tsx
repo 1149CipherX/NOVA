@@ -1,14 +1,14 @@
 import { Timer, Play, Flag, History, CheckCircle2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SUBJECTS, type Subject } from '@/data/study';
-import { FBISE_SUBJECT_FOCUS } from '@/data/fbiseExamFocus';
+import { SUBJECTS, type Subject } from '@/data/subjects/study';
+import { FBISE_SUBJECT_FOCUS } from '@/data/subjects/fbiseExamFocus';
 import { buildSubjectChapterIndex } from '@/lib/chapterOrganizer';
 import { clamp, dayKey, fmtClock, hashStr, seededShuffle, uid } from '@/lib/utils';
 import { addXp } from '@/lib/xp';
 import type { SrsCard } from '@/lib/srs';
 import { syncMissedQuestionsToSrs } from '@/lib/studyIntelligence';
 import { Btn, Chip, Empty, ModuleShell, Progress, Section, useLocalState, type ModuleProps } from '@/components/ui';
-import type { Mcq } from '@/data/study';
+import type { Mcq } from '@/data/subjects/study';
 
 // Result rows keep their section maxima so old history stays truthful even
 // after you grow or shrink a question bank in src/data/study.ts.

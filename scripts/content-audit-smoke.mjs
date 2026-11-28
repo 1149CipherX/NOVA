@@ -21,47 +21,52 @@ try {
     path.join(tmp, 'node_modules'),
     process.platform === 'win32' ? 'junction' : 'dir'
   );
+  const walkTs = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walkTs(path.join(d, e.name)) : e.name.endsWith('.ts') ? [path.join(d, e.name)] : []);
   for (const sub of ['data', 'lib', 'utils']) {
-    fs.mkdirSync(path.join(tmp, sub), { recursive: true });
-    for (const f of fs.readdirSync(path.join(root, 'src', sub)).filter(f => f.endsWith('.ts'))) {
-      const code = fs.readFileSync(path.join(root, 'src', sub, f), 'utf8')
-        .replaceAll('@/data/', sub === 'data' ? './' : '../data/')
-        .replaceAll('@/lib/', sub === 'lib' ? './' : '../lib/')
-        .replaceAll('@/utils/', sub === 'utils' ? './' : '../utils/');
+    const base = path.join(root, 'src', sub);
+    for (const full of walkTs(base)) {
+      const rel = path.relative(base, full);
+      const outPath = path.join(tmp, sub, rel.replace(/\.ts$/, '.js'));
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      const depth = path.relative(path.dirname(outPath), tmp).replace(/\\/g, '/') || '.';
+      const code = fs.readFileSync(full, 'utf8')
+        .replaceAll('@/data/', `${depth}/data/`)
+        .replaceAll('@/lib/', `${depth}/lib/`)
+        .replaceAll('@/utils/', `${depth}/utils/`);
       const out = ts.transpileModule(code, {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
       }).outputText;
-      fs.writeFileSync(path.join(tmp, sub, f.replace(/\.ts$/, '.js')), out);
+      fs.writeFileSync(outPath, out);
     }
   }
 
   const require = createRequire(import.meta.url);
   const { auditContent } = require(path.join(tmp, 'lib', 'contentAudit.js'));
-  ({ SUBJECTS, STARTER_DECK } = require(path.join(tmp, 'data', 'study.js')));
-  ({ BANK_K } = require(path.join(tmp, 'data', 'studyBankK.js')));
-  ({ BANK_L } = require(path.join(tmp, 'data', 'studyBankL.js')));
-  ({ BANK_M } = require(path.join(tmp, 'data', 'studyBankM.js')));
-  ({ BANK_N } = require(path.join(tmp, 'data', 'studyBankN.js')));
-  ({ BANK_O } = require(path.join(tmp, 'data', 'studyBankO.js')));
-  ({ GLOSSARY } = require(path.join(tmp, 'data', 'glossary.js')));
-  ({ FORMULAS } = require(path.join(tmp, 'data', 'formulas.js')));
-  ({ FORMULA_TECHNIQUES, FORMULA_MEMORY_HOOKS } = require(path.join(tmp, 'data', 'formulaLearning.js')));
-  ({ GK_ITEMS, GK_CAPITALS, GK_MCQS } = require(path.join(tmp, 'data', 'generalKnowledge.js')));
-  ({ WORLD_PLACES } = require(path.join(tmp, 'data', 'worldMap.js')));
-  ({ WORLD_FLAGS, WORLD_NATURE } = require(path.join(tmp, 'data', 'worldFlags.js')));
-  ({ FBISE_SUBJECT_FOCUS } = require(path.join(tmp, 'data', 'fbiseExamFocus.js')));
-  ({ RIDDLES } = require(path.join(tmp, 'data', 'riddles.js')));
-  ({ EVENTS } = require(path.join(tmp, 'data', 'timeline.js')));
-  ({ CAREERS } = require(path.join(tmp, 'data', 'careers.js')));
-  ({ FACTS, QUOTES } = require(path.join(tmp, 'data', 'dailyInspire.js')));
-  ({ PY_EXERCISES, URDU_DICT, WORDLE_WORDS } = require(path.join(tmp, 'data', 'toolsData.js')));
-  ({ SOLVED_ANSWERS } = require(path.join(tmp, 'data', 'solvedAnswers.js')));
-  ({ BOOKS } = require(path.join(tmp, 'data', 'books.js')));
-  ({ CYBER, PSYCH, VIRTUES, VICES, LEGAL_MYTHS, ETHIC_SCENARIOS, UNIVERSITIES, AID_CHECKLIST } = require(path.join(tmp, 'data', 'knowledge.js')));
-  ({ VERSES, HADITH, DUAS } = require(path.join(tmp, 'data', 'faith.js')));
-  ({ VOCAB, SPEED_PHASES, VEDIC, ICS_CHAPTERS } = require(path.join(tmp, 'data', 'learn.js')));
-  ({ TEMPLATES } = require(path.join(tmp, 'data', 'writing.js')));
-  ({ LEARNING_PATHS } = require(path.join(tmp, 'data', 'learningPaths.js')));
+  ({ SUBJECTS, STARTER_DECK } = require(path.join(tmp, 'data', 'subjects', 'study.js')));
+  ({ BANK_K } = require(path.join(tmp, 'data', 'banks', 'studyBankK.js')));
+  ({ BANK_L } = require(path.join(tmp, 'data', 'banks', 'studyBankL.js')));
+  ({ BANK_M } = require(path.join(tmp, 'data', 'banks', 'studyBankM.js')));
+  ({ BANK_N } = require(path.join(tmp, 'data', 'banks', 'studyBankN.js')));
+  ({ BANK_O } = require(path.join(tmp, 'data', 'banks', 'studyBankO.js')));
+  ({ GLOSSARY } = require(path.join(tmp, 'data', 'subjects', 'glossary.js')));
+  ({ FORMULAS } = require(path.join(tmp, 'data', 'subjects', 'formulas.js')));
+  ({ FORMULA_TECHNIQUES, FORMULA_MEMORY_HOOKS } = require(path.join(tmp, 'data', 'subjects', 'formulaLearning.js')));
+  ({ GK_ITEMS, GK_CAPITALS, GK_MCQS } = require(path.join(tmp, 'data', 'knowledge', 'generalKnowledge.js')));
+  ({ WORLD_PLACES } = require(path.join(tmp, 'data', 'knowledge', 'worldMap.js')));
+  ({ WORLD_FLAGS, WORLD_NATURE } = require(path.join(tmp, 'data', 'knowledge', 'worldFlags.js')));
+  ({ FBISE_SUBJECT_FOCUS } = require(path.join(tmp, 'data', 'subjects', 'fbiseExamFocus.js')));
+  ({ RIDDLES } = require(path.join(tmp, 'data', 'knowledge', 'riddles.js')));
+  ({ EVENTS } = require(path.join(tmp, 'data', 'knowledge', 'timeline.js')));
+  ({ CAREERS } = require(path.join(tmp, 'data', 'knowledge', 'careers.js')));
+  ({ FACTS, QUOTES } = require(path.join(tmp, 'data', 'knowledge', 'dailyInspire.js')));
+  ({ PY_EXERCISES, URDU_DICT, WORDLE_WORDS } = require(path.join(tmp, 'data', 'knowledge', 'toolsData.js')));
+  ({ SOLVED_ANSWERS } = require(path.join(tmp, 'data', 'subjects', 'solvedAnswers.js')));
+  ({ BOOKS } = require(path.join(tmp, 'data', 'knowledge', 'books.js')));
+  ({ CYBER, PSYCH, VIRTUES, VICES, LEGAL_MYTHS, ETHIC_SCENARIOS, UNIVERSITIES, AID_CHECKLIST } = require(path.join(tmp, 'data', 'knowledge', 'knowledge.js')));
+  ({ VERSES, HADITH, DUAS } = require(path.join(tmp, 'data', 'knowledge', 'faith.js')));
+  ({ VOCAB, SPEED_PHASES, VEDIC, ICS_CHAPTERS } = require(path.join(tmp, 'data', 'subjects', 'learn.js')));
+  ({ TEMPLATES } = require(path.join(tmp, 'data', 'knowledge', 'writing.js')));
+  ({ LEARNING_PATHS } = require(path.join(tmp, 'data', 'knowledge', 'learningPaths.js')));
   ({ CURATED_PUZZLES, getPuzzle, PUZZLE_COUNT } = require(path.join(tmp, 'lib', 'chess.js')));
   ({ runPython } = require(path.join(tmp, 'lib', 'python.js')));
   ({ newMines, newC4Board, dropC4, bestC4Col, generateSudoku } = require(path.join(tmp, 'lib', 'arcadeGames.js')));

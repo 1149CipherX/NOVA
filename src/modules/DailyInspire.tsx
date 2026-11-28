@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Bookmark, BookmarkCheck, Brain, Copy, Flame, HelpCircle, Layers, Lightbulb, Quote as QuoteIcon, Shuffle, Heart, Sliders, Sparkles, TrendingUp } from 'lucide-react';
-import { FACTS, INSPIRE_DAYS_KEY, QUOTES, SAVED_KEY, dayNumber, inspireStreak, pickForDay, type Fact, type Quote } from '@/data/dailyInspire';
-import { FORMULAS } from '@/data/formulas';
-import { FORMULA_MEMORY_HOOKS } from '@/data/formulaLearning';
-import { VOCAB } from '@/data/learn';
-import { RIDDLES } from '@/data/riddles';
-import { SLO_CONCEPT_CHALLENGES } from '@/data/sloConceptChallenges';
+import { FACTS, INSPIRE_DAYS_KEY, QUOTES, SAVED_KEY, dayNumber, inspireStreak, pickForDay, type Fact, type Quote } from '@/data/knowledge/dailyInspire';
+import { FORMULAS } from '@/data/subjects/formulas';
+import { FORMULA_MEMORY_HOOKS } from '@/data/subjects/formulaLearning';
+import { VOCAB } from '@/data/subjects/learn';
+import { RIDDLES } from '@/data/knowledge/riddles';
+import { SLO_CONCEPT_CHALLENGES } from '@/data/subjects/sloConceptChallenges';
 import { Btn, Chip, Modal, Section, useLocalState } from '@/components/ui';
 import { cn, copyText, dayKey, toast } from '@/lib/utils';
 import { getInterestSnapshot, scoreItemRelevance, setInterestPersonalization, trackInterestSignal } from '@/lib/interestEngine';
 import { factToReview, quoteToReview } from '@/lib/inspireReview';
 import { addXp } from '@/lib/xp';
-import { GLOSSARY } from '@/data/glossary';
+import { GLOSSARY } from '@/data/subjects/glossary';
 
 function fmtToday(): string {
   return new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });

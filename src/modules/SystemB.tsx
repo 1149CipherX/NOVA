@@ -11,7 +11,7 @@ import { APP_LOCK_SECURITY_NOTE, biometricSupported, disableAppLock, getAppLock,
 import { detectAndroidCapabilities, getNativeBatteryInfo, getNativeDeviceInfo, getNativeNetworkStatus, openExternalUrl } from '@/lib/androidBridge';
 import { PatternPad } from '@/components/AppLockGate';
 import { NovaLoadingScreen } from '@/components/LoadingScreen';
-import { USEFUL_LINKS, VERIFIED_LINKS } from '@/data/knowledge';
+import { USEFUL_LINKS, VERIFIED_LINKS } from '@/data/knowledge/knowledge';
 import { MODULES, resolvedModeSet } from './registry';
 import { addXp } from '@/lib/xp';
 import { dayKey, fmtBytes, fmtClock, toast, uid } from '@/lib/utils';

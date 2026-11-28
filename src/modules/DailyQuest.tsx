@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CalendarCheck, Check, Layers, RotateCcw, Sparkles, Zap } from 'lucide-react';
-import { SLO_CONCEPT_CHALLENGES } from '@/data/sloConceptChallenges';
-import { SUBJECTS, type Mcq } from '@/data/study';
+import { SLO_CONCEPT_CHALLENGES } from '@/data/subjects/sloConceptChallenges';
+import { SUBJECTS, type Mcq } from '@/data/subjects/study';
 import type { SrsCard } from '@/lib/srs';
 import { addXp } from '@/lib/xp';
 import { dayKey, hashStr, toast, uid } from '@/lib/utils';

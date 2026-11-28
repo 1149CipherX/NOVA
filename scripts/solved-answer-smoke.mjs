@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const file = new URL('../src/data/solvedAnswers.ts', import.meta.url);
+const file = new URL('../src/data/subjects/solvedAnswers.ts', import.meta.url);
 const source = await readFile(file, 'utf8');
 assert.ok(source.includes('export const SOLVED_ANSWERS'), 'data export exists');
 const ids = ['cs', 'physics', 'math', 'english', 'pakstudies', 'urdu', 'tarjuma'];

@@ -1,7 +1,7 @@
 import { Compass, Flag, Globe, HelpCircle, Leaf, MapPin, Navigation, PawPrint, RotateCcw, Ruler, Search, Sparkles, Trees } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { projectPoint, WORLD_CONTINENTS, WORLD_PLACES, WORLD_REGIONS, type PlaceKind, type WorldPlace, type WorldRegionId } from '@/data/worldMap';
-import { WORLD_FLAGS, WORLD_NATURE, type NatureKind, type WorldFlagSpec, type WorldNatureEntry } from '@/data/worldFlags';
+import { projectPoint, WORLD_CONTINENTS, WORLD_PLACES, WORLD_REGIONS, type PlaceKind, type WorldPlace, type WorldRegionId } from '@/data/knowledge/worldMap';
+import { WORLD_FLAGS, WORLD_NATURE, type NatureKind, type WorldFlagSpec, type WorldNatureEntry } from '@/data/knowledge/worldFlags';
 import { addXp } from '@/lib/xp';
 import { haptic, hashStr, seededShuffle } from '@/lib/utils';
 import { Btn, Chip, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';

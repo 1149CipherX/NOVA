@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const subjects = fs.readFileSync(new URL('../src/modules/Subjects.tsx', import.meta.url), 'utf8');
-const data = fs.readFileSync(new URL('../src/data/chapterExpansion.ts', import.meta.url), 'utf8');
-const study = fs.readFileSync(new URL('../src/data/study.ts', import.meta.url), 'utf8');
+const data = fs.readFileSync(new URL('../src/data/subjects/chapterExpansion.ts', import.meta.url), 'utf8');
+const study = fs.readFileSync(new URL('../src/data/subjects/study.ts', import.meta.url), 'utf8');
 const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 assert.match(pkg.version, /^11\.(49|50)(\.\d+)?$/);
 assert.match(subjects, /nova_slo_mastery_v1/);

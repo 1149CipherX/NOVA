@@ -7,6 +7,6 @@ if (parsed.parseDiagnostics.length) throw new Error(parsed.parseDiagnostics.map(
 for (const token of ["'nova_written_practice'", 'WrittenAnswerPractice', 'Save self-assessment', 'criteria.map((criterion, i)', 'checked: [...checked]', 'slice(0, 300)', 'a.answer', 'Criteria checked:', 'not an automated grade']) if (!source.includes(token)) throw new Error(`Written-answer practice feature missing: ${token}`);
 const storage = fs.readFileSync('src/lib/storage.ts', 'utf8');
 if (!storage.includes("'nova_written_practice'")) throw new Error('Written practice history is not registered for backup/restore.');
-const data = fs.readFileSync('src/data/solvedAnswers.ts', 'utf8');
+const data = fs.readFileSync('src/data/subjects/solvedAnswers.ts', 'utf8');
 if (!data.includes('selfCheck:')) throw new Error('No source self-check criteria found.');
 console.log('Written-answer practice smoke test passed: response capture, checklist scoring, bounded history and registered storage verified.');

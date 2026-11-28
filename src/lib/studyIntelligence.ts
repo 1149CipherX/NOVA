@@ -1,5 +1,5 @@
 // Cross-module academic intelligence & workflow automation (100% local, reads/writes authoritative keys).
-import { SUBJECTS } from '@/data/study';
+import { SUBJECTS } from '@/data/subjects/study';
 import { dueCards, retentionStats, type SrsCard } from './srs';
 import { getSettings, lsGet, lsSet } from './storage';
 import { dayKey, daysUntil, toast, uid } from './utils';

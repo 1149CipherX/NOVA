@@ -1,6 +1,6 @@
 // Content integrity checks for the bundled study data.
 // Runs locally on already-loaded data — no network, no writes.
-import { SUBJECTS } from '@/data/study';
+import { SUBJECTS } from '@/data/subjects/study';
 
 export interface ContentIssue { subject: string; kind: string; detail: string }
 export interface ContentStats {

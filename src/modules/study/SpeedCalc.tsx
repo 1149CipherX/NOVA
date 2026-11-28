@@ -1,6 +1,6 @@
 import { Zap, Play, Star, Lightbulb, Flame } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { SPEED_PHASES, type SpeedPhase } from '@/data/learn';
+import { SPEED_PHASES, type SpeedPhase } from '@/data/subjects/learn';
 import { addXp } from '@/lib/xp';
 import { fmtClock, haptic } from '@/lib/utils';
 import { Btn, ModuleShell, Progress, useLocalState, type ModuleProps } from '@/components/ui';

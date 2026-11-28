@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Copy, NotebookPen } from 'lucide-react';
 import { Btn, Chip, Modal, ModuleShell, Section, Tabs, type ModuleProps } from '@/components/ui';
-import { LINKING_WORDS, TEMPLATES, type WTemplate } from '@/data/writing';
+import { LINKING_WORDS, TEMPLATES, type WTemplate } from '@/data/knowledge/writing';
 import { cn, copyText, toast } from '@/lib/utils';
 
 const STOP = new Set('the a an and or but to of in on at for with is are was were be been it this that as by from i you he she they we my your his her their our not no so if then than too very can will would should could have has had do does did'.split(' '));

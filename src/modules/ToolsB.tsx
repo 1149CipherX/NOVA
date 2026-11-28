@@ -1,7 +1,7 @@
 import { FileText, Network, Code2, Play, Lightbulb, Check, Download, Upload, Save, Copy, Trash2, Search, Terminal, RotateCcw, BookOpen, FileCode2, Wifi, Radar, RefreshCw, Eye, FilePlus2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { URDU_DICT, PY_EXERCISES } from '@/data/toolsData';
-import { PYTHON_BASICS_LESSONS } from '@/data/moduleEmpowerPack';
+import { URDU_DICT, PY_EXERCISES } from '@/data/knowledge/toolsData';
+import { PYTHON_BASICS_LESSONS } from '@/data/knowledge/moduleEmpowerPack';
 import { hostRangeFromSubnet, parseCidr, parseLanScanText, parseUrl, PORTS, type LanDevice, type SubnetInfo } from '@/lib/net';
 import { NET_PROVIDERS, netJson, netRequest, useOnlineStatus } from '@/lib/netClient';
 import { runPython } from '@/lib/python';

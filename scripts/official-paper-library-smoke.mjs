@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-const data = fs.readFileSync(new URL('../src/data/officialPaperSources.ts', import.meta.url), 'utf8');
+const data = fs.readFileSync(new URL('../src/data/subjects/officialPaperSources.ts', import.meta.url), 'utf8');
 const exam = fs.readFileSync(new URL('../src/modules/ExamPrep.tsx', import.meta.url), 'utf8');
 const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 assert.match(pkg.version, /^11\.(49|50)(\.\d+)?$/);

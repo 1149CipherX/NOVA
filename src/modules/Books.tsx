@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { BookOpen, Check, ExternalLink, Layers, Search, Sparkles } from 'lucide-react';
 import { Btn, Chip, Empty, Modal, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
-import { BOOKS, BOOK_CATS, bookOfTheDay, type Book } from '@/data/books';
+import { BOOKS, BOOK_CATS, bookOfTheDay, type Book } from '@/data/knowledge/books';
 import type { SrsCard } from '@/lib/srs';
 import { addXp } from '@/lib/xp';
 import { cn, copyText, dayKey, hashStr, toast, uid } from '@/lib/utils';

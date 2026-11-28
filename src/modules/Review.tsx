@@ -1,7 +1,7 @@
 import { Layers, Plus, Pencil, Trash2, BookDown, Eye, BarChart3, Upload, ArrowLeftRight } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { dueCards, GRADES, interleaveDueCards, isDue, previewInterval, retentionStats, schedule, type Grade, type SrsCard } from '@/lib/srs';
-import { STARTER_DECK, SUBJECTS } from '@/data/study';
+import { STARTER_DECK, SUBJECTS } from '@/data/subjects/study';
 import { addXp } from '@/lib/xp';
 import { download, toast, uid } from '@/lib/utils';
 import { Btn, Chip, Empty, Modal, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';

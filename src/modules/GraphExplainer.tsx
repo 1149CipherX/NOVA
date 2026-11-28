@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, BarChart2, BookOpen, ChevronLeft, ChevronRight, CheckCircle2, Lightbulb, Sparkles } from 'lucide-react';
-import { CHAPTER_GRAPHS, type ChapterGraph } from '@/data/chapterGraphs';
-import { SUBJECT_MEMORY_MNEMONICS } from '@/data/moreStudySystems';
-import { SUBJECTS } from '@/data/study';
+import { CHAPTER_GRAPHS, type ChapterGraph } from '@/data/subjects/chapterGraphs';
+import { SUBJECT_MEMORY_MNEMONICS } from '@/data/subjects/moreStudySystems';
+import { SUBJECTS } from '@/data/subjects/study';
 import { resolveGraphChapterKey } from '@/lib/chapterOrganizer';
 import { addXp } from '@/lib/xp';
 import { playChime } from '@/lib/utils';

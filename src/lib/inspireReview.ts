@@ -1,7 +1,7 @@
 import { lsGet, lsSet } from './storage';
 import { uid } from './utils';
 import type { SrsCard } from './srs';
-import { cleanAuthor, type Fact, type Quote } from '@/data/dailyInspire';
+import { cleanAuthor, type Fact, type Quote } from '@/data/knowledge/dailyInspire';
 
 const KEY = 'nova_srs_cards';
 

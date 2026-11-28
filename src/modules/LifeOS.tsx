@@ -8,7 +8,7 @@ import { GoalPaceNote, HeatStrip, MonthCalendar, StreakBadge, TemplatePicker, We
 import { deleteLifeAudioBlob, loadLifeAudioUrl, saveLifeAudioBlob } from '@/lib/lifeOsAudio';
 import { clearMediaSessionControls, syncMediaSessionControls } from '@/lib/mediaPlayer';
 import { toast } from '@/lib/utils';
-import type { LifeTemplate } from '@/data/lifeTemplates';
+import type { LifeTemplate } from '@/data/knowledge/lifeTemplates';
 
 type Goal = { id: string; title: string; area: string; target: number; progress: number; due?: string };
 type ProjectTask = { id: string; title: string; done: boolean; due?: string; priority?: Priority; doneAt?: string };

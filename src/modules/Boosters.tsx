@@ -3,9 +3,9 @@
 import { useMemo, useState } from 'react';
 import { Search, Shuffle } from 'lucide-react';
 import { Accordion, Btn, McqBank, Tabs } from '@/components/ui';
-import type { Mcq } from '@/data/study';
-import { X_IDIOMS } from '@/data/expansion';
-import { X2_IDIOMS } from '@/data/expansion2';
+import type { Mcq } from '@/data/subjects/study';
+import { X_IDIOMS } from '@/data/expansions/expansion';
+import { X2_IDIOMS } from '@/data/expansions/expansion2';
 import { seededShuffle } from '@/lib/utils';
 
 /** Build one MCQ: correct answer plus three distractors, with the correct slot shuffled. */

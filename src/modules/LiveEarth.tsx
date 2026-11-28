@@ -2,7 +2,7 @@ import { Globe2, Pause, Play, Plus, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chip, Btn, Modal, ModuleShell, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
-import { EARTH_EXTRA, EARTH_NOTES } from '@/data/earthExtra';
+import { EARTH_EXTRA, EARTH_NOTES } from '@/data/expansions/earthExtra';
 import { NET_PROVIDERS, netJson, useOnlineStatus } from '@/lib/netClient';
 import { getBatterySaverStatus } from '@/lib/reminders';
 import { fmtNum, toast } from '@/lib/utils';

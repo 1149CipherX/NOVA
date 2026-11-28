@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Flame } from 'lucide-react';
 import { Btn, Chip, Section } from '@/components/ui';
 import type { AgendaItem } from '@/lib/agenda';
 import { monthGrid, type GoalPace, type Streak, type WeeklySummary } from '@/lib/lifeStats';
-import { LIFE_TEMPLATES, type LifeTemplate } from '@/data/lifeTemplates';
+import { LIFE_TEMPLATES, type LifeTemplate } from '@/data/knowledge/lifeTemplates';
 
 const DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const fmt = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });

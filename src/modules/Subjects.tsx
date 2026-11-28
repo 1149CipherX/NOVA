@@ -7,11 +7,11 @@ import { Btn, Chip, Modal, useLocalState } from '@/components/ui';
 import { download, fmtBytes, toast, uid } from '@/lib/utils';
 import { PdfReaderModal } from '@/components/PdfReaderModal';
 import { getSubjectFileBlob, isImageFile, isPdfFile, isTextFile, removeSubjectFile, saveSubjectFile, SUBJECT_FILE_ACCEPT, updateSubjectFileHeading, type SubjectFileMeta } from '@/lib/subjectFiles';
-import { SUBJECTS } from '@/data/study';
-import { FORMULAS, PHYSICS_CONSTANTS } from '@/data/formulas';
-import { FORMULA_MEMORY_HOOKS, FORMULA_TECHNIQUES } from '@/data/formulaLearning';
-import { FBISE_2026_27_SESSION_NOTE, FBISE_SUBJECT_FOCUS } from '@/data/fbiseExamFocus';
-import { SUBJECT_DEEP_PACK } from '@/data/subjectDetailedPack';
+import { SUBJECTS } from '@/data/subjects/study';
+import { FORMULAS, PHYSICS_CONSTANTS } from '@/data/subjects/formulas';
+import { FORMULA_MEMORY_HOOKS, FORMULA_TECHNIQUES } from '@/data/subjects/formulaLearning';
+import { FBISE_2026_27_SESSION_NOTE, FBISE_SUBJECT_FOCUS } from '@/data/subjects/fbiseExamFocus';
+import { SUBJECT_DEEP_PACK } from '@/data/subjects/subjectDetailedPack';
 import {
   CS_FLOWCHART_MASTER,
   ENGLISH_EXAM_SYSTEM,
@@ -20,11 +20,11 @@ import {
   PHYSICS_MUST_DRAW_DIAGRAMS,
   PHYSICS_RAY_MATRIX,
   SUBJECT_MEMORY_MNEMONICS,
-} from '@/data/moreStudySystems';
-import { SOLVED_ANSWERS } from '@/data/solvedAnswers';
-import { CHAPTER_GRAPHS } from '@/data/chapterGraphs';
+} from '@/data/subjects/moreStudySystems';
+import { SOLVED_ANSWERS } from '@/data/subjects/solvedAnswers';
+import { CHAPTER_GRAPHS } from '@/data/subjects/chapterGraphs';
 import { buildSubjectChapterIndex } from '@/lib/chapterOrganizer';
-import { LANGUAGE_GRAMMAR_PACKS, SUBJECT_BASICS_GUIDE } from '@/data/basicsAndGrammarPack';
+import { LANGUAGE_GRAMMAR_PACKS, SUBJECT_BASICS_GUIDE } from '@/data/subjects/basicsAndGrammarPack';
 import { Accordion, McqBank, ModuleShell, Section, Tabs, type ModuleProps } from '@/components/ui';
 
 const FORMULA_MAP: Record<string, 'Math' | 'Physics' | 'CS'> = { cs: 'CS', physics: 'Physics', math: 'Math' };

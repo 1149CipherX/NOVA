@@ -1,8 +1,8 @@
 // Deterministic chapter-wise mapper connecting canonical units (`SUBJECTS[i].units`),
 // MCQs, Short Questions, Long Questions, Solved Answers, and Concept Graphs.
-import type { ChapterGraph } from '@/data/chapterGraphs';
-import type { SolvedAnswer } from '@/data/solvedAnswers';
-import type { Mcq, Subject } from '@/data/study';
+import type { ChapterGraph } from '@/data/subjects/chapterGraphs';
+import type { SolvedAnswer } from '@/data/subjects/solvedAnswers';
+import type { Mcq, Subject } from '@/data/subjects/study';
 
 export interface ChapterBucket {
   key: string; // '0'..'N-1' matching subject.units[i], or 'extra'

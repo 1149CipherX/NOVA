@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { addMediaFiles, engine, getSavedPosition, getTracks, moveTrack, removeTrack, reorderTrack, resolveTrackCategory, scanApkMediaDirectory, scanDirectoryHandle, setTrackCategory, sortTracks, useMediaState, wipeMedia, type TrackCategory } from '@/lib/mediaPlayer';
 import { detectAndroidCapabilities, lockOrientationNative } from '@/lib/androidBridge';
 import { getSettings, saveSettings } from '@/lib/storage';
-import { UNIVERSITIES, AID_CHECKLIST } from '@/data/knowledge';
+import { UNIVERSITIES, AID_CHECKLIST } from '@/data/knowledge/knowledge';
 import { fmtBytes, fmtClock, haptic, timeAgo, toast, weekKey, dayKey } from '@/lib/utils';
 import { addXp } from '@/lib/xp';
 import { Accordion, Btn, Chip, Empty, ModuleShell, Progress, Section, Tabs, Toggle, useLocalState, type ModuleProps } from '@/components/ui';

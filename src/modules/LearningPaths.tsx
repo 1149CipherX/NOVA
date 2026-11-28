@@ -3,8 +3,8 @@ import {
   ArrowLeft, ArrowRight, BarChart2, BookOpen, Bookmark, Check, CheckCircle2, ChevronRight, Code2, Crown,
   Download, Flame, HeartPulse, Lightbulb, RotateCcw, Search, ShieldCheck, Sigma, Sparkles, Star, Timer, Zap,
 } from 'lucide-react';
-import { LEARNING_PATHS, type CourseCategory, type LearningPath } from '@/data/learningPaths';
-import { HOW_TO_GUIDES, type HowToGuide } from '@/data/howToGuides';
+import { LEARNING_PATHS, type CourseCategory, type LearningPath } from '@/data/knowledge/learningPaths';
+import { HOW_TO_GUIDES, type HowToGuide } from '@/data/knowledge/howToGuides';
 import { computeSmartStudyPrescription } from '@/lib/studyIntelligence';
 import { addXp } from '@/lib/xp';
 import { download, playChime, toast } from '@/lib/utils';

@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Activity, CalendarClock, Check, Layers, NotebookPen, Plus, Sparkles, Target, Trash2, X } from 'lucide-react';
 import { Btn, Chip, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
-import { SUBJECTS } from '@/data/study';
-import { OFFICIAL_PAPER_SOURCES, OFFICIAL_PAST_PAPER_ARCHIVE, OFFICIAL_MODEL_PAPER_HUB } from '@/data/officialPaperSources';
+import { SUBJECTS } from '@/data/subjects/study';
+import { OFFICIAL_PAPER_SOURCES, OFFICIAL_PAST_PAPER_ARCHIVE, OFFICIAL_MODEL_PAPER_HUB } from '@/data/subjects/officialPaperSources';
 import { addXp } from '@/lib/xp';
-import { BLOOMS_EXAM_SYSTEM } from '@/data/moreStudySystems';
+import { BLOOMS_EXAM_SYSTEM } from '@/data/subjects/moreStudySystems';
 import { openExternalUrl } from '@/lib/androidBridge';
 import { lsGet } from '@/lib/storage';
 import { computeSmartStudyPrescription, syncMissedQuestionsToSrs } from '@/lib/studyIntelligence';

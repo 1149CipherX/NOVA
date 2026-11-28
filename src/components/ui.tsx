@@ -20,7 +20,7 @@ import { cn } from '@/utils/cn';
 import { lsGet, lsSet } from '@/lib/storage';
 import { haptic, toast, uid } from '@/lib/utils';
 import { addXp } from '@/lib/xp';
-import type { Mcq } from '@/data/study';
+import type { Mcq } from '@/data/subjects/study';
 import type { SrsCard } from '@/lib/srs';
 
 export interface ModuleProps {

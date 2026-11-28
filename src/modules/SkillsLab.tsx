@@ -4,7 +4,7 @@ import {
   RotateCcw, Search, Sparkles, Target, X,
 } from 'lucide-react';
 import { Btn, Chip, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
-import { SKILL_CATEGORIES, SKILL_TRACKS, type SkillCategory, type SkillTrack } from '@/data/skillsData';
+import { SKILL_CATEGORIES, SKILL_TRACKS, type SkillCategory, type SkillTrack } from '@/data/knowledge/skillsData';
 import { addXp } from '@/lib/xp';
 import { dayKey, download, haptic, playChime, toast } from '@/lib/utils';
 import { cn } from '@/utils/cn';

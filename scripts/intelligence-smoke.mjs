@@ -17,9 +17,15 @@ try {
   fs.mkdirSync(path.join(tmp, 'utils'), { recursive: true });
 
   // Transpile needed data files
-  for (const f of fs.readdirSync(path.join(root, 'src', 'data')).filter(x => x.endsWith('.ts'))) {
-    const code = fs.readFileSync(path.join(root, 'src', 'data', f), 'utf8').replaceAll('@/data/', './');
-    fs.writeFileSync(path.join(tmp, 'data', f.replace(/\.ts$/, '.js')), ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText);
+  const walkTs = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walkTs(path.join(d, e.name)) : e.name.endsWith('.ts') ? [path.join(d, e.name)] : []);
+  const dataRoot = path.join(root, 'src', 'data');
+  for (const full of walkTs(dataRoot)) {
+    const rel = path.relative(dataRoot, full);
+    const outPath = path.join(tmp, 'data', rel.replace(/\.ts$/, '.js'));
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    const depth = path.relative(path.dirname(outPath), path.join(tmp, 'data')).replace(/\\/g, '/') || '.';
+    const code = fs.readFileSync(full, 'utf8').replaceAll('@/data/', `${depth}/`);
+    fs.writeFileSync(outPath, ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText);
   }
   // Minimal mocks for standalone lib testing
   fs.writeFileSync(path.join(tmp, 'modules', 'registry.js'), 'exports.isModuleAllowedInMode = () => true; exports.moduleById = (id) => ({ id, name: id.toUpperCase() });');

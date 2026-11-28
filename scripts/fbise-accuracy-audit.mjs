@@ -10,20 +10,25 @@ const root = process.cwd();
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-fbise-'));
 try {
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'commonjs' }));
-  fs.mkdirSync(path.join(tmp, 'data'), { recursive: true });
-  for (const f of fs.readdirSync(path.join(root, 'src', 'data')).filter(f => f.endsWith('.ts'))) {
-    const code = fs.readFileSync(path.join(root, 'src', 'data', f), 'utf8').replaceAll('@/data/', './');
+  const walkTs = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walkTs(path.join(d, e.name)) : e.name.endsWith('.ts') ? [path.join(d, e.name)] : []);
+  const dataRoot = path.join(root, 'src', 'data');
+  for (const full of walkTs(dataRoot)) {
+    const rel = path.relative(dataRoot, full);
+    const outPath = path.join(tmp, 'data', rel.replace(/\.ts$/, '.js'));
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    const depth = path.relative(path.dirname(outPath), path.join(tmp, 'data')).replace(/\\/g, '/') || '.';
+    const code = fs.readFileSync(full, 'utf8').replaceAll('@/data/', `${depth}/`);
     fs.writeFileSync(
-      path.join(tmp, 'data', f.replace(/\.ts$/, '.js')),
+      outPath,
       ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
     );
   }
   const req = createRequire(import.meta.url);
-  const { SUBJECTS } = req(path.join(tmp, 'data', 'study.js'));
-  const { SOLVED_ANSWERS } = req(path.join(tmp, 'data', 'solvedAnswers.js'));
-  const { OFFICIAL_PAPER_SOURCES } = req(path.join(tmp, 'data', 'officialPaperSources.js'));
-  const { FBISE_SUBJECT_FOCUS } = req(path.join(tmp, 'data', 'fbiseExamFocus.js'));
-  const { SUBJECT_DEEP_PACK } = req(path.join(tmp, 'data', 'subjectDetailedPack.js'));
+  const { SUBJECTS } = req(path.join(tmp, 'data', 'subjects', 'study.js'));
+  const { SOLVED_ANSWERS } = req(path.join(tmp, 'data', 'subjects', 'solvedAnswers.js'));
+  const { OFFICIAL_PAPER_SOURCES } = req(path.join(tmp, 'data', 'subjects', 'officialPaperSources.js'));
+  const { FBISE_SUBJECT_FOCUS } = req(path.join(tmp, 'data', 'subjects', 'fbiseExamFocus.js'));
+  const { SUBJECT_DEEP_PACK } = req(path.join(tmp, 'data', 'subjects', 'subjectDetailedPack.js'));
 
   const expectedIds = ['cs', 'english', 'math', 'pakstudies', 'physics', 'tarjuma', 'urdu'];
   assert.deepEqual(SUBJECTS.map(s => s.id).sort(), expectedIds);

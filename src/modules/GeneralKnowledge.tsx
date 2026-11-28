@@ -1,6 +1,6 @@
 import { BookOpenCheck, CheckCircle2, Globe2, HelpCircle, Lightbulb, RotateCcw, Search, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { GK_CAPITALS, GK_ITEMS, GK_MCQS, type GKCategory } from '@/data/generalKnowledge';
+import { GK_CAPITALS, GK_ITEMS, GK_MCQS, type GKCategory } from '@/data/knowledge/generalKnowledge';
 import { addXp } from '@/lib/xp';
 import { dayKey, haptic, hashStr, seededShuffle } from '@/lib/utils';
 import { Accordion, Btn, Chip, Empty, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';

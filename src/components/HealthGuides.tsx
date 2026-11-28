@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Accordion, Chip, Section } from '@/components/ui';
-import { BEGINNER_PLAN, HEALTH_GUIDES, HEALTH_MYTHS, type HealthCategory } from '@/data/contentPack4';
+import { BEGINNER_PLAN, HEALTH_GUIDES, HEALTH_MYTHS, type HealthCategory } from '@/data/expansions/contentPack4';
 
 const CATS: ('All' | HealthCategory)[] = ['All', 'Sleep', 'Body', 'Food & Water', 'Mind', 'Safety'];
 

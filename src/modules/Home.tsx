@@ -1,15 +1,15 @@
 import { Trophy, Brain, ArrowRight, BarChart2, BookOpen, BookOpenCheck, Crown, Download, Flame, Globe, Layers, Lightbulb, MoonStar, Network, QrCode, ScanSearch, Sparkles, TerminalSquare, Timer, Wrench, Settings2, CalendarClock, ShieldCheck, FunctionSquare, Compass, Zap, Globe2, Link2, Target, AlertTriangle, Gamepad2, Dices, Music, Sigma, Atom, Code2, BookOpenText, Palette, Lock, Sliders, BarChart3, TrendingUp, Shuffle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { getSettings, lsGet, saveSettings, storageQuotaStatus } from '@/lib/storage';
-import { SUBJECTS } from '@/data/study';
+import { SUBJECTS } from '@/data/subjects/study';
 import { PUZZLE_COUNT } from '@/lib/chess';
-import { LEARNING_PATHS } from '@/data/learningPaths';
+import { LEARNING_PATHS } from '@/data/knowledge/learningPaths';
 import { dueCards, type SrsCard } from '@/lib/srs';
 import { computeSmartStudyPrescription } from '@/lib/studyIntelligence';
 import { computeUsageInsights, formatDurationShort } from '@/lib/usageTracker';
 import { getInterestSnapshot, type InterestTopicId } from '@/lib/interestEngine';
 import { pickNovaChallenge, runStreakGuardianCheck } from '@/lib/novaEngine';
-import { FACTS, QUOTES, SAVED_KEY } from '@/data/dailyInspire';
+import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 import { getStreak, todayXp } from '@/lib/xp';
 import { dayKey, daysUntil, fmtBytes, timeAgo } from '@/lib/utils';
 import { isModuleAllowedInMode, moduleById, MODULES, PURPOSE_GROUPS } from './registry';

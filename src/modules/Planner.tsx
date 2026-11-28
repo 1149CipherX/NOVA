@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CalendarDays, Check, Circle, Clock3, Plus, Sparkles, Trash2, Target, BookOpen, TrendingUp, X } from 'lucide-react';
 import { Btn, Chip, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
-import { SUBJECTS } from '@/data/study';
+import { SUBJECTS } from '@/data/subjects/study';
 import { addXp } from '@/lib/xp';
 import { generateSmartTasksForToday } from '@/lib/studyIntelligence';
 

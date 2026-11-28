@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Languages, Check, RotateCcw, Plus, Trash2, Search } from 'lucide-react';
-import { SUBJECTS, type Mcq } from '@/data/study';
-import { ENGLISH_CONFUSABLE_PAIRS, ENGLISH_ERROR_DRILLS, ENGLISH_PRECIS_DRILL } from '@/data/moduleEmpowerPack';
-import { ENGLISH_EXAM_SYSTEM } from '@/data/moreStudySystems';
+import { SUBJECTS, type Mcq } from '@/data/subjects/study';
+import { ENGLISH_CONFUSABLE_PAIRS, ENGLISH_ERROR_DRILLS, ENGLISH_PRECIS_DRILL } from '@/data/knowledge/moduleEmpowerPack';
+import { ENGLISH_EXAM_SYSTEM } from '@/data/subjects/moreStudySystems';
 import { addXp } from '@/lib/xp';
 import { dayKey } from '@/lib/utils';
-import { VOCAB, RC_ROADMAP } from '@/data/learn';
+import { VOCAB, RC_ROADMAP } from '@/data/subjects/learn';
 import { IdiomsTab } from './Boosters';
 import { VocabQuiz } from './StudyExtra';
 import { Btn, McqBank, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';

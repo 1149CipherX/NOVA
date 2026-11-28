@@ -19,25 +19,25 @@
 import {
   Home, Layers, BookOpen, Trophy, Timer, Languages, Cpu, Sigma, Atom, Zap, FunctionSquare, Palette, ShieldCheck, Scale, Link2, Crown, Dices, Gamepad2, Brain, Download, TerminalSquare, StickyNote, QrCode, ScanSearch, FileText, Network, Code2, Wrench, Quote, Music, GraduationCap, HeartPulse, Settings2, Globe, Globe2, BookOpenCheck, Settings, MoonStar, Grid3X3, CalendarDays, CalendarClock, Library, BookOpenText, Lightbulb, History, NotebookPen, TrendingUp, BarChart2, type LucideIcon, Compass, Keyboard,
 } from 'lucide-react';
-import { SUBJECTS } from '@/data/study';
-import { SKILL_TRACKS } from '@/data/skillsData';
-import { CHAPTER_GRAPHS } from '@/data/chapterGraphs';
+import { SUBJECTS } from '@/data/subjects/study';
+import { SKILL_TRACKS } from '@/data/knowledge/skillsData';
+import { CHAPTER_GRAPHS } from '@/data/subjects/chapterGraphs';
 import type { ContentMode, DedicatedPurposeId, NovaSettings } from '@/lib/storage';
-import { FORMULAS } from '@/data/formulas';
-import { FORMULA_TECHNIQUES } from '@/data/formulaLearning';
-import { GK_CAPITALS, GK_ITEMS } from '@/data/generalKnowledge';
-import { WORLD_PLACES } from '@/data/worldMap';
-import { WORLD_FLAGS, WORLD_NATURE } from '@/data/worldFlags';
-import { CYBER, PSYCH } from '@/data/knowledge';
-import { PY_EXERCISES } from '@/data/toolsData';
+import { FORMULAS } from '@/data/subjects/formulas';
+import { FORMULA_TECHNIQUES } from '@/data/subjects/formulaLearning';
+import { GK_CAPITALS, GK_ITEMS } from '@/data/knowledge/generalKnowledge';
+import { WORLD_PLACES } from '@/data/knowledge/worldMap';
+import { WORLD_FLAGS, WORLD_NATURE } from '@/data/knowledge/worldFlags';
+import { CYBER, PSYCH } from '@/data/knowledge/knowledge';
+import { PY_EXERCISES } from '@/data/knowledge/toolsData';
 import { PUZZLE_COUNT } from '@/lib/chess';
-import { BOOKS } from '@/data/books';
-import { SPEED_PHASES } from '@/data/learn';
-import { GLOSSARY } from '@/data/glossary';
-import { EVENTS } from '@/data/timeline';
-import { CAREERS } from '@/data/careers';
-import { FACTS, QUOTES } from '@/data/dailyInspire';
-import { RIDDLES } from '@/data/riddles';
+import { BOOKS } from '@/data/knowledge/books';
+import { SPEED_PHASES } from '@/data/subjects/learn';
+import { GLOSSARY } from '@/data/subjects/glossary';
+import { EVENTS } from '@/data/knowledge/timeline';
+import { CAREERS } from '@/data/knowledge/careers';
+import { FACTS, QUOTES } from '@/data/knowledge/dailyInspire';
+import { RIDDLES } from '@/data/knowledge/riddles';
 
 export interface ModuleMeta { id: string; name: string; group: string; desc: string; icon: LucideIcon; offlineReady?: boolean }
 

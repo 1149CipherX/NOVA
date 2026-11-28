@@ -1,9 +1,9 @@
 // Content pack 4 smoke test: health guides, myths, beginner plan and ethics/legal additions.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const P = await import('../src/data/contentPack4.ts');
+const P = await import('../src/data/expansions/contentPack4.ts');
 const read = f => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
-const know = read('src/data/knowledge.ts');
+const know = read('src/data/knowledge/knowledge.ts');
 
 // Health guides
 const CATS = ['Sleep', 'Body', 'Food & Water', 'Mind', 'Safety'];
@@ -34,7 +34,8 @@ assert.ok(P.BEGINNER_PLAN.every(w => w.sessions.length >= 5 && w.focus && w.note
 const countIn = (name) => (know.match(new RegExp(`export const ${name} = \\[([\\s\\S]*?)\\n\\];`))?.[1].match(/\{ (?:t|myth|sit):/g) ?? []).length;
 assert.ok(P.X4_VIRTUES.length === 3 && P.X4_VICES.length === 3 && P.X4_LEGAL_MYTHS.length === 6 && P.X4_ETHIC_SCENARIOS.length === 6);
 const norm = x => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const others = fs.readdirSync(new URL('../src/data/', import.meta.url)).filter(f => f.endsWith('.ts') && f !== 'contentPack4.ts').map(f => read(`src/data/${f}`)).join('\n');
+const walkData = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walkData(new URL(`${e.name}/`, d)) : e.name.endsWith('.ts') && e.name !== 'contentPack4.ts' ? [fs.readFileSync(new URL(e.name, d), 'utf8')] : []);
+const others = walkData(new URL('../src/data/', import.meta.url)).join('\n');
 const othersNorm = norm(others);
 for (const [name, list, key] of [['VIRTUES', P.X4_VIRTUES, 't'], ['VICES', P.X4_VICES, 't'], ['LEGAL_MYTHS', P.X4_LEGAL_MYTHS, 'myth'], ['ETHIC_SCENARIOS', P.X4_ETHIC_SCENARIOS, 'sit']]) {
   for (const item of list) assert.ok(!othersNorm.includes(norm(item[key])), `${name} duplicates an entry in another data file: ${item[key].slice(0, 50)}`);

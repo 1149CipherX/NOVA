@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Search, Grid3X3, Library, Sparkles, Gamepad2, Target, Wrench, X } from 'lucide-react';
 import { ENTERTAINMENT_MODULE_IDS, GROUPS, MODULES, PURPOSE_GROUPS, STUDY_MODULE_IDS, TOOLS_MODULE_IDS, isModuleAllowedInMode, moduleById, resolvedModeSet } from '@/modules/registry';
-import { SUBJECTS } from '@/data/study';
+import { SUBJECTS } from '@/data/subjects/study';
 import { getSettings, saveSettings } from '@/lib/storage';
 import { Btn, ModuleShell, Section, type ModuleProps } from '@/components/ui';
 

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Layers, Lightbulb, RotateCcw, Search } from 'lucide-react';
 import { Btn, Chip, Empty, ModuleShell, Progress, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
-import { GLOSSARY, GLOSSARY_SUBJECTS, type Term } from '@/data/glossary';
+import { GLOSSARY, GLOSSARY_SUBJECTS, type Term } from '@/data/subjects/glossary';
 import type { SrsCard } from '@/lib/srs';
 import { cn, dayKey, hashStr, toast, uid } from '@/lib/utils';
 

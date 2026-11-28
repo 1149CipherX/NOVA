@@ -3,7 +3,7 @@ import { lsGet } from '@/lib/storage';
 import { detectAndroidCapabilities } from '@/lib/androidBridge';
 import { addBatteryEventTrigger, addReminder, buildReminderIcs, buildSmartPackIcs, detectBridge, firePersonalizedInterestAlert, fireSampleSmartNudge, getEventTriggers, getReminders, removeEventTrigger, removeReminder, saveEventTriggers, saveSmartNudgePrefs, setAllSmartNudges, simulateBatteryEvent, SMART_NUDGE_TOPICS, snoozeReminder, supportsNotificationTrigger, syncNativeReminders, type BatteryTelemetry, type BridgeKind, type EventTriggerRule, type Reminder, type SmartNudgePref } from '@/lib/reminders';
 import { getInterestSnapshot, INTEREST_TOPICS, resetInterestProfile, setInterestPersonalization, setInterestSource, toggleMutedTopic, toggleSeededInterest, type InterestSources, type InterestTopicId } from '@/lib/interestEngine';
-import { FACTS, QUOTES, SAVED_KEY } from '@/data/dailyInspire';
+import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 import { MODULES } from '../registry';
 import { dayKey, download, toast } from '@/lib/utils';
 import { Accordion, Btn, Chip, Toggle } from '@/components/ui';

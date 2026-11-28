@@ -1,8 +1,8 @@
 import { Cpu, Play, RotateCcw } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { SUBJECTS } from '@/data/study';
-import { ICS_CHAPTERS, PYTHON_EXAMPLE, SQL_EXAMPLES } from '@/data/learn';
-import { CS_FLOWCHART_MASTER } from '@/data/moreStudySystems';
+import { SUBJECTS } from '@/data/subjects/study';
+import { ICS_CHAPTERS, PYTHON_EXAMPLE, SQL_EXAMPLES } from '@/data/subjects/learn';
+import { CS_FLOWCHART_MASTER } from '@/data/subjects/moreStudySystems';
 import { runPython } from '@/lib/python';
 import { runSql, type SqlResult } from '@/lib/sql';
 import { haptic } from '@/lib/utils';

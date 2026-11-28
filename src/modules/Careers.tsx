@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Search, Star, TrendingUp } from 'lucide-react';
 import { Btn, Chip, Empty, Modal, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
-import { CAREERS, MATCH_QUESTIONS, TAGS, TAG_LABEL, type Career, type Tag } from '@/data/careers';
+import { CAREERS, MATCH_QUESTIONS, TAGS, TAG_LABEL, type Career, type Tag } from '@/data/knowledge/careers';
 import { cn } from '@/lib/utils';
 
 export function Careers({ onBack }: ModuleProps) {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Bookmark, BookmarkCheck, Copy, Layers, Lightbulb, Quote as QuoteIcon, Search, Shuffle, Sparkles } from 'lucide-react';
-import { FACTS, QUOTES, SAVED_KEY, cleanAuthor, type Fact, type FactTopic, type Quote, type QuoteTheme } from '@/data/dailyInspire';
+import { FACTS, QUOTES, SAVED_KEY, cleanAuthor, type Fact, type FactTopic, type Quote, type QuoteTheme } from '@/data/knowledge/dailyInspire';
 import { Btn, Chip, Empty, ModuleShell, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn, copyText, toast } from '@/lib/utils';
 import { factToReview, quoteToReview } from '@/lib/inspireReview';

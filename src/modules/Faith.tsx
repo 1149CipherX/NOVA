@@ -1,6 +1,6 @@
 import { MoonStar, Plus, MapPin, BookOpen } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { VERSES, HADITH, DUAS, HALAL_GUIDE, ISLAMIC_TOPICS } from '@/data/faith';
+import { VERSES, HADITH, DUAS, HALAL_GUIDE, ISLAMIC_TOPICS } from '@/data/knowledge/faith';
 import { estimatePrayerTimes, PK_CITIES } from '@/lib/prayer';
 import { lsSet } from '@/lib/storage';
 import { addXp } from '@/lib/xp';

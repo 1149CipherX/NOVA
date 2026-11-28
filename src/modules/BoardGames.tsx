@@ -5,7 +5,7 @@ import { cellsOf, collides, dropTetris, moveTetris, newTetris, rotateTetris, T_C
 import { newRunner, runnerJump, runnerLane, runnerSlide, stepRunner, type RunnerState } from '@/lib/runner';
 import { bestC4Col, dropC4, findC4Winner, generateSudoku, newC4Board, newMines, revealMineCell, toggleMineFlag, type C4Cell, type MineBoard } from '@/lib/arcadeGames';
 import { anyMoveLeft, BS_SIZE, canPlaceBlock, drawBlockTray, emptyBlockGrid, placeBlockOnGrid, type BlockGrid, type BlockShape } from '@/lib/blockSmash';
-import { WORDLE_WORDS } from '@/data/toolsData';
+import { WORDLE_WORDS } from '@/data/knowledge/toolsData';
 import { addXp } from '@/lib/xp';
 import { dayKey, hashStr, haptic, playChime, toast } from '@/lib/utils';
 import { Btn, Chip, ModuleShell, Section, useLocalState, type ModuleProps } from '@/components/ui';

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const S = await import('../src/lib/lifeStats.ts');
-const { LIFE_TEMPLATES } = await import('../src/data/lifeTemplates.ts');
+const { LIFE_TEMPLATES } = await import('../src/data/knowledge/lifeTemplates.ts');
 const T = '2026-11-21'; // Saturday
 
 // Streaks

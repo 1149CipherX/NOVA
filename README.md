@@ -22,7 +22,11 @@
 ├── scripts/              # Automated project, chapter, FBISE accuracy & Playwright verification scripts
 ├── src/
 │   ├── components/       # Shared UI components, Shell, PdfReaderModal, Visuals
-│   ├── data/             # Curriculum banks, solved answers, graphs, skills & knowledge packs
+│   ├── data/
+│   │   ├── banks/        # Question banks (studyBankA..O)
+│   │   ├── expansions/   # Cross-section expansion & pack waves
+│   │   ├── subjects/     # Core curriculum, formulas, glossary, SLOs, solved answers & graphs
+│   │   └── knowledge/    # Books, careers, faith, GK, riddles, timelines, world map & skills
 │   ├── lib/              # Storage/IDB layer, chapterOrganizer, NOVA engine, Python runtime, bridges
 │   ├── modules/          # Lazy-loaded feature modules (study, settings, tools, games, life OS)
 │   └── utils/            # Shared utilities

@@ -8,19 +8,24 @@ import assert from 'node:assert/strict';
 
 const root = process.cwd();
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-bank-i-'));
-for (const f of fs.readdirSync(path.join(root, 'src/data')).filter(f => f.endsWith('.ts'))) {
-  const out = ts.transpileModule(fs.readFileSync(path.join(root, 'src/data', f), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  fs.writeFileSync(path.join(tmp, f.replace(/\.ts$/, '.js')), out);
+const walkTs = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walkTs(path.join(d, e.name)) : e.name.endsWith('.ts') ? [path.join(d, e.name)] : []);
+const dataRoot = path.join(root, 'src/data');
+for (const full of walkTs(dataRoot)) {
+  const rel = path.relative(dataRoot, full);
+  const outPath = path.join(tmp, rel.replace(/\.ts$/, '.js'));
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  const out = ts.transpileModule(fs.readFileSync(full, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  fs.writeFileSync(outPath, out);
 }
 const require = createRequire(import.meta.url);
-const { BANK_I } = require(path.join(tmp, 'studyBankI.js'));
-const { SUBJECTS } = require(path.join(tmp, 'study.js'));
+const { BANK_I } = require(path.join(tmp, 'banks', 'studyBankI.js'));
+const { SUBJECTS } = require(path.join(tmp, 'subjects', 'study.js'));
 fs.rmSync(tmp, { recursive: true, force: true });
 
-const source = fs.readFileSync(path.join(root, 'src/data/studyBankI.ts'), 'utf8');
+const source = fs.readFileSync(path.join(root, 'src/data/banks/studyBankI.ts'), 'utf8');
 assert.match(source.slice(0, 500), /not official FBISE/i);
 assert.match(source, /do not provide verse translations or religious rulings/i);
-assert.match(fs.readFileSync(path.join(root, 'src/data/study.ts'), 'utf8'), /\.\.\.Object\.entries\(BANK_I\)/, 'BANK_I is not merged');
+assert.match(fs.readFileSync(path.join(root, 'src/data/subjects/study.ts'), 'utf8'), /\.\.\.Object\.entries\(BANK_I\)/, 'BANK_I is not merged');
 assert.deepEqual(Object.keys(BANK_I).sort(), ['cs', 'english', 'math', 'pakstudies', 'physics', 'tarjuma', 'urdu']);
 const norm = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 let total = 0;

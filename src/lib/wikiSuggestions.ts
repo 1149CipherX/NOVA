@@ -7,7 +7,7 @@
 import { getInterestSnapshot, type InterestTopicId } from './interestEngine';
 import { lsGet, lsSet } from './storage';
 import { computeUsageInsights } from './usageTracker';
-import { FACTS, QUOTES, SAVED_KEY } from '@/data/dailyInspire';
+import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 
 export interface WikiHistoryEntry {
   query: string;

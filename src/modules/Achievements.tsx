@@ -1,8 +1,8 @@
 import { useEffect, useMemo } from 'react';
 import { Award, Bookmark, Brain, Compass, Flame, Layers, Star, Target, Trophy, Zap, type LucideIcon } from 'lucide-react';
-import { LEARNING_PATHS } from '@/data/learningPaths';
-import { RIDDLES, RIDDLES_SOLVED_KEY } from '@/data/riddles';
-import { SAVED_KEY } from '@/data/dailyInspire';
+import { LEARNING_PATHS } from '@/data/knowledge/learningPaths';
+import { RIDDLES, RIDDLES_SOLVED_KEY } from '@/data/knowledge/riddles';
+import { SAVED_KEY } from '@/data/knowledge/dailyInspire';
 import { Chip, ModuleShell, Progress, Section, useLocalState, type ModuleProps } from '@/components/ui';
 import { levelOf, getStreak } from '@/lib/xp';
 import { cn, timeAgo } from '@/lib/utils';

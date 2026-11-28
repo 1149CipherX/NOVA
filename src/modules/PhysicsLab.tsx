@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Atom, Activity, RotateCcw, BookOpen, Copy } from 'lucide-react';
 import { Btn, Chip, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { PhysicsLabVisuals } from '@/components/StudyVisuals';
-import { PHYSICS_CONSTANTS } from '@/data/formulas';
-import { PHYSICS_LINEARISE_TABLE, PHYSICS_MUST_DRAW_DIAGRAMS, PHYSICS_RAY_MATRIX } from '@/data/moreStudySystems';
+import { PHYSICS_CONSTANTS } from '@/data/subjects/formulas';
+import { PHYSICS_LINEARISE_TABLE, PHYSICS_MUST_DRAW_DIAGRAMS, PHYSICS_RAY_MATRIX } from '@/data/subjects/moreStudySystems';
 import { copyText, toast } from '@/lib/utils';
 
 type Tab = 'motion' | 'electricity' | 'waves' | 'modern' | 'measurement' | 'reference';

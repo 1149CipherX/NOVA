@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = process.cwd();
-const bankPath = path.join(root, 'src/data/studyBankE.ts');
-const studyPath = path.join(root, 'src/data/study.ts');
+const bankPath = path.join(root, 'src/data/banks/studyBankE.ts');
+const studyPath = path.join(root, 'src/data/subjects/study.ts');
 const sourceText = fs.readFileSync(bankPath, 'utf8');
 const source = ts.createSourceFile(bankPath, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 if (source.parseDiagnostics.length) {
@@ -12,7 +12,7 @@ if (source.parseDiagnostics.length) {
   process.exit(1);
 }
 const studyText = fs.readFileSync(studyPath, 'utf8');
-if (!studyText.includes("import { BANK_E } from './studyBankE';") || !studyText.includes('...Object.entries(BANK_E)')) {
+if (!studyText.includes("import { BANK_E } from '../banks/studyBankE';") || !studyText.includes('...Object.entries(BANK_E)')) {
   throw new Error('BANK_E is not connected to the shared SUBJECTS merge path.');
 }
 let bank;
@@ -53,10 +53,10 @@ for (const subject of bank.properties) {
 for (const id of expected) if (!found.has(id)) throw new Error(`Missing subject bank: ${id}`);
 console.log(`Study content smoke test passed: ${found.size} subjects, ${[...found.values()].reduce((n, x) => n + x.mcqs, 0)} explained MCQs.`);
 
-const bankFPath = path.join(root, 'src/data/studyBankF.ts');
+const bankFPath = path.join(root, 'src/data/banks/studyBankF.ts');
 const bankFSource = ts.createSourceFile(bankFPath, fs.readFileSync(bankFPath, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 if (bankFSource.parseDiagnostics.length) throw new Error('BANK_F has TypeScript syntax errors.');
-if (!studyText.includes("import { BANK_F } from './studyBankF';") || !studyText.includes('...Object.entries(BANK_F)')) throw new Error('BANK_F is not connected to the shared SUBJECTS merge path.');
+if (!studyText.includes("import { BANK_F } from '../banks/studyBankF';") || !studyText.includes('...Object.entries(BANK_F)')) throw new Error('BANK_F is not connected to the shared SUBJECTS merge path.');
 let bankF;
 for (const statement of bankFSource.statements) {
   if (!ts.isVariableStatement(statement)) continue;

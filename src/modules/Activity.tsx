@@ -4,7 +4,7 @@ import { addReminder, getReminders } from '@/lib/reminders';
 import { computeUsageInsights, formatDurationShort, getAdaptiveActiveHours, getDailyUsageSeries, resetUsageHistory } from '@/lib/usageTracker';
 import { getInterestSnapshot, INTEREST_TOPICS, removeInterestKeyword, resetInterestProfile, setInterestPersonalization, setInterestSource, toggleMutedTopic, type InterestTopicId } from '@/lib/interestEngine';
 import { computeSmartStudyPrescription } from '@/lib/studyIntelligence';
-import { FACTS, QUOTES, SAVED_KEY } from '@/data/dailyInspire';
+import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 import { dayKey, toast } from '@/lib/utils';
 import { Btn, Chip, Section, Toggle, useLocalState } from '@/components/ui';
 

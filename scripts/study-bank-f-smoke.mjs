@@ -1,10 +1,10 @@
 import ts from 'typescript';
 import fs from 'node:fs';
-const file = 'src/data/studyBankF.ts';
+const file = 'src/data/banks/studyBankF.ts';
 const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 if (source.parseDiagnostics.length) throw new Error('BANK_F has TypeScript syntax errors.');
-const study = fs.readFileSync('src/data/study.ts', 'utf8');
-if (!study.includes("import { BANK_F } from './studyBankF';") || !study.includes('...Object.entries(BANK_F)')) throw new Error('BANK_F is not merged into subject content.');
+const study = fs.readFileSync('src/data/subjects/study.ts', 'utf8');
+if (!study.includes("import { BANK_F } from '../banks/studyBankF';") || !study.includes('...Object.entries(BANK_F)')) throw new Error('BANK_F is not merged into subject content.');
 let bank;
 for (const statement of source.statements) {
   if (!ts.isVariableStatement(statement)) continue;

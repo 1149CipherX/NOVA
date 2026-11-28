@@ -1,7 +1,7 @@
 import { Languages, Star, Check, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
-import { SUBJECTS } from '@/data/study';
-import { RC_ROADMAP, VOCAB } from '@/data/learn';
+import { SUBJECTS } from '@/data/subjects/study';
+import { RC_ROADMAP, VOCAB } from '@/data/subjects/learn';
 import { IdiomsTab } from '../Boosters';
 import { addXp } from '@/lib/xp';
 import { dayKey, haptic } from '@/lib/utils';

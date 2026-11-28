@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { BookOpenText, Search, SlidersHorizontal, ArrowRight, Layers } from 'lucide-react';
-import { SUBJECTS } from '@/data/study';
+import { SUBJECTS } from '@/data/subjects/study';
 import { getCanonicalChapterBuckets, resolveMcqChapterKey, resolveTextChapterKey } from '@/lib/chapterOrganizer';
 import { Chip, ModuleShell, useLocalState, type ModuleProps } from '@/components/ui';
 import type { SrsCard } from '@/lib/srs';

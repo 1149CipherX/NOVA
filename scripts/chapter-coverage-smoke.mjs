@@ -22,9 +22,9 @@ try {
   };
 
   const { buildSubjectChapterIndex } = await bundle('src/lib/chapterOrganizer.ts', 'organizer');
-  const { SUBJECTS } = await bundle('src/data/study.ts', 'study');
-  const { SOLVED_ANSWERS } = await bundle('src/data/solvedAnswers.ts', 'solved');
-  const { CHAPTER_GRAPHS } = await bundle('src/data/chapterGraphs.ts', 'graphs');
+  const { SUBJECTS } = await bundle('src/data/subjects/study.ts', 'study');
+  const { SOLVED_ANSWERS } = await bundle('src/data/subjects/solvedAnswers.ts', 'solved');
+  const { CHAPTER_GRAPHS } = await bundle('src/data/subjects/chapterGraphs.ts', 'graphs');
 
   const minMcqsBySubject = {
     cs: 6,

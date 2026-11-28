@@ -1,6 +1,6 @@
 import { Sigma } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { VEDIC } from '@/data/learn';
+import { VEDIC } from '@/data/subjects/learn';
 import { tryExpr } from '@/lib/expr';
 import { addXp } from '@/lib/xp';
 import { haptic } from '@/lib/utils';

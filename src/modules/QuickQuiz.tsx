@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Layers, Zap } from 'lucide-react';
 import { Btn, Empty, ModuleShell, Progress, useLocalState, type ModuleProps } from '@/components/ui';
-import { SLO_CONCEPT_CHALLENGES } from '@/data/sloConceptChallenges';
-import { SUBJECTS, type Mcq } from '@/data/study';
-import { GK_MCQS } from '@/data/generalKnowledge';
+import { SLO_CONCEPT_CHALLENGES } from '@/data/subjects/sloConceptChallenges';
+import { SUBJECTS, type Mcq } from '@/data/subjects/study';
+import { GK_MCQS } from '@/data/knowledge/generalKnowledge';
 import { syncMissedQuestionsToSrs } from '@/lib/studyIntelligence';
 import { addXp } from '@/lib/xp';
 import { cn, toast } from '@/lib/utils';
