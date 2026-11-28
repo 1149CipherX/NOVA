@@ -233,3 +233,6 @@ html[data-touch="large"] .bento-tile { padding-top: 0.85rem; padding-bottom: 0.8
 html[data-dim="1"] nav { opacity: 0.55; transition: opacity .2s ease; }
 html[data-dim="1"] nav:hover,
 html[data-dim="1"] nav:focus-within { opacity: 1; }
+
+.katex { font-size: 1.03em; }
+.katex-display { margin: 0.35em 0; overflow-x: auto; max-width: 100%; }

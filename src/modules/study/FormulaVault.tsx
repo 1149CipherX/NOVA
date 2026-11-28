@@ -6,6 +6,7 @@ import { addXp } from '@/lib/xp';
 import { haptic, seededShuffle, hashStr } from '@/lib/utils';
 import { Accordion, Btn, Chip, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { FormulaMemoryVisuals } from '@/components/StudyVisuals';
+import { MathText } from '@/components/MathText';
 
 export function FormulaVault({ onBack, target }: ModuleProps) {
   const [tab, setTab] = useState<'browse' | 'tricks' | 'favourites' | 'revision' | 'quiz' | 'arena'>(
@@ -45,7 +46,7 @@ export function FormulaVault({ onBack, target }: ModuleProps) {
                       <div className="flex items-center gap-2">
                         <button onClick={() => setFlipped(open ? null : key)} aria-expanded={open} className="flex min-h-9 min-w-0 flex-1 items-center justify-between gap-2 text-left">
                           <span className="min-w-0 flex-1 text-[11.5px] font-semibold">{f.n}{FORMULA_MEMORY_HOOKS[f.n] ? <Lightbulb size={11} className="ml-1 inline text-[var(--warn)]" /> : null}</span>
-                          <span className={`text-right text-[11.5px] ${open ? 'text-[var(--accent-2)]' : 'select-none blur-[5px] text-[var(--muted)]'}`}>{f.e}</span>
+                          <span className={`text-right text-[11.5px] ${open ? 'text-[var(--accent-2)]' : 'select-none blur-[5px] text-[var(--muted)]'}`}><MathText text={f.e} autoMath /></span>
                         </button>
                         <button onClick={() => toggleFavourite(f)} aria-label={saved ? `Remove ${f.n} from saved formulas` : `Save ${f.n}`} aria-pressed={saved} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[var(--warn)]">
                           <Star size={15} className={saved ? 'fill-current' : ''} />
@@ -104,7 +105,7 @@ function FormulaDetailPanel({ formula }: { formula: Formula }) {
   const hook = FORMULA_MEMORY_HOOKS[formula.n];
   return (
     <div className="mt-2 border-t border-white/10 pt-2">
-      <p className="mb-1 font-mono text-[13px] font-bold text-[var(--accent-2)]">{formula.e}</p>
+      <p className="mb-1 text-[13px] font-bold text-[var(--accent-2)]"><MathText text={formula.e} autoMath /></p>
       {hook && (
         <div className="mb-2 rounded-lg border border-[var(--warn)]/30 bg-[var(--warn)]/[.08] p-2">
           <p className="micro flex items-center gap-1 text-[var(--warn)]"><Lightbulb size={10} /> How to remember it</p>
@@ -233,7 +234,7 @@ function FormulaArena() {
               return (
                 <button key={i} onClick={() => pick(i)} disabled={picked != null}
                   className={`min-h-10 w-full rounded-lg border px-3 py-2 text-left text-[11.5px] transition ${state === 'right' ? 'border-[var(--ok)] bg-[color-mix(in_srgb,var(--ok)_13%,transparent)]' : state === 'wrong' ? 'border-[var(--bad)] bg-[color-mix(in_srgb,var(--bad)_12%,transparent)]' : state === 'dim' ? 'border-white/[.06] opacity-50' : 'border-white/10 bg-white/[.03] hover:border-[var(--accent)]'}`}>
-                  {mode === 'apply' ? (o.e.includes('=') ? o.e.split('=').slice(1).join('=').trim() : o.e) : o.e}
+                  <MathText text={mode === 'apply' ? (o.e.includes('=') ? o.e.split('=').slice(1).join('=').trim() : o.e) : o.e} autoMath />
                 </button>
               );
             })}

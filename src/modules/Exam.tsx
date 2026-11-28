@@ -8,6 +8,7 @@ import { addXp } from '@/lib/xp';
 import type { SrsCard } from '@/lib/srs';
 import { syncMissedQuestionsToSrs } from '@/lib/studyIntelligence';
 import { Btn, Chip, Empty, ModuleShell, Progress, Section, useLocalState, type ModuleProps } from '@/components/ui';
+import { MathText } from '@/components/MathText';
 import type { Mcq } from '@/data/subjects/study';
 
 // Result rows keep their section maxima so old history stays truthful even
@@ -155,12 +156,12 @@ export default function Exam({ onBack }: ModuleProps) {
         </div>
         <div className="bento p-4">
           <p className="micro mb-2">Question {idx + 1} · 1 mark</p>
-          <p className="mb-3 text-[13.5px] font-semibold leading-snug">{q.q}</p>
+          <p className="mb-3 text-[13.5px] font-semibold leading-snug"><MathText text={q.q} /></p>
           <div className="space-y-1.5">
             {q.o.map((o, i) => (
               <button key={i} onClick={() => setAnswers(a => a.map((x, j) => j === idx ? i : x))}
                 className={`flex min-h-10 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-[12px] transition ${answers[idx] === i ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_15%,transparent)]' : 'border-white/10 bg-white/[.03]'}`}>
-                <span className="micro w-4">{String.fromCharCode(65 + i)}</span>{o}
+                <span className="micro w-4">{String.fromCharCode(65 + i)}</span><span><MathText text={o} /></span>
               </button>
             ))}
           </div>
@@ -186,7 +187,7 @@ export default function Exam({ onBack }: ModuleProps) {
         <Section title={`Section B · short questions (${paper.shortEach} marks each)`}>
           {paper.shorts.map((s, i) => (
             <div key={i} className="bento bento-row mb-1.5">
-              <p className="min-w-0 flex-1 text-[11px] leading-snug">{s}</p>
+              <p className="min-w-0 flex-1 text-[11px] leading-snug"><MathText text={s} /></p>
               <input type="number" min={0} max={paper.shortEach} value={selfB[i]} aria-label={`Marks for short question ${i + 1}`}
                 onChange={e => setSelfB(v => v.map((x, j) => j === i ? clamp(Number(e.target.value) || 0, 0, paper.shortEach) : x))}
                 className="field w-16 text-center tabular" />
@@ -196,7 +197,7 @@ export default function Exam({ onBack }: ModuleProps) {
         <Section title={`Section C · long questions (${paper.longEach} marks each)`}>
           {paper.longs.map((s, i) => (
             <div key={i} className="bento bento-row mb-1.5">
-              <p className="min-w-0 flex-1 text-[11px] leading-snug">{s}</p>
+              <p className="min-w-0 flex-1 text-[11px] leading-snug"><MathText text={s} /></p>
               <input type="number" min={0} max={paper.longEach} value={selfC[i]} aria-label={`Marks for long question ${i + 1}`}
                 onChange={e => setSelfC(v => v.map((x, j) => j === i ? clamp(Number(e.target.value) || 0, 0, paper.longEach) : x))}
                 className="field w-16 text-center tabular" />
@@ -227,7 +228,7 @@ export default function Exam({ onBack }: ModuleProps) {
         </div>
         {lastResult.questionReview && lastResult.questionReview.length > 0 && <div className="mt-3">
           <Btn variant="soft" className="w-full" onClick={() => setShowReview(v => !v)}>{showReview ? 'Hide answer review' : `Review all ${lastResult.questionReview.length} MCQs`}</Btn>
-          {showReview && <div className="mt-2 space-y-2">{lastResult.questionReview.map((item, i) => <div key={i} className="bento p-3"><p className="text-[11px] font-semibold">{i + 1}. {item.question}</p><p className={`mt-1 text-[10px] ${item.chosen === item.correctIndex ? 'text-[var(--ok)]' : 'text-[var(--bad)]'}`}>Your answer: {item.chosen == null ? 'Not answered' : `${String.fromCharCode(65 + item.chosen)}. ${item.options[item.chosen]}`}</p><p className="mt-1 text-[10px] text-[var(--ok)]">Correct answer: {String.fromCharCode(65 + item.correctIndex)}. {item.options[item.correctIndex]}</p>{item.why && <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">Explanation: {item.why}</p>}</div>)}</div>}
+          {showReview && <div className="mt-2 space-y-2">{lastResult.questionReview.map((item, i) => <div key={i} className="bento p-3"><p className="text-[11px] font-semibold">{i + 1}. <MathText text={item.question} /></p><p className={`mt-1 text-[10px] ${item.chosen === item.correctIndex ? 'text-[var(--ok)]' : 'text-[var(--bad)]'}`}>Your answer: {item.chosen == null ? 'Not answered' : <>{String.fromCharCode(65 + item.chosen)}. <MathText text={item.options[item.chosen]} /></>}</p><p className="mt-1 text-[10px] text-[var(--ok)]">Correct answer: {String.fromCharCode(65 + item.correctIndex)}. <MathText text={item.options[item.correctIndex]} /></p>{item.why && <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">Explanation: <MathText text={item.why} /></p>}</div>)}</div>}
         </div>}
         {lastResult.incorrect && lastResult.incorrect.length > 0 && <Btn variant="soft" className="mt-3 w-full" onClick={addMissedToReview} disabled={addedToReview}>{addedToReview ? 'Missed questions added to Review' : `Add ${lastResult.incorrect.length} missed question${lastResult.incorrect.length === 1 ? '' : 's'} to Review`}</Btn>}
         <div className="mt-3 flex gap-2">

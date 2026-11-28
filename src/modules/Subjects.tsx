@@ -26,6 +26,7 @@ import { CHAPTER_GRAPHS } from '@/data/subjects/chapterGraphs';
 import { buildSubjectChapterIndex } from '@/lib/chapterOrganizer';
 import { LANGUAGE_GRAMMAR_PACKS, SUBJECT_BASICS_GUIDE } from '@/data/subjects/basicsAndGrammarPack';
 import { Accordion, McqBank, ModuleShell, Section, Tabs, type ModuleProps } from '@/components/ui';
+import { MathText } from '@/components/MathText';
 
 const FORMULA_MAP: Record<string, 'Math' | 'Physics' | 'CS'> = { cs: 'CS', physics: 'Physics', math: 'Math' };
 const SCIENCE_SUBJECT_IDS = new Set(['cs', 'physics', 'math']);
@@ -686,10 +687,10 @@ export default function Subjects({ onBack, onNavigate, target }: ModuleProps) {
             const isComplete = !!chapterProgress[progressKey];
             const bucketStats = chapterIndex.byKey.get(String(i));
             return <Accordion key={u.title} title={<span className="flex items-center gap-1.5"><span className="text-[var(--accent-2)]">{String(i + 1).padStart(2, '0')}</span><span>{u.title}</span>{isComplete && <CheckCircle2 size={13} className="text-[var(--accent-2)]" />}</span>} defaultOpen={i === 0}>
-              <ul className="space-y-1.5">{u.points.map((p, j) => <li key={j} className="flex gap-2 text-[11.5px] leading-relaxed text-[var(--ink)]"><span className="mt-1.5 h-1 w-1 shrink-0 rounded-full" style={{ background: subject.hue }} />{p}</li>)}</ul>
-              {u.outcomes?.length ? <div className="mt-3 rounded-xl border border-[var(--accent)]/20 bg-[var(--accent)]/[.05] p-3"><p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-2)]">SLO learning outcomes</p><ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed">{u.outcomes.map((x, j) => <li key={j}>{x}</li>)}</ul></div> : null}
-              {u.workedExample ? <div className="mt-2 rounded-xl border border-white/10 bg-white/[.03] p-3"><p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">Worked example / application</p><p className="text-[11px] leading-relaxed">{u.workedExample}</p></div> : null}
-              {u.checkpoint ? <div className="mt-2 rounded-xl border border-white/10 p-3"><p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">Chapter self-check</p><p className="text-[11px] leading-relaxed">{u.checkpoint}</p></div> : null}
+              <ul className="space-y-1.5">{u.points.map((p, j) => <li key={j} className="flex gap-2 text-[11.5px] leading-relaxed text-[var(--ink)]"><span className="mt-1.5 h-1 w-1 shrink-0 rounded-full" style={{ background: subject.hue }} /><span><MathText text={p} /></span></li>)}</ul>
+              {u.outcomes?.length ? <div className="mt-3 rounded-xl border border-[var(--accent)]/20 bg-[var(--accent)]/[.05] p-3"><p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-2)]">SLO learning outcomes</p><ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed">{u.outcomes.map((x, j) => <li key={j}><MathText text={x} /></li>)}</ul></div> : null}
+              {u.workedExample ? <div className="mt-2 rounded-xl border border-white/10 bg-white/[.03] p-3"><p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">Worked example / application</p><p className="text-[11px] leading-relaxed"><MathText text={u.workedExample} /></p></div> : null}
+              {u.checkpoint ? <div className="mt-2 rounded-xl border border-white/10 p-3"><p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">Chapter self-check</p><p className="text-[11px] leading-relaxed"><MathText text={u.checkpoint} /></p></div> : null}
               {bucketStats && (
                 <div dir="ltr" className="mt-2.5 rounded-xl border border-white/10 bg-white/[.02] p-2.5 text-left">
                   <p className="mb-1.5 text-[9.5px] font-semibold text-[var(--muted)]">
@@ -968,7 +969,7 @@ export default function Subjects({ onBack, onNavigate, target }: ModuleProps) {
                     <div key={f.n} className="bento p-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="min-w-0 flex-1 text-[11px] font-semibold">{f.n}</span>
-                        <span className="text-right font-mono text-[11px] text-[var(--accent-2)]">{f.e}</span>
+                        <span className="text-right text-[11.5px] text-[var(--accent-2)]"><MathText text={f.e} autoMath /></span>
                       </div>
                       {hook && <p className="mt-1 border-t border-white/10 pt-1 text-[10px] leading-relaxed text-[var(--muted)]"><Lightbulb size={10} className="mr-1 inline text-[var(--warn)]" />{hook}</p>}
                     </div>
@@ -994,10 +995,10 @@ export default function Subjects({ onBack, onNavigate, target }: ModuleProps) {
           )}
           <Section title="Written practice (self-study)" className="mt-4">
             <Accordion title={<span className="flex items-center gap-1.5"><ListChecks size={13} /> Short questions ({practiceShortQ.length})</span>}>
-              {practiceShortQ.length > 0 ? <ol className="list-decimal space-y-1.5 pl-4 text-[11.5px] leading-relaxed">{practiceShortQ.map((s, i) => <li key={i}>{s}</li>)}</ol> : <p className="text-[11px] text-[var(--muted)]">No short questions mapped to this chapter filter.</p>}
+              {practiceShortQ.length > 0 ? <ol className="list-decimal space-y-1.5 pl-4 text-[11.5px] leading-relaxed">{practiceShortQ.map((s, i) => <li key={i}><MathText text={s} /></li>)}</ol> : <p className="text-[11px] text-[var(--muted)]">No short questions mapped to this chapter filter.</p>}
             </Accordion>
             <Accordion title={<span className="flex items-center gap-1.5"><ListChecks size={13} /> Long questions ({practiceLongQ.length})</span>}>
-              {practiceLongQ.length > 0 ? <ol className="list-decimal space-y-1.5 pl-4 text-[11.5px] leading-relaxed">{practiceLongQ.map((s, i) => <li key={i}>{s}</li>)}</ol> : <p className="text-[11px] text-[var(--muted)]">No long questions mapped to this chapter filter.</p>}
+              {practiceLongQ.length > 0 ? <ol className="list-decimal space-y-1.5 pl-4 text-[11.5px] leading-relaxed">{practiceLongQ.map((s, i) => <li key={i}><MathText text={s} /></li>)}</ol> : <p className="text-[11px] text-[var(--muted)]">No long questions mapped to this chapter filter.</p>}
             </Accordion>
           </Section>
         </>}
@@ -1007,8 +1008,8 @@ export default function Subjects({ onBack, onNavigate, target }: ModuleProps) {
             <div className="bento mb-3 p-3"><p className="text-[11px] leading-relaxed">Use these as answer-structure examples. Attempt each question before opening its solution, then compare your response with the self-check points. These are original study aids, not official FBISE marking-scheme answers.</p></div>
             {visibleSolved.map((item, index) => <Accordion key={item.id} title={<span className="flex items-center gap-2"><span className="text-[var(--accent-2)]">{String(index + 1).padStart(2, '0')}</span><span>{item.title}</span><span className="ml-auto text-[8px] font-semibold uppercase tracking-wide text-[var(--muted)]">{item.kind}</span></span>}>
               <div className="space-y-3">
-                <div><p className="micro mb-1">Question</p><p className="text-[11.5px] leading-relaxed">{item.question}</p></div>
-                <div><p className="micro mb-1">Model response / solution</p><ol className="list-decimal space-y-1.5 pl-4 text-[11.5px] leading-relaxed">{item.answer.map((line, i) => <li key={i}>{line}</li>)}</ol></div>
+                <div><p className="micro mb-1">Question</p><p className="text-[11.5px] leading-relaxed"><MathText text={item.question} /></p></div>
+                <div><p className="micro mb-1">Model response / solution</p><ol className="list-decimal space-y-1.5 pl-4 text-[11.5px] leading-relaxed">{item.answer.map((line, i) => <li key={i}><MathText text={line} /></li>)}</ol></div>
                 <div className="rounded-xl border border-[var(--accent)]/20 bg-[var(--accent)]/[.05] p-3"><p className="micro mb-1.5 text-[var(--accent-2)]">Self-assessment checklist</p><ul className="space-y-1 text-[10.5px] leading-relaxed">{item.selfCheck.map((point, i) => <li key={i}>□ {point}</li>)}</ul></div>
                 <WrittenAnswerPractice subject={subject.name} itemId={item.id} title={item.title} question={item.question} criteria={item.selfCheck} syllabusOutcomes={subjectOutcomes.slice(0, 6)} attempts={writtenAttempts} setAttempts={setWrittenAttempts} />
               </div>

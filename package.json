@@ -53,9 +53,11 @@
     "verify": "node -e \"import('node:fs').then(async fs=>{const {execSync}=await import('node:child_process');execSync('npm run appmint:build',{stdio:'inherit'});const p=JSON.parse(fs.readFileSync('package.json','utf8'));for(const s of Object.keys(p.scripts).filter(k=>/^(audit:|test:)/.test(k))){console.log('=== '+s+' ===');execSync('npm run '+s,{stdio:'inherit'});}});\""
   },
   "dependencies": {
+    "@types/katex": "^0.16.8",
     "clsx": "2.1.1",
     "idb-keyval": "^6.3.0",
     "jsqr": "^1.4.0",
+    "katex": "^0.19.1",
     "lucide-react": "^1.71.0",
     "pdfjs-dist": "^4.10.38",
     "qrcode": "^1.5.4",

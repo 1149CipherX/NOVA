@@ -307,6 +307,12 @@
   - **Chess Grandmaster Overhaul (`chess.ts`, `Chess.tsx`, `storage.ts`):**
     - Added dedicated **Home Menu** (`Play`, `Puzzles`, `Themes`, `Settings`), **Play Setup** (`Play with AI` with strength/side/openings/clock & `Play with Friends` 2P), clean zero-scroll **Play & Puzzle Arenas** showing only the players, board, capture counts `(N) pieces`, and `+N` extra material score.
     - Added **Themes Studio** (`8` board palettes, `6` piece styles, `4` highlight accents), **Chess Settings** (`Always Promote to Queen`, legal dots, last-move/check glow, coords, 2P auto-flip, sound/unrated toggles, tactics & scoring guide), and expanded curated puzzles from `60 → 75`.
+  - **KaTeX Offline Math Rendering (`MathText.tsx`, `ui.tsx`, `QuickQuiz.tsx`, `DailyQuest.tsx`, `Exam.tsx`, `Subjects.tsx`, `StudyLibrary.tsx`, `FormulaVault.tsx`, `Review.tsx`, `DailyInspire.tsx`):**
+    - Added bundled `katex` offline renderer `<MathText />` supporting `$...$`, `$$...$$`, `\(...\)`, `\[...\]`, plus `autoMath` for legacy Unicode formulas across MCQs, quizzes, exams, worked solutions, formulas, flashcards, and daily facts (`dist/index.html` keeps all styles/fonts inlined cleanly for AppMint).
+  - **Background Audio-Only YouTube Playlist Player (`ytMusicPlayer.tsx`, `Shell.tsx`, `SystemA.tsx`, `storage.ts`):**
+    - Added online-gated audio-only background playlist player (`Offscreen iframe` with `postMessage` JS API + `navigator.mediaSession`, auto-pauses local player, persistent `<YtMusicMiniBar />`) preloaded with 6 curated YouTube playlists plus custom `music.youtube.com/playlist?list=...` URL saving (`nova_yt_playlists`), hidden in Chess & Media modules.
+  - **Multi-Section Content Pack (`src/data/expansions/expansionV1151RichData.ts`):**
+    - Added KaTeX-enriched STEM & HSSC-II MCQs, short/long questions, worked Solved Answers, Starter Flashcards, Formulas, Glossary terms, Facts, Quotes, GK briefs/capitals/MCQs, Riddles, Books, Careers, Cyber techniques, Psychology effects/biases, and Ethics items across all major sections.
 
 ---
 

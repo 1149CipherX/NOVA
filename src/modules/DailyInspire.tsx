@@ -12,6 +12,7 @@ import { getInterestSnapshot, scoreItemRelevance, setInterestPersonalization, tr
 import { factToReview, quoteToReview } from '@/lib/inspireReview';
 import { addXp } from '@/lib/xp';
 import { GLOSSARY } from '@/data/subjects/glossary';
+import { MathText } from '@/components/MathText';
 
 function fmtToday(): string {
   return new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -269,7 +270,7 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
             </div>
           </div>
           <p className="mb-1 text-[9.5px] font-semibold text-[var(--muted)]">{dailyConcept.topic} · {dailyConcept.confirmedSlo}</p>
-          <p className="mb-2 text-[11.5px] font-semibold leading-snug" dir="auto">{dailyConcept.q}</p>
+          <p className="mb-2 text-[11.5px] font-semibold leading-snug" dir="auto"><MathText text={dailyConcept.q} /></p>
           <div className="space-y-1">
             {dailyConcept.o.map((opt, oi) => {
               const isPicked = sloPick === oi;
@@ -320,7 +321,7 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold">{dailyFormula.n}</span>
-              <span className="font-mono text-[11px] font-bold text-[var(--accent-2)]">{dailyFormula.e}</span>
+              <span className="text-[11px] font-bold text-[var(--accent-2)]"><MathText text={dailyFormula.e} autoMath /></span>
             </div>
             {dailyFormulaHook && <p className="mt-1 text-[9.5px] text-[var(--muted)]">Hook: {dailyFormulaHook}</p>}
           </div>

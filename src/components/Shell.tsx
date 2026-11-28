@@ -18,6 +18,7 @@ import { getBatterySaverStatus } from '@/lib/reminders';
 import { getStreak, levelOf, levelProgress, xpToNext } from '@/lib/xp';
 import { dayKey, daysUntil, haptic, uid } from '@/lib/utils';
 import { MiniPlayer } from '@/lib/mediaPlayer';
+import { YtMusicBackgroundHost, YtMusicMiniBar } from '@/lib/ytMusicPlayer';
 
 import { Btn, Modal, Progress, useLocalState } from './ui';
 import { SaveAsModal } from './SaveAsModal';
@@ -316,6 +317,8 @@ export function Shell({
       </main>
 
       <MiniPlayer onOpen={() => onNavigate('media')} hidden={current === 'media' || current === 'chess' || !isModuleAllowedInMode('media', settings.contentMode, settings) || (settings.contentMode === 'study' && !settings.showPlayerInStudy)} />
+      <YtMusicBackgroundHost />
+      <YtMusicMiniBar onOpen={() => onNavigate('media', 'yt')} hidden={current === 'media' || current === 'chess' || !isModuleAllowedInMode('media', settings.contentMode, settings) || (settings.contentMode === 'study' && !settings.showPlayerInStudy)} />
 
       {settings.experimental?.showFloatingFab && (
         <div

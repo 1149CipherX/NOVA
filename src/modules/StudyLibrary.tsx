@@ -3,6 +3,7 @@ import { BookOpenText, Search, SlidersHorizontal, ArrowRight, Layers } from 'luc
 import { SUBJECTS } from '@/data/subjects/study';
 import { getCanonicalChapterBuckets, resolveMcqChapterKey, resolveTextChapterKey } from '@/lib/chapterOrganizer';
 import { Chip, ModuleShell, useLocalState, type ModuleProps } from '@/components/ui';
+import { MathText } from '@/components/MathText';
 import type { SrsCard } from '@/lib/srs';
 import { toast, uid } from '@/lib/utils';
 
@@ -77,8 +78,8 @@ export default function StudyLibrary({ onBack, onNavigate }: ModuleProps) {
         const added = existingCardKeys.has(`${e.subject}::${e.title}`);
         return <article key={e.id} className="bento p-3">
         <div className="mb-1.5 flex flex-wrap items-center gap-1.5"><Chip tone="accent">{e.subject}</Chip><Chip>{e.chapterLabel}</Chip><Chip>{KIND_LABEL[e.kind]}</Chip></div>
-        <p className="text-[11.5px] font-semibold leading-relaxed" dir="auto">{e.title}</p>
-        {e.detail && <p className="mt-1 line-clamp-3 text-[10px] leading-relaxed text-[var(--muted)]" dir="auto">{e.detail}</p>}
+        <p className="text-[11.5px] font-semibold leading-relaxed" dir="auto"><MathText text={e.title} /></p>
+        {e.detail && <p className="mt-1 line-clamp-3 text-[10px] leading-relaxed text-[var(--muted)]" dir="auto"><MathText text={e.detail} /></p>}
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <button onClick={() => addCard(e)} disabled={added} className="inline-flex min-h-8 items-center gap-1 text-[10px] font-semibold text-[var(--accent-2)] disabled:opacity-50"><Layers size={12}/>{added ? 'In Revision Cards' : 'Add to Revision Cards'}</button>
           <button onClick={() => onNavigate('subjects')} className="inline-flex min-h-8 items-center gap-1 text-[10px] font-semibold text-[var(--muted)]">Open subject vault <ArrowRight size={12}/></button>

@@ -5,6 +5,7 @@ import { STARTER_DECK, SUBJECTS } from '@/data/subjects/study';
 import { addXp } from '@/lib/xp';
 import { download, toast, uid } from '@/lib/utils';
 import { Btn, Chip, Empty, Modal, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
+import { MathText } from '@/components/MathText';
 
 const newCard = (subject: string): SrsCard => ({
   id: uid(), subject, front: '', back: '', ease: 2.5, interval: 0, reps: 0, lapses: 0,
@@ -68,10 +69,10 @@ export default function Review({ onBack, target }: ModuleProps) {
             <Chip tone="accent">{current.subject}</Chip>
             {reverseRecall && <Chip tone="info">Reverse Recall (Back → Front)</Chip>}
           </div>
-          <p className="text-[16px] font-semibold leading-snug">{reverseRecall ? current.back : current.front}</p>
+          <p className="text-[16px] font-semibold leading-snug"><MathText text={reverseRecall ? current.back : current.front} /></p>
           {revealed && (
             <div className="anim-fade mt-4 border-t border-white/10 pt-3">
-              <p className="text-[13px] leading-relaxed text-[var(--ink)]">{reverseRecall ? current.front : current.back}</p>
+              <p className="text-[13px] leading-relaxed text-[var(--ink)]"><MathText text={reverseRecall ? current.front : current.back} /></p>
             </div>
           )}
         </div>

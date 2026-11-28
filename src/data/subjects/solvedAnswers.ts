@@ -62,7 +62,8 @@ import { X13_SOLVED_ANSWERS } from '../expansions/expansionAllSections8';
 import { X14_SOLVED_ANSWERS } from '../expansions/expansionAllSections9';
 import { CHAPTER_SOLVED_ADDITIONS } from './chapterCompletionPack';
 import { LANGUAGE_SOLVED_ADDITIONS } from './languageChapterPack';
-for (const [subjectId, list] of [...Object.entries(X6_SOLVED_ANSWERS), ...Object.entries(X7_SOLVED_ANSWERS), ...Object.entries(X8_SOLVED_ANSWERS), ...Object.entries(X9_SOLVED_ANSWERS), ...Object.entries(X10_SOLVED_ANSWERS), ...Object.entries(X11_SOLVED_ANSWERS), ...Object.entries(X12_SOLVED_ANSWERS), ...Object.entries(X13_SOLVED_ANSWERS), ...Object.entries(X14_SOLVED_ANSWERS), ...Object.entries(CHAPTER_SOLVED_ADDITIONS), ...Object.entries(LANGUAGE_SOLVED_ADDITIONS)]) {
+import { X16_SOLVED_ANSWERS } from '../expansions/expansionV1151RichData';
+for (const [subjectId, list] of [...Object.entries(X6_SOLVED_ANSWERS), ...Object.entries(X7_SOLVED_ANSWERS), ...Object.entries(X8_SOLVED_ANSWERS), ...Object.entries(X9_SOLVED_ANSWERS), ...Object.entries(X10_SOLVED_ANSWERS), ...Object.entries(X11_SOLVED_ANSWERS), ...Object.entries(X12_SOLVED_ANSWERS), ...Object.entries(X13_SOLVED_ANSWERS), ...Object.entries(X14_SOLVED_ANSWERS), ...Object.entries(CHAPTER_SOLVED_ADDITIONS), ...Object.entries(LANGUAGE_SOLVED_ADDITIONS), ...Object.entries(X16_SOLVED_ANSWERS)]) {
   const target = SOLVED_ANSWERS[subjectId];
   if (target) target.push(...list.filter(item => !target.some(existing => existing.id === item.id)));
 }

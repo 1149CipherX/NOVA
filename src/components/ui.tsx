@@ -22,6 +22,7 @@ import { haptic, toast, uid } from '@/lib/utils';
 import { addXp } from '@/lib/xp';
 import type { Mcq } from '@/data/subjects/study';
 import type { SrsCard } from '@/lib/srs';
+import { MathText } from './MathText';
 
 export interface ModuleProps {
   onNavigate: (id: string, target?: string) => void;
@@ -409,7 +410,7 @@ export function McqBank({ questions, xpSource, label }: { questions: Mcq[]; xpSo
             )}
           </div>
         )}
-        <p className="mb-3 text-[13.5px] font-semibold leading-snug" dir="auto">{q.q}</p>
+        <p className="mb-3 text-[13.5px] font-semibold leading-snug" dir="auto"><MathText text={q.q} /></p>
         <div className="space-y-1.5">{q.o.map((opt, i) => {
           const state = picked === null ? 'idle' : i === q.a ? 'right' : i === picked ? 'wrong' : 'dim';
           return <button key={i} type="button" onClick={() => pick(i)} disabled={picked !== null} dir="auto"
@@ -418,7 +419,7 @@ export function McqBank({ questions, xpSource, label }: { questions: Mcq[]; xpSo
               state === 'right' && 'border-[var(--ok)] bg-[color-mix(in_srgb,var(--ok)_14%,transparent)]',
               state === 'wrong' && 'border-[var(--bad)] bg-[color-mix(in_srgb,var(--bad)_12%,transparent)]',
               state === 'dim' && 'border-white/[.06] opacity-50')}>
-            <span className="micro w-4 shrink-0">{String.fromCharCode(65 + i)}</span><span className="flex-1">{opt}</span>
+            <span className="micro w-4 shrink-0">{String.fromCharCode(65 + i)}</span><span className="flex-1"><MathText text={opt} /></span>
             {state === 'right' && <CheckCircle2 size={15} className="shrink-0 text-[var(--ok)]" />}
             {state === 'wrong' && <XCircle size={15} className="shrink-0 text-[var(--bad)]" />}
           </button>;
@@ -426,7 +427,7 @@ export function McqBank({ questions, xpSource, label }: { questions: Mcq[]; xpSo
         {picked !== null && (
           <div className="anim-fade mt-3 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[10.5px] text-[var(--muted)]" dir="auto">{q.why ?? (picked === q.a ? 'Correct.' : `Correct answer: ${String.fromCharCode(65 + q.a)}.`)}</p>
+              <p className="text-[10.5px] text-[var(--muted)]" dir="auto"><MathText text={q.why ?? (picked === q.a ? 'Correct.' : `Correct answer: ${String.fromCharCode(65 + q.a)}.`)} /></p>
               <Btn variant="grad" small onClick={next}>{idx + 1 >= session.length ? 'Finish' : 'Next'}</Btn>
             </div>
             {(q.textbookRef || q.reviewNote) && (

@@ -421,3 +421,5 @@ const MORE_TXT_FORMULAS: Formula[] = [
   { s: 'Math', t: 'Probability & Statistics', n: 'General probability addition', e: 'P(A ∪ B) = P(A) + P(B) − P(A ∩ B)' },
 ];
 pushFormulasUnique(MORE_TXT_FORMULAS);
+import { X16_FORMULAS } from '../expansions/expansionV1151RichData';
+pushFormulasUnique(X16_FORMULAS);

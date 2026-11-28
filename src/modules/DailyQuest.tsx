@@ -6,6 +6,7 @@ import type { SrsCard } from '@/lib/srs';
 import { addXp } from '@/lib/xp';
 import { dayKey, hashStr, toast, uid } from '@/lib/utils';
 import { Btn, Chip, Empty, ModuleShell, Progress, useLocalState, type ModuleProps } from '@/components/ui';
+import { MathText } from '@/components/MathText';
 import { cn } from '@/utils/cn';
 
 interface QuestQuestion extends Mcq { subject: string; subjectName: string; misconception?: string; conceptKey?: string }
@@ -114,23 +115,23 @@ export default function DailyQuest({ onBack }: ModuleProps) {
         <div>
           <div className="mb-3 flex items-center justify-between"><Chip tone="accent">{current.subject}</Chip><span className="text-[10px] text-[var(--muted)]">Question {index + 1} of {questions.length} · {score} correct</span></div>
           <Progress value={index / questions.length} className="mb-3" />
-          <div className="bento mb-3 p-3.5"><p className="micro mb-1.5">{current.subjectName}</p><p className="text-[13px] font-semibold leading-relaxed" dir="auto">{current.q}</p></div>
+          <div className="bento mb-3 p-3.5"><p className="micro mb-1.5">{current.subjectName}</p><p className="text-[13px] font-semibold leading-relaxed" dir="auto"><MathText text={current.q} /></p></div>
           <div className="space-y-1.5">
             {current.o.map((option, optionIndex) => {
               const correct = picked !== null && optionIndex === current.a;
               const wrong = picked === optionIndex && optionIndex !== current.a;
-              return <button key={`${optionIndex}-${option}`} onClick={() => choose(optionIndex)} disabled={picked !== null} dir="auto" className={cn('min-h-12 w-full rounded-xl border px-3 py-2 text-left text-[12px] transition', correct ? 'border-[var(--ok)] bg-[color-mix(in_srgb,var(--ok)_12%,transparent)]' : wrong ? 'border-[var(--bad)] bg-[color-mix(in_srgb,var(--bad)_12%,transparent)]' : 'border-white/10 bg-white/[.025] hover:bg-white/[.05]')}>{option}</button>;
+              return <button key={`${optionIndex}-${option}`} onClick={() => choose(optionIndex)} disabled={picked !== null} dir="auto" className={cn('min-h-12 w-full rounded-xl border px-3 py-2 text-left text-[12px] transition', correct ? 'border-[var(--ok)] bg-[color-mix(in_srgb,var(--ok)_12%,transparent)]' : wrong ? 'border-[var(--bad)] bg-[color-mix(in_srgb,var(--bad)_12%,transparent)]' : 'border-white/10 bg-white/[.025] hover:bg-white/[.05]')}><MathText text={option} /></button>;
             })}
           </div>
           {picked !== null && (
             <div className="mt-3 space-y-2">
               {current.conceptKey && (
                 <div className="rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/[.06] p-2.5 text-[10.5px] leading-relaxed">
-                  {current.misconception && <p><b className="text-[var(--warn)]">Rote Trap:</b> {current.misconception}</p>}
-                  <p><b className="text-[var(--ok)]">SLO Concept:</b> {current.conceptKey}</p>
+                  {current.misconception && <p><b className="text-[var(--warn)]">Rote Trap:</b> <MathText text={current.misconception} /></p>}
+                  <p><b className="text-[var(--ok)]">SLO Concept:</b> <MathText text={current.conceptKey} /></p>
                 </div>
               )}
-              <p className="text-[10.5px] leading-relaxed text-[var(--muted)]" dir="auto">{current.why ?? (picked === current.a ? 'Correct.' : `Correct answer: ${current.o[current.a]}`)}</p>
+              <p className="text-[10.5px] leading-relaxed text-[var(--muted)]" dir="auto"><MathText text={current.why ?? (picked === current.a ? 'Correct.' : `Correct answer: ${current.o[current.a]}`)} /></p>
               <Btn variant="grad" className="w-full" onClick={next}>{index + 1 === questions.length ? 'Finish quest' : 'Next question'} <Check size={13} /></Btn>
             </div>
           )}

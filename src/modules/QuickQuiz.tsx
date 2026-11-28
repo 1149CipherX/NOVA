@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Layers, Zap } from 'lucide-react';
 import { Btn, Empty, ModuleShell, Progress, useLocalState, type ModuleProps } from '@/components/ui';
+import { MathText } from '@/components/MathText';
 import { SLO_CONCEPT_CHALLENGES } from '@/data/subjects/sloConceptChallenges';
 import { SUBJECTS, type Mcq } from '@/data/subjects/study';
 import { GK_MCQS } from '@/data/knowledge/generalKnowledge';
@@ -102,22 +103,22 @@ export function QuickQuiz({ onBack, target }: ModuleProps) {
         <div>
           <Progress value={(i + (pick !== null ? 1 : 0)) / qs.length} className="mb-2" />
           <p className="mb-2 text-[10.5px] text-[var(--muted)]">Question {i + 1} of {qs.length} · {cur.subject} · score {score}</p>
-          <p className="mb-3 text-[13px] font-semibold leading-snug" dir="auto">{cur.q}</p>
+          <p className="mb-3 text-[13px] font-semibold leading-snug" dir="auto"><MathText text={cur.q} /></p>
           <div className="space-y-1.5">
             {cur.o.map((o, oi) => {
               const state = pick === null ? 'border-white/10' : oi === cur.a ? 'border-[var(--ok)] bg-[color-mix(in_srgb,var(--ok)_12%,transparent)]' : pick === oi ? 'border-[var(--bad)] bg-[color-mix(in_srgb,var(--bad)_12%,transparent)]' : 'border-white/5 opacity-60';
-              return <button key={oi} onClick={() => choose(oi)} disabled={pick !== null} dir="auto" className={cn('min-h-11 w-full rounded-xl border px-3 py-2 text-left text-[12px]', state)}>{o}</button>;
+              return <button key={oi} onClick={() => choose(oi)} disabled={pick !== null} dir="auto" className={cn('min-h-11 w-full rounded-xl border px-3 py-2 text-left text-[12px]', state)}><MathText text={o} /></button>;
             })}
           </div>
           {pick !== null && (
             <div className="mt-3">
               {cur.conceptKey && (
                 <div className="mb-2 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/[.06] p-2.5 text-[10.5px] leading-relaxed">
-                  {cur.misconception && <p><b className="text-[var(--warn)]">Rote Trap:</b> {cur.misconception}</p>}
-                  <p><b className="text-[var(--ok)]">Core Concept:</b> {cur.conceptKey}</p>
+                  {cur.misconception && <p><b className="text-[var(--warn)]">Rote Trap:</b> <MathText text={cur.misconception} /></p>}
+                  <p><b className="text-[var(--ok)]">Core Concept:</b> <MathText text={cur.conceptKey} /></p>
                 </div>
               )}
-              {cur.why && <p className="mb-2 text-[11px] leading-relaxed text-[var(--muted)]" dir="auto">{cur.why}</p>}
+              {cur.why && <p className="mb-2 text-[11px] leading-relaxed text-[var(--muted)]" dir="auto"><MathText text={cur.why} /></p>}
               <Btn variant="grad" className="w-full" onClick={next}>{i + 1 < qs.length ? 'Next' : 'See result'}</Btn>
             </div>
           )}
@@ -131,7 +132,7 @@ export function QuickQuiz({ onBack, target }: ModuleProps) {
           {missed.length > 0 && (
             <div className="mt-4 text-left">
               <p className="micro mb-1.5">Review these</p>
-              <ul className="space-y-1.5 text-[11px] leading-snug" dir="auto">{missed.map((m, k) => <li key={k} className="bento p-2.5"><span className="font-semibold">{m.q}</span><br /><span className="text-[var(--ok)]">✓ {m.o[m.a]}</span></li>)}</ul>
+              <ul className="space-y-1.5 text-[11px] leading-snug" dir="auto">{missed.map((m, k) => <li key={k} className="bento p-2.5"><span className="font-semibold"><MathText text={m.q} /></span><br /><span className="text-[var(--ok)]">✓ <MathText text={m.o[m.a]} /></span></li>)}</ul>
               <Btn className="mt-3 w-full" onClick={addMissed}><Layers size={13} /> Add {missed.length} to Review</Btn>
             </div>
           )}

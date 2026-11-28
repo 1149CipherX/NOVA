@@ -1,6 +1,10 @@
-import { ArrowDown, ArrowUp, FolderSearch, Maximize2, Music, GraduationCap, HeartPulse, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, FolderSearch, Maximize2, Music, GraduationCap, HeartPulse, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { addMediaFiles, engine, getSavedPosition, getTracks, moveTrack, removeTrack, reorderTrack, resolveTrackCategory, scanApkMediaDirectory, scanDirectoryHandle, setTrackCategory, sortTracks, useMediaState, wipeMedia, type TrackCategory } from '@/lib/mediaPlayer';
+import {
+  getSavedYtPlaylists, lookupYtPlaylistMeta, parseYtPlaylistInput, removeCustomYtPlaylist,
+  saveCustomYtPlaylist, useYtMusicState, YT_DEFAULT_PLAYLISTS, ytMusic, type YtPlaylistItem,
+} from '@/lib/ytMusicPlayer';
 import { detectAndroidCapabilities, lockOrientationNative } from '@/lib/androidBridge';
 import { getSettings, saveSettings } from '@/lib/storage';
 import { UNIVERSITIES, AID_CHECKLIST } from '@/data/knowledge/knowledge';
@@ -24,7 +28,13 @@ const SCAN_PRESETS: { id: string; label: string }[] = [
   { id: '.mkv', label: '.mkv' },
 ];
 
-export function MediaPlayer({ onBack }: ModuleProps) {
+export function MediaPlayer({ onBack, target }: ModuleProps) {
+  const [mediaTab, setMediaTab] = useState<'local' | 'yt'>(target === 'yt' ? 'yt' : 'local');
+  const yt = useYtMusicState();
+  const [ytUrl, setYtUrl] = useState('');
+  const [ytLabel, setYtLabel] = useState('');
+  const [customYtLists, setCustomYtLists] = useState<YtPlaylistItem[]>(() => getSavedYtPlaylists());
+  const [addingYt, setAddingYt] = useState(false);
   const s = useMediaState();
   const tracks = getTracks();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -103,9 +113,161 @@ export function MediaPlayer({ onBack }: ModuleProps) {
       setScanning(false);
     }
   };
+  const handleAddYtPlaylist = async () => {
+    const id = parseYtPlaylistInput(ytUrl);
+    if (!id) {
+      toast('Invalid YouTube playlist URL or ID', { body: 'Paste a link like https://music.youtube.com/playlist?list=...' });
+      return;
+    }
+    setAddingYt(true);
+    try {
+      const meta = yt.online ? await lookupYtPlaylistMeta(id) : {};
+      const item: YtPlaylistItem = {
+        id,
+        title: ytLabel.trim() || meta.title || `Playlist (${id.slice(0, 12)})`,
+        author: meta.author,
+        vibe: meta.author ? `Custom · ${meta.author}` : 'Custom · YT Playlist',
+        url: ytUrl.trim().startsWith('http') ? ytUrl.trim() : `https://music.youtube.com/playlist?list=${id}`,
+        custom: true,
+      };
+      setCustomYtLists(saveCustomYtPlaylist(item));
+      setYtUrl('');
+      setYtLabel('');
+      toast('Playlist saved', { body: item.title });
+      ytMusic.playPlaylist(item);
+    } finally {
+      setAddingYt(false);
+    }
+  };
+  const allYtPlaylists = [...customYtLists, ...YT_DEFAULT_PLAYLISTS];
+
   return (
-    <ModuleShell title="Media Player" sub={`${tracks.length} local files · IndexedDB`} onBack={onBack} icon={<Music size={17} />}>
-      <div className="bento mb-2.5 space-y-2 px-3 py-2.5">
+    <ModuleShell title="Media Player" sub={mediaTab === 'yt' ? `${allYtPlaylists.length} YouTube playlists · audio-only` : `${tracks.length} local files · IndexedDB`} onBack={onBack} icon={<Music size={17} />}>
+      <Tabs
+        tabs={[
+          { id: 'local', label: `Offline Media (${tracks.length})` },
+          { id: 'yt', label: `YT Playlists (${allYtPlaylists.length})` },
+        ]}
+        active={mediaTab}
+        onChange={setMediaTab}
+      />
+
+      {mediaTab === 'yt' ? (
+        <div className="space-y-3">
+          <div className="bento-hero p-3.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--accent-2)]">
+                <Radio size={13} /> Background Audio-Only YouTube Player
+              </span>
+              <Chip tone={yt.online ? 'ok' : 'warn'}>
+                {yt.online ? <><Wifi size={10} /> Online</> : <><WifiOff size={10} /> Offline</>}
+              </Chip>
+            </div>
+            <p className="text-[10px] leading-relaxed text-[var(--muted)]">
+              Plays popular YouTube &amp; YouTube Music playlists in the background while you study or browse NOVA — <b>no video shown</b>, pure audio playback when online.
+            </p>
+            {yt.playlist && (
+              <div className="mt-3 rounded-xl border border-[var(--accent-2)]/35 bg-black/25 p-3">
+                <p className="truncate text-[13px] font-bold">{yt.trackTitle || yt.playlist.title}</p>
+                <p className="text-[10px] text-[var(--muted)]">
+                  {yt.trackAuthor || yt.playlist.vibe} · Track #{yt.playlistIndex + 1}
+                </p>
+                <div className="mt-2.5 flex items-center justify-center gap-2">
+                  <button type="button" onClick={() => ytMusic.toggleShuffle()} aria-label="Shuffle YouTube playlist" className={cn('grid h-9 w-9 place-items-center rounded-lg', yt.shuffle ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}><Shuffle size={15} /></button>
+                  <button type="button" onClick={() => ytMusic.prev()} aria-label="Previous YouTube track" className="grid h-10 w-10 place-items-center rounded-lg bg-white/[.05]"><SkipBack size={17} /></button>
+                  <button type="button" onClick={() => ytMusic.toggle()} aria-label={yt.playing ? 'Pause YouTube audio' : 'Play YouTube audio'} className="grad grid h-12 w-12 place-items-center rounded-full text-white shadow-lg">
+                    {yt.playing ? <Pause size={20} /> : <Play size={20} className="ml-0.5" />}
+                  </button>
+                  <button type="button" onClick={() => ytMusic.next()} aria-label="Next YouTube track" className="grid h-10 w-10 place-items-center rounded-lg bg-white/[.05]"><SkipForward size={17} /></button>
+                  <button type="button" onClick={() => ytMusic.stop()} aria-label="Stop YouTube audio" className="grid h-9 w-9 place-items-center rounded-lg text-[var(--muted)]"><Trash2 size={14} /></button>
+                </div>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <Volume2 size={13} className="shrink-0 text-[var(--muted)]" />
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={yt.volume}
+                    aria-label="YouTube audio volume"
+                    onChange={e => ytMusic.setVolume(Number(e.target.value))}
+                    className="w-full"
+                  />
+                  <span className="w-8 text-right text-[9.5px] font-bold tabular text-[var(--muted)]">{yt.volume}%</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <Section title="Add Any YouTube / YT Music Playlist">
+            <div className="bento space-y-2 p-3">
+              <input
+                value={ytUrl}
+                onChange={e => setYtUrl(e.target.value)}
+                placeholder="https://music.youtube.com/playlist?list=..."
+                aria-label="YouTube playlist link or ID"
+                className="field w-full text-[11px]"
+              />
+              <div className="flex gap-1.5">
+                <input
+                  value={ytLabel}
+                  onChange={e => setYtLabel(e.target.value)}
+                  placeholder="Optional custom name (auto-fetches when online)"
+                  aria-label="Custom playlist name"
+                  className="field flex-1 text-[10.5px]"
+                />
+                <Btn small variant="grad" disabled={!ytUrl.trim() || addingYt} onClick={() => void handleAddYtPlaylist()}>
+                  <Plus size={12} /> {addingYt ? 'Adding…' : 'Add & Play'}
+                </Btn>
+              </div>
+            </div>
+          </Section>
+
+          <Section title={`Popular & Saved Playlists (${allYtPlaylists.length})`}>
+            <div className="space-y-1.5">
+              {allYtPlaylists.map(pl => {
+                const isActive = yt.playlist?.id === pl.id;
+                return (
+                  <div key={pl.id} className={cn('bento flex items-center gap-2.5 p-2.5', isActive && 'border-[var(--accent-2)] bg-[color-mix(in_srgb,var(--accent-2)_8%,transparent)]')}>
+                    <button
+                      type="button"
+                      onClick={() => ytMusic.playPlaylist(pl)}
+                      aria-label={`Play ${pl.title}`}
+                      className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-xl', isActive && yt.playing ? 'grad text-white' : 'bg-white/[.06] text-[var(--accent-2)]')}
+                    >
+                      {isActive && yt.playing ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}
+                    </button>
+                    <button type="button" onClick={() => ytMusic.playPlaylist(pl)} className="min-w-0 flex-1 text-left">
+                      <p className="truncate text-[11.5px] font-bold">{pl.title}</p>
+                      <p className="truncate text-[9px] text-[var(--muted)]">{pl.vibe} · list={pl.id}</p>
+                    </button>
+                    {pl.custom && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${pl.title}`}
+                        onClick={() => setCustomYtLists(removeCustomYtPlaylist(pl.id))}
+                        className="p-1.5 text-[var(--muted)]"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                    <a
+                      href={pl.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={`Open ${pl.title} link`}
+                      className="p-1.5 text-[var(--muted)] hover:text-[var(--accent-2)]"
+                    >
+                      <Link2 size={13} />
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+        </div>
+      ) : (
+        <>
+          <div className="bento mb-2.5 space-y-2 px-3 py-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-bold">Offline Songs, Movies &amp; Other Media</p>
@@ -387,6 +549,8 @@ export function MediaPlayer({ onBack }: ModuleProps) {
         })}
       </Section>
       <p className="text-[9px] leading-relaxed text-[var(--muted)]">Switching tracks forcefully unloads the previous element (pause → src removed → load → revoked URL), so two tracks can never overlap. Background playback depends on your WebView shell.</p>
+        </>
+      )}
     </ModuleShell>
   );
 }

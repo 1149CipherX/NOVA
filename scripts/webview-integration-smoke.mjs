@@ -835,8 +835,25 @@ try {
   await page.evaluate(() => { location.hash = 'examprep'; });
   await page.getByRole('button', { name: 'Off', exact: true }).click();
 
+  // KaTeX Math Rendering + Background Audio-Only YouTube Playlist Player
+  await page.evaluate(() => { location.hash = 'formulas'; });
+  await page.locator('.katex').first().waitFor({ timeout: 5000 });
+  const katexCount = await page.locator('.katex').count();
+  assert.ok(katexCount >= 3, `Expected rendered KaTeX formulas in FormulaVault, got ${katexCount}`);
+
+  await page.evaluate(() => { location.hash = 'media'; });
+  await page.getByRole('button', { name: /YT Playlists/i }).click();
+  await page.getByText(/Background Audio-Only YouTube Player/i).first().waitFor({ timeout: 4000 });
+  await page.getByLabel('YouTube playlist link or ID').fill('https://music.youtube.com/playlist?list=PLH4dakMIewfI');
+  await page.getByLabel('Custom playlist name').fill('Hehe Chess Mix');
+  await page.getByRole('button', { name: /Add & Play/i }).click();
+  await page.getByRole('button', { name: 'Stop YouTube audio', exact: true }).waitFor({ timeout: 4000 });
+  const ytFrameBox = await page.locator('iframe[src*="youtube"]').first().boundingBox();
+  assert.ok(ytFrameBox && ytFrameBox.x < -100, `Expected offscreen audio-only YT iframe (no visible video), got ${JSON.stringify(ytFrameBox)}`);
+  await page.getByRole('button', { name: 'Stop YouTube audio', exact: true }).click();
+
   assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);
-  console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, Exam Season Modes & Web Search, notification media controls, .ics alarms & Study visuals verified.`);
+  console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, Exam Season Modes & Web Search, KaTeX math rendering & YT audio-only playlists, notification media controls, .ics alarms & Study visuals verified.`);
 } finally {
   await browser?.close();
   server.close();

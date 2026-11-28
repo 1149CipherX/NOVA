@@ -157,6 +157,7 @@ import { X12_CAREERS } from '../expansions/expansionAllSections7';
 import { X13_CAREERS } from '../expansions/expansionAllSections8';
 import { X14_CAREERS } from '../expansions/expansionAllSections9';
 import { X15_CAREERS } from '../expansions/expansionAllSections10';
-for (const x of [...X6_CAREERS, ...X7_CAREERS, ...X8_CAREERS, ...X9_CAREERS, ...X10_CAREERS, ...X11_CAREERS, ...X12_CAREERS, ...X13_CAREERS, ...X14_CAREERS, ...X15_CAREERS]) {
+import { X16_CAREERS } from '../expansions/expansionV1151RichData';
+for (const x of [...X6_CAREERS, ...X7_CAREERS, ...X8_CAREERS, ...X9_CAREERS, ...X10_CAREERS, ...X11_CAREERS, ...X12_CAREERS, ...X13_CAREERS, ...X14_CAREERS, ...X15_CAREERS, ...X16_CAREERS]) {
   if (!CAREERS.some(y => y.id === x.id || y.title.toLowerCase() === x.title.toLowerCase())) CAREERS.push(x);
 }

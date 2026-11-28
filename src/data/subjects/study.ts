@@ -66,6 +66,7 @@ import { BASICS_AND_GRAMMAR_BANK } from './basicsAndGrammarPack';
 import { CHAPTER_COMPLETION_BANK } from './chapterCompletionPack';
 import { LANGUAGE_CHAPTER_BANK } from './languageChapterPack';
 import { SLO_CONCEPT_BANK } from './sloConceptChallenges';
+import { X16_SUBJECTS, X16_STARTER_CARDS } from '../expansions/expansionV1151RichData';
 import { annotateSubjectMcq, type McqProvenance } from './fbiseProvenance';
 
 export interface Mcq extends McqProvenance { q: string; o: string[]; a: number; why?: string }
@@ -240,7 +241,7 @@ const rotateMcq = (q: Mcq, i: number): Mcq => {
 const normItem = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 {
   const BANKS = { ...BANK_A, ...BANK_B };
-  for (const [id, added] of [...Object.entries(BANK_C), ...Object.entries(X_BANK), ...Object.entries(X2_BANK), ...Object.entries(BANK_D), ...Object.entries(BANK_E), ...Object.entries(BANK_F_V27), ...Object.entries(BANK_F), ...Object.entries(BANK_G), ...Object.entries(BANK_H), ...Object.entries(BANK_I), ...Object.entries(BANK_J), ...Object.entries(BANK_K), ...Object.entries(BANK_L), ...Object.entries(BANK_M), ...Object.entries(BANK_N), ...Object.entries(BANK_O), ...Object.entries(SCIENCE_EXTRA_BANK), ...Object.entries(GRAMMAR_BANK), ...Object.entries(SCALE25_SCI_BANK), ...Object.entries(SCALE25_HUM_BANK), ...Object.entries(X7_SUBJECTS), ...Object.entries(X8_SUBJECTS), ...Object.entries(X9_SUBJECTS), ...Object.entries(X10_SUBJECTS), ...Object.entries(X11_SUBJECTS), ...Object.entries(X12_SUBJECTS), ...Object.entries(X13_SUBJECTS), ...Object.entries(X14_SUBJECTS), ...Object.entries(BASICS_AND_GRAMMAR_BANK), ...Object.entries(CHAPTER_COMPLETION_BANK), ...Object.entries(LANGUAGE_CHAPTER_BANK), ...Object.entries(SLO_CONCEPT_BANK)]) {
+  for (const [id, added] of [...Object.entries(BANK_C), ...Object.entries(X_BANK), ...Object.entries(X2_BANK), ...Object.entries(BANK_D), ...Object.entries(BANK_E), ...Object.entries(BANK_F_V27), ...Object.entries(BANK_F), ...Object.entries(BANK_G), ...Object.entries(BANK_H), ...Object.entries(BANK_I), ...Object.entries(BANK_J), ...Object.entries(BANK_K), ...Object.entries(BANK_L), ...Object.entries(BANK_M), ...Object.entries(BANK_N), ...Object.entries(BANK_O), ...Object.entries(SCIENCE_EXTRA_BANK), ...Object.entries(GRAMMAR_BANK), ...Object.entries(SCALE25_SCI_BANK), ...Object.entries(SCALE25_HUM_BANK), ...Object.entries(X7_SUBJECTS), ...Object.entries(X8_SUBJECTS), ...Object.entries(X9_SUBJECTS), ...Object.entries(X10_SUBJECTS), ...Object.entries(X11_SUBJECTS), ...Object.entries(X12_SUBJECTS), ...Object.entries(X13_SUBJECTS), ...Object.entries(X14_SUBJECTS), ...Object.entries(BASICS_AND_GRAMMAR_BANK), ...Object.entries(CHAPTER_COMPLETION_BANK), ...Object.entries(LANGUAGE_CHAPTER_BANK), ...Object.entries(SLO_CONCEPT_BANK), ...Object.entries(X16_SUBJECTS)]) {
     const existing = BANKS[id];
     BANKS[id] = existing ? { ...existing, mcqs: [...existing.mcqs, ...added.mcqs], shortQ: [...existing.shortQ, ...added.shortQ], longQ: [...existing.longQ, ...added.longQ], extraPoints: { ...existing.extraPoints, ...Object.fromEntries(Object.entries(added.extraPoints ?? {}).map(([i, points]) => [i, [...(existing.extraPoints?.[Number(i)] ?? []), ...points]])) } } : added;
   }
@@ -327,5 +328,5 @@ export const STARTER_DECK: StarterCard[] = [
   { subject: 'ETH', front: 'Virtue ethics focuses on…', back: 'The character of the moral agent.' },
 ];
 
-// Extra cards for every HSSC-II subject (src/data/studyCards.ts)
-STARTER_DECK.push(...EXTRA_CARDS.filter(c => !STARTER_DECK.some(d => d.front.toLowerCase() === c.front.toLowerCase())));
+// Extra cards for every HSSC-II subject (src/data/studyCards.ts + expansionV1151RichData.ts)
+STARTER_DECK.push(...[...EXTRA_CARDS, ...X16_STARTER_CARDS].filter(c => !STARTER_DECK.some(d => d.front.toLowerCase() === c.front.toLowerCase())));

@@ -89,7 +89,8 @@ import { X12_RIDDLES } from '../expansions/expansionAllSections7';
 import { X13_RIDDLES } from '../expansions/expansionAllSections8';
 import { X14_RIDDLES } from '../expansions/expansionAllSections9';
 import { X15_RIDDLES } from '../expansions/expansionAllSections10';
-for (const r of [...X6_RIDDLES, ...X7_RIDDLES, ...X8_RIDDLES, ...X9_RIDDLES, ...X10_RIDDLES, ...X11_RIDDLES, ...X12_RIDDLES, ...X13_RIDDLES, ...X14_RIDDLES, ...X15_RIDDLES]) {
+import { X16_RIDDLES } from '../expansions/expansionV1151RichData';
+for (const r of [...X6_RIDDLES, ...X7_RIDDLES, ...X8_RIDDLES, ...X9_RIDDLES, ...X10_RIDDLES, ...X11_RIDDLES, ...X12_RIDDLES, ...X13_RIDDLES, ...X14_RIDDLES, ...X15_RIDDLES, ...X16_RIDDLES]) {
   if (!RIDDLES.some(y => y.id === r.id || normRiddle(y.q) === normRiddle(r.q))) RIDDLES.push(r);
 }
 

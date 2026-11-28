@@ -243,7 +243,7 @@ export const MODULES: ModuleMeta[] = [
   { id: 'network', name: 'Network Tools', group: 'Tools', desc: 'Subnet · URL anatomy · ports', icon: Network },
   { id: 'pythonlab', name: 'Python Lab', group: 'Tools', desc: `${PY_EXERCISES.length} exercises in the sandbox`, icon: Code2 },
   { id: 'toolbox', name: 'Utility Toolbox', group: 'Tools', desc: 'Generators, converters & calculators · base · quadratic · HCF/LCM', icon: Wrench },
-  { id: 'media', name: 'Media Player', group: 'System', desc: 'Local audio/video · playlist · sleep', icon: Music },
+  { id: 'media', name: 'Media Player', group: 'System', desc: 'Local audio/video · YT playlists (background audio) · sleep', icon: Music },
   { id: 'worlddesk', name: 'World Desk', group: 'System', desc: 'Live weather · international news · Wikipedia', icon: Globe2, offlineReady: false },
   { id: 'browser', name: 'Browser', group: 'System', desc: 'Open websites in-app · search · external fallback', icon: Link2, offlineReady: false },
   { id: 'future', name: 'Future Path', group: 'System', desc: 'Universities · tests · fees · aid', icon: GraduationCap },
