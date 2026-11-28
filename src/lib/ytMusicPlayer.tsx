@@ -24,7 +24,8 @@ export interface YtPlaylistItem {
   custom?: boolean;
 }
 
-export const YT_WEBVIEW_RELAY_URL = 'https://1149cipherx.github.io/NOVA/yt-audio-relay.html';
+export const YT_WEBVIEW_RELAY_URL = 'https://rawcdn.githack.com/1149CipherX/NOVA/548613d/relay/yt-audio-relay.html';
+export const YT_WEBVIEW_RELAY_FALLBACK_URL = 'https://1149cipherx.github.io/NOVA/yt-audio-relay.html';
 
 export function needsYtWebviewRelay(): boolean {
   if (typeof window === 'undefined') return false;
@@ -331,10 +332,13 @@ class YtAudioController {
   handleMessage(ev: MessageEvent) {
     if (typeof ev.origin === 'string') {
       let relayOrigin = '';
+      let fallbackOrigin = '';
       try { relayOrigin = new URL(YT_WEBVIEW_RELAY_URL).origin; } catch { /* ignore */ }
+      try { fallbackOrigin = new URL(YT_WEBVIEW_RELAY_FALLBACK_URL).origin; } catch { /* ignore */ }
       const allowed =
         ev.origin === relayOrigin ||
-        /^https:\/\/(?:www\.|music\.)?youtube(?:-nocookie)?\.com$/i.test(ev.origin);
+        ev.origin === fallbackOrigin ||
+        /^https:\/\/(?:(?:www\.|music\.)?youtube(?:-nocookie)?\.com|rawcdn\.githack\.com|raw\.githack\.com)$/i.test(ev.origin);
       if (!allowed) return;
     }
     if (typeof ev.data !== 'string' || !ev.data.startsWith('{')) return;
