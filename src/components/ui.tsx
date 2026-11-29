@@ -283,6 +283,9 @@ export function ErrorAlert({ title, message, actions = [] }: { title?: string; m
 
 export function Accordion({ title, children, defaultOpen }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(!!defaultOpen);
+  useEffect(() => {
+    if (defaultOpen) setOpen(true);
+  }, [defaultOpen]);
   return (
     <div className="bento mb-2 overflow-hidden">
       <button onClick={() => setOpen(!open)} className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left" aria-expanded={open}>

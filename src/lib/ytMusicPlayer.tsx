@@ -12,7 +12,7 @@ import { Pause, Play, Radio, SkipBack, SkipForward, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { registerNativeLifecycleBridge } from './androidBridge';
 import { isOnlineNow, netJson } from './netClient';
-import { engine as localMediaEngine, syncMediaSessionControls } from './mediaPlayer';
+import { clearMediaSessionControls, engine as localMediaEngine, syncMediaSessionControls } from './mediaPlayer';
 import { lsGet, lsSet } from './storage';
 import { fmtClock, toast } from './utils';
 
@@ -321,7 +321,9 @@ class YtAudioController {
         this.bgAudio = a;
       }
       if (this.bgAudio.paused) {
-        void this.bgAudio.play().catch(() => undefined);
+        void this.bgAudio.play().then(() => {
+          if (this.wantPlaying && !this.userPaused) this.syncMediaSession();
+        }).catch(() => undefined);
       }
     } catch { /* audio keepalive optional */ }
   }
@@ -811,6 +813,7 @@ class YtAudioController {
     this.trackCount = 0;
     this.currentTime = 0;
     this.duration = 0;
+    if (!localMediaEngine.playing) clearMediaSessionControls();
     this.emit();
   }
 

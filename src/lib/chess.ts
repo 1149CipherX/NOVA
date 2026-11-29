@@ -257,6 +257,11 @@ const PST_K = [-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-
 
 function evaluate(s: ChessState): number { // + good for white
   let score = 0;
+  let totalPieces = 0;
+  for (let i = 0; i < 64; i++) {
+    if (s.board[i]) totalPieces++;
+  }
+  const endgameKingSign = totalPieces < 14 ? -1 : 1;
   for (let i = 0; i < 64; i++) {
     const p = s.board[i];
     if (!p) continue;
@@ -265,7 +270,7 @@ function evaluate(s: ChessState): number { // + good for white
     const idx = isWhite(p) ? i : 63 - i;
     if (up === 'P') v += PST_P[idx];
     else if (up === 'N' || up === 'B') v += PST_N[idx];
-    else if (up === 'K') v += PST_K[idx] * (s.board.filter(x => x).length < 14 ? -1 : 1);
+    else if (up === 'K') v += PST_K[idx] * endgameKingSign;
     else if (up === 'Q') v += PST_N[idx] * 0.3;
     score += isWhite(p) ? v : -v;
   }

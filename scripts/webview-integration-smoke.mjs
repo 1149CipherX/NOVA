@@ -470,6 +470,8 @@ try {
   await page.evaluate(() => { location.hash = 'chess'; });
   await page.getByRole('button', { name: /Play\s+Play with AI/i }).click();
   await page.getByRole('button', { name: /Start Play with AI/i }).click();
+  const pieceSvgs = await page.locator('div[role="grid"] button svg[aria-hidden="true"]').count();
+  assert.equal(pieceSvgs, 32, `Expected 32 inline SVG chess pieces on initial board, got ${pieceSvgs}`);
   await page.getByRole('button', { name: 'Flip chess board' }).click();
   const playNoScroll = await page.evaluate(() => ({
     sw: document.documentElement.scrollWidth,
@@ -644,6 +646,11 @@ try {
   await page.getByRole('button', { name: /Save profile/i }).click();
   await page.waitForTimeout(100);
   assert.ok(/Sami Test/.test(await page.evaluate(() => document.body.innerText)), 'Settings inline profile editor did not update user name');
+  await page.getByLabel('Search settings').fill('zzzznonexistent');
+  await page.getByText(/No settings match/i).waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: /Clear search/i }).click();
+  await page.getByRole('tab', { name: 'Labs' }).click();
+  await page.getByLabel('Privacy Screen Guard').waitFor({ timeout: 3000 });
   await page.evaluate(() => { location.hash = 'settings/backup'; });
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await page.getByRole('button', { name: /Save On Device \(Documents \/ NOVA\)/i }).click();

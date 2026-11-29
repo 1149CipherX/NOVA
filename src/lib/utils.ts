@@ -237,8 +237,8 @@ export function triggerDirectDownload(filename: string, content: string | Blob, 
   const safeName = sanitizeDownloadFilename(filename);
   const blob = typeof content === 'string' ? new Blob([content], { type: mime }) : content;
   const caps = detectAndroidCapabilities();
-  // Android WebViews often ignore or fail blob: anchor downloads; small payloads (< 1.8 MB) download reliably via data: URLs.
-  if (caps.isAndroidWebView && blob.size <= 1_800_000 && typeof FileReader !== 'undefined') {
+  // Android WebViews often ignore or fail blob: anchor downloads; payloads (<= 3.5 MB) download reliably via data: URLs.
+  if (caps.isAndroidWebView && blob.size <= 3_500_000 && typeof FileReader !== 'undefined') {
     try {
       const reader = new FileReader();
       reader.onload = () => {

@@ -8,12 +8,12 @@ import {
   aiMoveAdaptive, CHESS_BOARD_THEMES, CHESS_HIGHLIGHT_STYLES, CHESS_OPENINGS, CHESS_PIECE_STYLES,
   CHESS_TACTIC_GUIDES, chessRankTitle, computeCapturesAndExtra, DEFAULT_CHESS_PREFS, fromFen,
   gameStatus, getPuzzle, initialState, kingSq, legalMoves, makeMove, parseImportedPuzzles,
-  parseSanLike, PIECE_GLYPH, PIECE_SOLID_GLYPH, PUZZLE_COUNT, SAMPLE_IMPORT_FENS, sqName, toFen,
+  parseSanLike, PUZZLE_COUNT, SAMPLE_IMPORT_FENS, sqName, toFen,
   toSan, updateElo, validateFenStrict, type ChessPrefs, type ChessState, type CustomPuzzle, type Move,
 } from '@/lib/chess';
-import { getSettings } from '@/lib/storage';
 import { addXp } from '@/lib/xp';
 import { copyText, dayKey, download, fmtClock, haptic, hashStr, playChime, toast } from '@/lib/utils';
+import { ChessPieceSvg } from '@/components/ChessPieces';
 import { Btn, Chip, ModuleShell, Progress, Section, Toggle, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
 
@@ -35,8 +35,30 @@ const CLOCK_PRESETS: { min: ChessPrefs['clockMinutes']; inc: ChessPrefs['clockIn
   { min: 15, inc: 5, label: '15+5 Classical' },
 ];
 
-function glyphFor(piece: string, outlineMode?: boolean): string {
-  return (outlineMode ? PIECE_GLYPH : PIECE_SOLID_GLYPH)[piece] ?? PIECE_GLYPH[piece] ?? piece;
+function useArenaBounds(active: boolean) {
+  const [bounds, setBounds] = useState<{ top: number; bottom: number }>({ top: 138, bottom: 68 });
+  useEffect(() => {
+    if (!active) return;
+    const measure = () => {
+      const hdr = document.querySelector('header');
+      const nav = document.querySelector('nav[aria-label="Primary"]');
+      const top = hdr ? Math.ceil(hdr.getBoundingClientRect().bottom) : 138;
+      const bottom = nav ? Math.ceil(Math.max(0, window.innerHeight - nav.getBoundingClientRect().top)) : 68;
+      setBounds(prev => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    const hdr = document.querySelector('header');
+    const nav = document.querySelector('nav[aria-label="Primary"]');
+    if (hdr && ro) ro.observe(hdr);
+    if (nav && ro) ro.observe(nav);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [active]);
+  return bounds;
 }
 
 function ChessBoard({
@@ -127,17 +149,7 @@ function ChessBoard({
                   style={p ? { borderColor: hi.dot } : { background: hi.dot }}
                 />
               )}
-              {p && (
-                <span
-                  className="relative z-10 select-none text-[min(6.6vw,30px)] leading-none"
-                  style={{
-                    color: p === p.toUpperCase() ? pieceStyle.whiteColor : pieceStyle.blackColor,
-                    textShadow: p === p.toUpperCase() ? pieceStyle.whiteShadow : pieceStyle.blackShadow,
-                  }}
-                >
-                  {glyphFor(p, pieceStyle.outlineMode)}
-                </span>
-              )}
+              {p && <ChessPieceSvg piece={p} pieceStyle={pieceStyle} className="relative z-10" />}
               {prefs.showCoords && visIdx % 8 === 0 && (
                 <span className="absolute left-0.5 top-0 text-[7px] font-bold opacity-55" style={{ color: dark ? theme.light : theme.dark }}>
                   {8 - Math.floor(sq / 8)}
@@ -165,9 +177,9 @@ function ChessBoard({
                   setPromo(null);
                 }}
                 aria-label={`Promote to ${pr}`}
-                className="grid h-12 w-12 place-items-center rounded-lg bg-white/10 text-[28px]"
+                className="grid h-12 w-12 place-items-center rounded-lg bg-white/10"
               >
-                {glyphFor(state.turn === 'w' ? pr : pr.toLowerCase(), pieceStyle.outlineMode)}
+                <ChessPieceSvg piece={state.turn === 'w' ? pr : pr.toLowerCase()} pieceStyle={pieceStyle} sizeClass="h-8 w-8" />
               </button>
             ))}
           </div>
@@ -202,11 +214,11 @@ function PlayerStrip({
       <div className="flex min-w-0 items-center gap-2">
         <span
           className={cn(
-            'grid h-6 w-6 shrink-0 place-items-center rounded-lg border text-[13px] font-bold',
-            side === 'w' ? 'border-white/25 bg-white/90 text-slate-900' : 'border-white/15 bg-slate-900 text-white',
+            'grid h-6 w-6 shrink-0 place-items-center rounded-lg border',
+            side === 'w' ? 'border-slate-900/15 bg-white/95' : 'border-white/15 bg-slate-900',
           )}
         >
-          {side === 'w' ? '♔' : '♚'}
+          <ChessPieceSvg piece={side === 'w' ? 'K' : 'k'} pieceStyle={pieceStyle} sizeClass="h-4 w-4" />
         </span>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
@@ -219,13 +231,14 @@ function PlayerStrip({
                 <span className="font-bold text-[var(--accent-2)]">({captureCount})</span>
                 <span
                   className={cn(
-                    'inline-flex items-center truncate rounded px-1 py-px text-[11px] leading-none tracking-tight',
-                    side === 'w' ? 'bg-white/85 text-slate-900' : 'bg-white/10 text-slate-100',
+                    'inline-flex items-center gap-0.5 truncate rounded border px-1 py-0.5 leading-none',
+                    side === 'w' ? 'border-slate-900/15 bg-white/90' : 'border-white/15 bg-slate-900/90',
                   )}
-                  style={{ color: side === 'w' ? '#0f172a' : pieceStyle.whiteColor }}
                 >
-                  {capturedPieces.slice(0, 8).map(cp => glyphFor(cp, true)).join('')}
-                  {capturedPieces.length > 8 ? '…' : ''}
+                  {capturedPieces.slice(0, 8).map((cp, idx) => (
+                    <ChessPieceSvg key={`${cp}-${idx}`} piece={cp} pieceStyle={pieceStyle} sizeClass="h-3 w-3 shrink-0" />
+                  ))}
+                  {capturedPieces.length > 8 ? <span className={cn('text-[9px] font-bold', side === 'w' ? 'text-slate-900' : 'text-white')}>…</span> : null}
                 </span>
               </span>
             ) : (
@@ -284,6 +297,8 @@ export default function Chess({ onBack, target }: ModuleProps) {
   const [gameOver, setGameOver] = useState<string | null>(null);
   const [clockW, setClockW] = useState(0);
   const [clockB, setClockB] = useState(0);
+  const [matchClockMin, setMatchClockMin] = useState(0);
+  const [matchClockInc, setMatchClockInc] = useState(0);
   const puzzleMsgTimerRef = useRef<number | null>(null);
 
   // Settings FEN/PGN drawer
@@ -398,9 +413,9 @@ export default function Chess({ onBack, target }: ModuleProps) {
     const san = toSan(s, m);
     const next = makeMove(s, m);
     const nf = [...f, toFen(next).split(' ').slice(0, 4).join(' ')];
-    if (prefs.clockMinutes > 0 && prefs.clockIncSec > 0) {
-      if (s.turn === 'w') setClockW(c => c + prefs.clockIncSec);
-      else setClockB(c => c + prefs.clockIncSec);
+    if (matchClockMin > 0 && matchClockInc > 0) {
+      if (s.turn === 'w') setClockW(c => c + matchClockInc);
+      else setClockB(c => c + matchClockInc);
     }
     setState(next);
     setHistory([...h, s]);
@@ -440,16 +455,16 @@ export default function Chess({ onBack, target }: ModuleProps) {
 
   // Countdown clock during active Play match (pure state ticks + separate timeout detector for StrictMode safety)
   useEffect(() => {
-    if (screen !== 'play' || prefs.clockMinutes <= 0 || gameOver || history.length === 0) return;
+    if (screen !== 'play' || matchClockMin <= 0 || gameOver || history.length === 0) return;
     const t = window.setInterval(() => {
       if (state.turn === 'w') setClockW(prev => Math.max(0, prev - 1));
       else setClockB(prev => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearInterval(t);
-  }, [screen, prefs.clockMinutes, gameOver, state.turn, history.length]);
+  }, [screen, matchClockMin, gameOver, state.turn, history.length]);
 
   useEffect(() => {
-    if (screen !== 'play' || prefs.clockMinutes <= 0 || gameOver || history.length === 0) return;
+    if (screen !== 'play' || matchClockMin <= 0 || gameOver || history.length === 0) return;
     if (clockW <= 0) {
       finishGame(
         twoPlayer ? 'Time out — Black wins!' : playerSide === 'w' ? 'Time out — Engine wins.' : 'Engine flagged — You win!',
@@ -462,7 +477,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clockW, clockB, screen, prefs.clockMinutes, gameOver, history.length]);
+  }, [clockW, clockB, screen, matchClockMin, gameOver, history.length]);
 
   const startMatch = (isTwoPlayer: boolean, customFen?: string) => {
     const chosenSide: 'w' | 'b' = isTwoPlayer
@@ -470,6 +485,8 @@ export default function Chess({ onBack, target }: ModuleProps) {
       : setupSide === 'rand' ? (Math.random() < 0.5 ? 'w' : 'b') : setupSide;
     const opening = CHESS_OPENINGS.find(o => o.id === selectedOpening) ?? CHESS_OPENINGS[0];
     const startState = customFen ? fromFen(customFen) : fromFen(opening.fen);
+    const cm = prefs.clockMinutes;
+    const ci = prefs.clockIncSec;
     setTwoPlayer(isTwoPlayer);
     setPlayerSide(customFen ? startState.turn : chosenSide);
     setFlipped(isTwoPlayer ? false : (customFen ? startState.turn === 'b' : chosenSide === 'b'));
@@ -481,7 +498,9 @@ export default function Chess({ onBack, target }: ModuleProps) {
     setSans([]);
     setLastMove(null);
     setGameOver(null);
-    const baseSec = prefs.clockMinutes * 60;
+    setMatchClockMin(cm);
+    setMatchClockInc(ci);
+    const baseSec = cm * 60;
     setClockW(baseSec);
     setClockB(baseSec);
     setScreen('play');
@@ -489,7 +508,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
 
   const undo = () => {
     const step = twoPlayer ? 1 : 2;
-    if (history.length < step || gameOver) return;
+    if (thinking || history.length < step || gameOver) return;
     const prev = history[history.length - step];
     setState(prev);
     setHistory(history.slice(0, -step));
@@ -571,9 +590,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
   const winPct = totalGames > 0 ? Math.round((stats.w / totalGames) * 100) : 0;
   const rankTitle = chessRankTitle(elo);
   const dailyTip = CHESS_TACTIC_GUIDES[tacticIdx % CHESS_TACTIC_GUIDES.length];
-  const shellTopCls = getSettings().purposeLock
-    ? 'top-[calc(104px+env(safe-area-inset-top))]'
-    : 'top-[calc(138px+env(safe-area-inset-top))]';
+  const arenaBounds = useArenaBounds(screen === 'play' || screen === 'puzzles');
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 1 & 2. CLEAN, ZERO-SCROLL ACTIVE ARENA FOR PLAY & PUZZLES
@@ -613,10 +630,8 @@ export default function Chess({ onBack, target }: ModuleProps) {
 
     return (
       <div
-        className={cn(
-          'fixed inset-x-0 bottom-[calc(66px+env(safe-area-inset-bottom))] z-20 mx-auto flex max-w-[430px] flex-col justify-between overflow-hidden bg-[var(--bg)] px-3 py-1',
-          shellTopCls,
-        )}
+        className="fixed inset-x-0 z-20 mx-auto flex max-w-[430px] flex-col justify-between overflow-hidden bg-[var(--bg)] px-3 py-1"
+        style={{ top: arenaBounds.top, bottom: arenaBounds.bottom }}
       >
         <PlayerStrip
           label={topLabel}
@@ -627,11 +642,11 @@ export default function Chess({ onBack, target }: ModuleProps) {
           captureCount={topCapPieces.length}
           extraScore={topExtra}
           clockSec={topSide === 'w' ? clockW : clockB}
-          untimed={isPuzzle || prefs.clockMinutes === 0}
+          untimed={isPuzzle || matchClockMin === 0}
           pieceStyleId={prefs.pieceStyle}
         />
 
-        <div className="relative my-1 flex flex-1 items-center justify-center overflow-hidden">
+        <div className="relative my-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
           {isPuzzle ? (
             <ChessBoard
               state={puzzlePlayedState ?? activePuzzle.state}
@@ -641,7 +656,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
               disabled={puzzleMsg === 'solved'}
               flipped={effectiveFlipped}
               allowUnderpromotion={Boolean(activePuzzle.solution?.promo && activePuzzle.solution.promo !== 'Q')}
-              maxBoardCss="min(88vw, 43dvh, 348px)"
+              maxBoardCss="min(88vw, 41dvh, 336px)"
             />
           ) : (
             <ChessBoard
@@ -651,7 +666,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
               lastMove={lastMove}
               prefs={prefs}
               flipped={effectiveFlipped}
-              maxBoardCss="min(88vw, 43dvh, 348px)"
+              maxBoardCss="min(88vw, 41dvh, 336px)"
             />
           )}
 
@@ -693,16 +708,28 @@ export default function Chess({ onBack, target }: ModuleProps) {
           captureCount={botCapPieces.length}
           extraScore={botExtra}
           clockSec={botSide === 'w' ? clockW : clockB}
-          untimed={isPuzzle || prefs.clockMinutes === 0}
+          untimed={isPuzzle || matchClockMin === 0}
           pieceStyleId={prefs.pieceStyle}
         />
 
         {!isPuzzle ? (
           <div className="mt-1 flex items-center gap-1.5">
             <Btn small onClick={() => setScreen('menu')} ariaLabel="Back to Chess menu"><ArrowLeft size={12} /> Menu</Btn>
-            <Btn small className="flex-1" onClick={undo} disabled={history.length < (twoPlayer ? 1 : 2) || !!gameOver}><RotateCcw size={12} /> Undo</Btn>
+            <Btn small className="flex-1" onClick={undo} disabled={thinking || history.length < (twoPlayer ? 1 : 2) || !!gameOver}><RotateCcw size={12} /> Undo</Btn>
             <Btn small onClick={() => setFlipped(f => !f)} ariaLabel="Flip chess board"><ArrowUpDown size={12} /></Btn>
-            <Btn small variant="soft" className="flex-1" onClick={() => { if (!gameOver) finishGame('You resigned.', 0); else startMatch(twoPlayer, matchCustomFen); }}>
+            <Btn
+              small
+              variant="soft"
+              className="flex-1"
+              onClick={() => {
+                if (!gameOver) {
+                  if (history.length === 0) setScreen('menu');
+                  else finishGame('You resigned.', 0);
+                } else {
+                  startMatch(twoPlayer, matchCustomFen);
+                }
+              }}
+            >
               <Flag size={12} /> {gameOver ? 'Again' : 'Resign'}
             </Btn>
           </div>
@@ -746,10 +773,10 @@ export default function Chess({ onBack, target }: ModuleProps) {
               <p className="mt-1 text-[10.5px] text-[var(--muted)]">{stats.w}W · {stats.l}L · {stats.d}D ({winPct}% win rate)</p>
             </div>
             <div className="flex h-12 w-12 shrink-0 flex-wrap overflow-hidden rounded-xl border border-white/15 shadow-lg">
-              <div className="h-6 w-6 grid place-items-center text-[13px]" style={{ background: activeTheme.light, color: activePiece.whiteColor }}>♘</div>
-              <div className="h-6 w-6 grid place-items-center text-[13px]" style={{ background: activeTheme.dark, color: activePiece.blackColor }}>♛</div>
-              <div className="h-6 w-6 grid place-items-center text-[13px]" style={{ background: activeTheme.dark, color: activePiece.whiteColor }}>♖</div>
-              <div className="h-6 w-6 grid place-items-center text-[13px]" style={{ background: activeTheme.light, color: activePiece.blackColor }}>♚</div>
+              <div className="grid h-6 w-6 place-items-center" style={{ background: activeTheme.light }}><ChessPieceSvg piece="N" pieceStyle={activePiece} sizeClass="h-4 w-4" /></div>
+              <div className="grid h-6 w-6 place-items-center" style={{ background: activeTheme.dark }}><ChessPieceSvg piece="q" pieceStyle={activePiece} sizeClass="h-4 w-4" /></div>
+              <div className="grid h-6 w-6 place-items-center" style={{ background: activeTheme.dark }}><ChessPieceSvg piece="R" pieceStyle={activePiece} sizeClass="h-4 w-4" /></div>
+              <div className="grid h-6 w-6 place-items-center" style={{ background: activeTheme.light }}><ChessPieceSvg piece="k" pieceStyle={activePiece} sizeClass="h-4 w-4" /></div>
             </div>
           </div>
           <Progress value={PUZZLE_COUNT ? done.length / PUZZLE_COUNT : 0} className="mt-3" />
@@ -776,7 +803,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
 
           <button
             type="button"
-            onClick={() => setScreen('puzzles')}
+            onClick={() => { if (puzzleMsg === 'solved') resetPuzzleUi(); setScreen('puzzles'); }}
             className="bento bento-tile flex min-h-[112px] flex-col justify-between p-3.5 text-left"
           >
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-md">
@@ -1119,9 +1146,17 @@ export default function Chess({ onBack, target }: ModuleProps) {
                     <span className="text-[11px] font-bold">{ps.name}</span>
                     {active && <Check size={12} className="text-[var(--ok)]" />}
                   </div>
-                  <div className="mt-1 flex items-center gap-1.5 rounded-lg bg-white/[.05] px-2 py-1 text-[17px]">
-                    <span style={{ color: ps.whiteColor, textShadow: ps.whiteShadow }}>{glyphFor('K', ps.outlineMode)}{glyphFor('Q', ps.outlineMode)}{glyphFor('N', ps.outlineMode)}</span>
-                    <span style={{ color: ps.blackColor, textShadow: ps.blackShadow }}>{glyphFor('k', ps.outlineMode)}{glyphFor('q', ps.outlineMode)}{glyphFor('n', ps.outlineMode)}</span>
+                  <div className="mt-1 flex items-center gap-2 rounded-lg border border-white/10 bg-slate-900/75 px-2 py-1">
+                    <span className="flex items-center gap-0.5">
+                      <ChessPieceSvg piece="K" pieceStyle={ps} sizeClass="h-4 w-4" />
+                      <ChessPieceSvg piece="Q" pieceStyle={ps} sizeClass="h-4 w-4" />
+                      <ChessPieceSvg piece="P" pieceStyle={ps} sizeClass="h-4 w-4" />
+                    </span>
+                    <span className="flex items-center gap-0.5">
+                      <ChessPieceSvg piece="k" pieceStyle={ps} sizeClass="h-4 w-4" />
+                      <ChessPieceSvg piece="q" pieceStyle={ps} sizeClass="h-4 w-4" />
+                      <ChessPieceSvg piece="p" pieceStyle={ps} sizeClass="h-4 w-4" />
+                    </span>
                   </div>
                   <p className="mt-1 text-[8.5px] text-[var(--muted)]">{ps.desc}</p>
                 </button>

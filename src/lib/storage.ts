@@ -455,6 +455,8 @@ export function clearCache(): number {
     if (!k.startsWith('nova_')) continue;
     lsRemove(k); n++;
   }
+  lastSettingsRaw = undefined;
+  cachedSettingsObj = null;
   return n;
 }
 
@@ -640,6 +642,8 @@ export async function restoreExactSnapshot(snap: PreRestoreSnapshot): Promise<{ 
     }
     if (idbHooks.flushPending) await idbHooks.flushPending().catch(() => undefined);
     invalidateQuotaCache();
+    lastSettingsRaw = undefined;
+    cachedSettingsObj = null;
     let avatarRestored = false;
     if (profileHooks.restoreExactAvatar) {
       avatarRestored = await profileHooks.restoreExactAvatar(snap.profileAvatar).catch(() => false);

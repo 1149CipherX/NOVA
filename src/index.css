@@ -117,8 +117,8 @@ html[data-mode="light"][data-contrast="high"] {
 .anim-fade { animation: novaFade .24s ease both; }
 .anim-pop { animation: novaPop .18s cubic-bezier(.2,1.2,.4,1) both; }
 .anim-rise { animation: novaRise .26s cubic-bezier(.2,.9,.3,1) both; }
-.anim-slide-left { animation: novaSlideLeft .24s cubic-bezier(.22,1,.36,1) both; will-change: transform, opacity; }
-.anim-slide-right { animation: novaSlideRight .24s cubic-bezier(.22,1,.36,1) both; will-change: transform, opacity; }
+.anim-slide-left { animation: novaSlideLeft .24s cubic-bezier(.22,1,.36,1) both; }
+.anim-slide-right { animation: novaSlideRight .24s cubic-bezier(.22,1,.36,1) both; }
 @keyframes novaFade { from { opacity: 0 } to { opacity: 1 } }
 @keyframes novaPop { from { opacity: 0; transform: scale(.95) translateY(4px) } to { opacity: 1; transform: none } }
 @keyframes novaRise { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }

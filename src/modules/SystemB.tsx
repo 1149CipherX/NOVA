@@ -414,9 +414,20 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
 
   const qs = storageQuotaStatus();
   const qLc = secQuery.trim().toLowerCase();
-  const matchesQuery = (keywords: string) => !qLc || keywords.toLowerCase().includes(qLc);
-  const showSec = (cat: Exclude<SettingsCategory, 'all'>, keywords: string) =>
-    qLc ? matchesQuery(keywords) : category === 'all' || category === cat;
+  const SEC_KEYWORDS: Record<Exclude<SettingsCategory, 'all'>, string> = {
+    theme: 'appearance themes dark light font scale high contrast reduce motion haptics academic focus player study',
+    modes: 'customize modes collect modules study tools entertainment all filter',
+    security: 'app lock barrier privacy pin pattern biometric fingerprint password lock auto hide',
+    labs: 'experimental lab swipe wake lock radar battery lite ruler zen dyslexia compact scratchpad sound',
+    reminders: 'reminder engine notifications smart nudges ics calendar interests battery trigger exam season',
+    backup: 'backup restore export import passphrase aes checksum storage quota indexeddb overwrite clear data',
+    about: 'about nova whats new v11.50 built by sami architecture release notes',
+  };
+  const showSec = (cat: Exclude<SettingsCategory, 'all'>) => {
+    if (cat === 'modes' && settings.purposeLock) return false;
+    return qLc ? SEC_KEYWORDS[cat].includes(qLc) : category === 'all' || category === cat;
+  };
+  const anyVisibleSec = (Object.keys(SEC_KEYWORDS) as Exclude<SettingsCategory, 'all'>[]).some(showSec);
 
   const CAT_TABS: { id: SettingsCategory; label: string }[] = [
     { id: 'all', label: 'All' },
@@ -449,8 +460,18 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
             onChange={e => setSecQuery(e.target.value)}
             placeholder="Find setting (theme, app lock, backup, alerts, swipe…)"
             aria-label="Search settings"
-            className="field pl-8 text-[11px]"
+            className="field pl-8 pr-14 text-[11px]"
           />
+          {secQuery && (
+            <button
+              type="button"
+              onClick={() => setSecQuery('')}
+              aria-label="Clear settings search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-white/[.05] px-2 py-0.5 text-[9.5px] font-bold text-[var(--accent-2)]"
+            >
+              Clear
+            </button>
+          )}
         </div>
         {!qLc && (
           <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="Settings categories">
@@ -473,7 +494,15 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
         )}
       </div>
 
-      {showSec('theme', 'appearance themes dark light font scale high contrast reduce motion haptics academic focus player study') && (
+      {!anyVisibleSec && (
+        <div className="bento mb-3 p-4 text-center">
+          <p className="text-[12px] font-bold">No settings match &ldquo;{secQuery.trim()}&rdquo;</p>
+          <p className="mt-1 text-[10px] text-[var(--muted)]">Try terms like theme, lock, backup, alerts, labs, or modes.</p>
+          <Btn small variant="soft" className="mt-2.5" onClick={() => setSecQuery('')}>Clear search</Btn>
+        </div>
+      )}
+
+      {showSec('theme') && (
         <div className="mb-2">
           <p className="micro mb-1.5 px-1 text-[var(--muted)]">Personalization</p>
           <Accordion
@@ -482,7 +511,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                 <Palette size={13} className="text-[var(--accent-2)]" /> Appearance &amp; themes
               </span>
             }
-            defaultOpen={target === 'theme' || category === 'theme'}
+            defaultOpen={target === 'theme' || category === 'theme' || Boolean(qLc)}
           >
             {(() => {
               const darkThemes = THEMES.filter(t => t.mode === 'dark');
@@ -584,7 +613,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
         </div>
       )}
 
-      {!settings.purposeLock && showSec('modes', 'customize modes collect modules study tools entertainment all filter') && (
+      {showSec('modes') && (
         <div className="mb-2">
           <Accordion
             title={
@@ -592,7 +621,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                 <Sliders size={13} className="text-[var(--accent-2)]" /> Customize Modes &amp; Collect Modules
               </span>
             }
-            defaultOpen={target === 'modes' || category === 'modes'}
+            defaultOpen={target === 'modes' || category === 'modes' || Boolean(qLc)}
           >
             <p className="mb-2 text-[10px] leading-relaxed text-[var(--muted)]">
               Collect the sections you want inside Study, Tools, Entertainment, or All mode. Toggle any section below to include or hide it in that mode.
@@ -664,7 +693,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
         </div>
       )}
 
-      {showSec('security', 'app lock barrier privacy pin pattern biometric fingerprint password lock auto hide') && (
+      {showSec('security') && (
         <div className="mb-2">
           <p className="micro mb-1.5 px-1 text-[var(--muted)]">Security &amp; Privacy</p>
           <Accordion
@@ -673,7 +702,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                 <Lock size={13} className="text-[var(--accent-2)]" /> App Lock Barrier &amp; Privacy <Chip tone={lockCfg.enabled ? 'ok' : 'warn'}>{lockCfg.enabled ? lockCfg.kind : 'Off'}</Chip>
               </span>
             }
-            defaultOpen={target === 'applock' || category === 'security'}
+            defaultOpen={target === 'applock' || category === 'security' || Boolean(qLc)}
           >
             <p className="mb-1.5 text-[10px] leading-relaxed text-[var(--muted)]">
               Application access barrier using 4-digit PIN, 6-digit PIN, 3×3 pattern, mixed passcode, optional biometric gate, and single-question recovery.
@@ -787,11 +816,11 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
         </div>
       )}
 
-      {showSec('labs', 'experimental lab swipe wake lock radar battery lite ruler zen dyslexia compact scratchpad sound') && (
+      {showSec('labs') && (
         <div className="mb-2">
           <p className="micro mb-1.5 px-1 text-[var(--muted)]">Smart Engine &amp; Labs</p>
           <SettingsExperimentsSection
-            defaultOpen={target === 'experimental' || category === 'labs'}
+            defaultOpen={target === 'experimental' || category === 'labs' || Boolean(qLc)}
             exp={exp}
             updateExp={updateExp}
             persistInfo={persistInfo}
@@ -804,10 +833,11 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
         </div>
       )}
 
-      {showSec('reminders', 'reminder engine notifications smart nudges ics calendar interests battery trigger exam season') && (
+      {showSec('reminders') && (
         <div className="mb-2">
+          <p className="micro mb-1.5 px-1 text-[var(--muted)]">Automation &amp; Alerts</p>
           <SettingsNotificationsSection
-            defaultOpen={target === 'reminders' || category === 'reminders'}
+            defaultOpen={target === 'reminders' || category === 'reminders' || Boolean(qLc)}
             bridge={bridge}
             setBridge={setBridge}
             reminders={reminders}
@@ -836,11 +866,11 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
         </div>
       )}
 
-      {showSec('backup', 'backup restore export import passphrase aes checksum storage quota indexeddb overwrite clear data') && (
+      {showSec('backup') && (
         <div className="mb-2">
           <p className="micro mb-1.5 px-1 text-[var(--muted)]">Data, Backups &amp; Recovery</p>
           <SettingsBackupSection
-            defaultOpen={target === 'backup' || category === 'backup'}
+            defaultOpen={target === 'backup' || category === 'backup' || Boolean(qLc)}
             settings={settings}
             setSettingsState={setSettingsState}
             setReminders={setReminders}
@@ -862,7 +892,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
         </div>
       )}
 
-      {showSec('about', 'about nova whats new v11.50 built by sami architecture release notes') && (
+      {showSec('about') && (
         <div className="mb-2">
           <p className="micro mb-1.5 px-1 text-[var(--muted)]">System Info &amp; Release Notes</p>
           <div className="space-y-2">
@@ -872,7 +902,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                   <Sparkles size={13} className="text-[var(--accent-2)]" /> What’s new in v11.50
                 </span>
               }
-              defaultOpen={category === 'about'}
+              defaultOpen={category === 'about' || Boolean(qLc)}
             >
               <ul className="space-y-1.5 text-[11px] leading-relaxed">
                 <li>• <b>NOVA Team · Built by Sami · v11.50 Reliability &amp; Speed:</b> Batched IndexedDB hydration, instant Settings/Search caching, SW timeout fallback, background YouTube Audio Keepalive (MediaSession + auto-resume when minimized), and backup file overwrite controls.</li>
@@ -887,7 +917,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                   <Info size={13} className="text-[var(--accent-2)]" /> About NOVA ✦
                 </span>
               }
-              defaultOpen={category === 'about'}
+              defaultOpen={category === 'about' || Boolean(qLc)}
             >
               <div className="space-y-1.5 text-[10.5px] leading-relaxed text-[var(--muted)]">
                 <p><b className="text-[var(--ink)]">NOVA ✦</b> — Everything you need. Nothing you don’t. <span className="font-semibold text-[var(--accent-2)]">· NOVA Team · Built by Sami</span></p>
