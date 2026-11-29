@@ -16,7 +16,7 @@ export const sqName = (i: number) => 'abcdefgh'[i % 8] + String(8 - Math.floor(i
 const sqIndex = (s: string) => (8 - Number(s[1])) * 8 + 'abcdefgh'.indexOf(s[0]);
 
 export function fromFen(fen: string): ChessState {
-  const [pos, turn, castle, ep, half, full] = fen.split(' ');
+  const [pos = '', turn = 'w', castle = '-', ep = '-', half = '0', full = '1'] = fen.trim().split(/\s+/);
   const board: Piece[] = [];
   for (const ch of pos) {
     if (ch === '/') continue;
@@ -25,7 +25,7 @@ export function fromFen(fen: string): ChessState {
   }
   while (board.length < 64) board.push('');
   return {
-    board, turn: (turn as Side) || 'w',
+    board, turn: turn === 'b' ? 'b' : 'w',
     castling: { wk: castle.includes('K'), wq: castle.includes('Q'), bk: castle.includes('k'), bq: castle.includes('q') },
     ep: ep && ep !== '-' ? sqIndex(ep) : -1,
     halfmove: Number(half) || 0, fullmove: Number(full) || 1,
@@ -568,13 +568,22 @@ export function computeCapturesAndExtra(board: Piece[], referenceBoard?: Piece[]
   for (const p of board) {
     if (p && p.toUpperCase() !== 'K') curCounts[p] = (curCounts[p] ?? 0) + 1;
   }
+  let extraPromotedW = 0;
+  let extraPromotedB = 0;
+  for (const low of ['q', 'r', 'b', 'n'] as const) {
+    extraPromotedB += Math.max(0, (curCounts[low] ?? 0) - (refCounts[low] ?? 0));
+    const up = low.toUpperCase();
+    extraPromotedW += Math.max(0, (curCounts[up] ?? 0) - (refCounts[up] ?? 0));
+  }
   const capturedByWhite: string[] = [];
   const capturedByBlack: string[] = [];
   for (const low of CAPTURE_ORDER) {
-    const missB = Math.max(0, (refCounts[low] ?? 0) - (curCounts[low] ?? 0));
+    const promoOffsetB = low === 'p' ? extraPromotedB : 0;
+    const missB = Math.max(0, (refCounts[low] ?? 0) - (curCounts[low] ?? 0) - promoOffsetB);
     for (let i = 0; i < missB; i++) capturedByWhite.push(low);
     const up = low.toUpperCase();
-    const missW = Math.max(0, (refCounts[up] ?? 0) - (curCounts[up] ?? 0));
+    const promoOffsetW = low === 'p' ? extraPromotedW : 0;
+    const missW = Math.max(0, (refCounts[up] ?? 0) - (curCounts[up] ?? 0) - promoOffsetW);
     for (let i = 0; i < missW; i++) capturedByBlack.push(up);
   }
   const adv = boardMaterialAdvantage(board);

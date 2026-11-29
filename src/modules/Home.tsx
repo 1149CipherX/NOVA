@@ -16,7 +16,7 @@ import { pickNovaChallenge, runStreakGuardianCheck } from '@/lib/novaEngine';
 import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 import { getStreak, todayXp } from '@/lib/xp';
 import { dayKey, daysUntil, fmtBytes, timeAgo, toast } from '@/lib/utils';
-import { isModuleAllowedInMode, moduleById, MODULES, PURPOSE_GROUPS } from './registry';
+import { isModuleAllowedInMode, moduleById, MODULES, NOVA_PILLARS, PURPOSE_GROUPS } from './registry';
 import { Btn, Section, useLocalState, type ModuleProps } from '@/components/ui';
 import { OnboardingCard } from '@/components/OnboardingModal';
 import DailyInspire from './DailyInspire';
@@ -131,10 +131,10 @@ export default function Home({ onNavigate }: ModuleProps) {
   const quick: { id: string; label: string; icon: typeof Layers; note?: string }[] = (
     purposeSpec
       ? MODULES.filter(m => m.id !== 'home' && m.id !== 'more' && m.id !== 'settings' && purposeSpec.moduleIds.has(m.id))
-          .slice(0, 9)
-          .map(m => ({ id: m.id, label: m.name.replace(/ Gallery| Offline| Arena| Grandmaster/g, ''), icon: m.icon }))
+        .slice(0, 9)
+        .map(m => ({ id: m.id, label: m.name.replace(/ Gallery| Offline| Arena| Grandmaster/g, ''), icon: m.icon }))
       : mode === 'entertainment'
-      ? [
+        ? [
           { id: 'arcade', label: 'Arcade · 13', icon: Gamepad2 },
           { id: 'chess', label: 'Chess', icon: Crown },
           { id: 'ludo', label: 'Ludo Star', icon: Dices },
@@ -144,8 +144,8 @@ export default function Home({ onNavigate }: ModuleProps) {
           { id: 'browser', label: 'Browser', icon: Link2 },
           { id: 'earth', label: 'Live Earth', icon: Globe },
         ]
-      : mode === 'tools'
-        ? [
+        : mode === 'tools'
+          ? [
             { id: 'toolbox', label: 'Toolbox · 26', icon: Wrench },
             { id: 'network', label: 'Network & Wi-Fi', icon: Network },
             { id: 'pythonlab', label: 'Python Lab', icon: Code2 },
@@ -155,8 +155,8 @@ export default function Home({ onNavigate }: ModuleProps) {
             { id: 'docs', label: 'Doc & Urdu', icon: BookOpenText },
             { id: 'cyber', label: 'Cyber Sandbox', icon: ShieldCheck },
           ]
-        : mode === 'study'
-          ? [
+          : mode === 'study'
+            ? [
               { id: 'review', label: 'Review', icon: Layers, note: due > 0 ? `${due} due` : 'all clear' },
               { id: 'subjects', label: 'Subjects', icon: BookOpen, note: `${SUBJECTS.length} ICS` },
               { id: 'exam', label: 'Exam Hall', icon: Timer },
@@ -167,7 +167,7 @@ export default function Home({ onNavigate }: ModuleProps) {
               { id: 'physicslab', label: 'Physics Lab', icon: Atom },
               { id: 'pythonlab', label: 'Python Lab', icon: Code2 },
             ]
-          : ([
+            : ([
               { id: 'review', label: 'Review', icon: Layers, note: due > 0 ? `${due} due` : 'all clear' },
               { id: 'exam', label: 'Exam Hall', icon: Timer },
               { id: 'chess', label: 'Chess', icon: Crown },
@@ -323,6 +323,23 @@ export default function Home({ onNavigate }: ModuleProps) {
               <p className="text-[8px] font-semibold uppercase tracking-[.1em] text-[var(--muted)]">XP today</p>
             </div>
           </div>
+        </div>
+      )}
+
+      {mode === 'all' && !settings.purposeLock && (
+        <div className="mb-3 grid grid-cols-3 gap-1.5" role="navigation" aria-label="NOVA three pillars">
+          {NOVA_PILLARS.map(pillar => (
+            <button
+              key={pillar.id}
+              type="button"
+              onClick={() => onNavigate('more', pillar.id)}
+              className="bento bento-tile p-2.5 text-left"
+              style={{ borderColor: `${pillar.accent}44` }}
+            >
+              <p className="text-[10px] font-extrabold leading-tight" style={{ color: pillar.accent }}>{pillar.name}</p>
+              <p className="mt-1 line-clamp-2 text-[8.5px] leading-snug text-[var(--muted)]">{pillar.desc}</p>
+            </button>
+          ))}
         </div>
       )}
 
@@ -525,10 +542,12 @@ export default function Home({ onNavigate }: ModuleProps) {
       {favs.filter(id => moduleById(id) && isVisible(id)).length > 0 && (
         <Section title="Your favourites">
           <div className="no-scrollbar flex gap-2 overflow-x-auto">
-            {favs.filter(id => moduleById(id) && isVisible(id)).map(id => { const m = moduleById(id)!; return (
-              <button key={id} onClick={() => onNavigate(id)} className="bento bento-tile flex min-h-11 shrink-0 items-center gap-2 px-3">
-                <m.icon size={15} className="text-[var(--accent-2)]" /><span className="text-[10.5px] font-semibold">{m.name}</span>
-              </button>); })}
+            {favs.filter(id => moduleById(id) && isVisible(id)).map(id => {
+              const m = moduleById(id)!; return (
+                <button key={id} onClick={() => onNavigate(id)} className="bento bento-tile flex min-h-11 shrink-0 items-center gap-2 px-3">
+                  <m.icon size={15} className="text-[var(--accent-2)]" /><span className="text-[10.5px] font-semibold">{m.name}</span>
+                </button>);
+            })}
           </div>
         </Section>
       )}
@@ -681,6 +700,23 @@ export default function Home({ onNavigate }: ModuleProps) {
               <Lightbulb size={11} /> 16 How-To Guides
             </button>
           </div>
+        </div>
+      )}
+
+      {mode === 'all' && !settings.purposeLock && (
+        <div className="mb-3 grid grid-cols-3 gap-1.5" role="navigation" aria-label="NOVA three pillars">
+          {NOVA_PILLARS.map(pillar => (
+            <button
+              key={pillar.id}
+              type="button"
+              onClick={() => onNavigate('more', pillar.id)}
+              className="bento bento-tile p-2.5 text-left"
+              style={{ borderColor: `${pillar.accent}44` }}
+            >
+              <p className="text-[10px] font-extrabold leading-tight" style={{ color: pillar.accent }}>{pillar.name}</p>
+              <p className="mt-1 line-clamp-2 text-[8.5px] leading-snug text-[var(--muted)]">{pillar.desc}</p>
+            </button>
+          ))}
         </div>
       )}
 

@@ -44,6 +44,68 @@ export interface ModuleMeta { id: string; name: string; group: string; desc: str
 
 export const GROUPS = ['Study', 'Learning & Cyber', 'Games & Brain', 'Tools', 'System', 'Faith'];
 
+export type NovaPillarId = 'core' | 'academy' | 'universe';
+
+export interface NovaPillarSpec {
+  id: NovaPillarId;
+  order: 1 | 2 | 3;
+  name: string;
+  shortName: string;
+  desc: string;
+  accent: string;
+  ids: Set<string>;
+}
+
+export const NOVA_PILLARS: NovaPillarSpec[] = [
+  {
+    id: 'core',
+    order: 1,
+    name: '1. NOVA Core',
+    shortName: 'Core',
+    desc: 'Reliability · offline cache · backups · security & performance',
+    accent: '#10b981',
+    ids: new Set([
+      'settings', 'customize', 'system', 'notes', 'docs', 'terminal',
+      'toolbox', 'network', 'qr', 'image', 'cyber',
+    ]),
+  },
+  {
+    id: 'academy',
+    order: 2,
+    name: '2. NOVA Academy',
+    shortName: 'Academy',
+    desc: 'HSSC-II ICS curriculum · FBISE papers · chapters · MCQs & progress',
+    accent: '#8b5cf6',
+    ids: new Set([
+      'subjects', 'exam', 'examprep', 'studylibrary', 'review', 'graphexplainer',
+      'quickquiz', 'dailyquest', 'planner', 'learningpaths', 'english', 'mathlab',
+      'physicslab', 'speedcalc', 'formulas', 'writinglab', 'glossary', 'studyhub',
+      'pythonlab', 'lingua', 'future',
+    ]),
+  },
+  {
+    id: 'universe',
+    order: 3,
+    name: '3. NOVA Universe',
+    shortName: 'Universe',
+    desc: 'Games · Life OS · research · tools & entertainment',
+    accent: '#22d3ee',
+    ids: new Set([
+      'chess', 'ludo', 'arcade', 'lifeos', 'gk', 'worldmap', 'timelines',
+      'books', 'inspire', 'brainteasers', 'psych', 'careers', 'skills',
+      'ethics', 'quran', 'health', 'achievements', 'typing', 'mapvault',
+      'media', 'worlddesk', 'browser', 'arroxy', 'earth', 'links',
+    ]),
+  },
+];
+
+export function modulePillar(id: string): NovaPillarId {
+  for (const p of NOVA_PILLARS) {
+    if (p.ids.has(id)) return p.id;
+  }
+  return 'universe';
+}
+
 /** Strictly Study / HSSC-II ICS academic & productivity support modules shown in "Study" mode. */
 export const STUDY_MODULE_IDS = new Set([
   'planner', 'examprep', 'books', 'quickquiz', 'dailyquest', 'learningpaths', 'skills', 'achievements',

@@ -90,6 +90,9 @@ export function SettingsBackupSection({
             </button>
           )}
         </div>
+        <p className="mt-1 text-[9px] text-[var(--ok)]">
+          Offline App-Shell: {typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol) && 'serviceWorker' in navigator ? 'Service Worker shell cache active (`sw.js` fetch fallback).' : 'Self-contained single-file WebView bundle (0 external asset dependencies).'}
+        </p>
       </div>
 
       <div className="bento mb-2.5 p-2.5">

@@ -897,6 +897,28 @@ try {
   await page.getByRole('button', { name: 'Quiz Arena' }).click();
   await page.getByText(/Question 1 \/ 8/i).waitFor({ timeout: 4000 });
 
+  // 3 NOVA Pillars (Core / Academy / Universe) + App-Shell Service Worker offline fetch handler
+  const swSource = readFileSync('public/sw.js', 'utf8');
+  assert.ok(swSource.includes("addEventListener('fetch'") && swSource.includes('caches.open') && swSource.includes('APP_SHELL_ASSETS'), 'sw.js must implement app-shell fetch cache handler');
+  await page.evaluate(() => { location.hash = 'home'; });
+  await page.getByText('1. NOVA Core').first().waitFor({ timeout: 4000 });
+  await page.getByText('2. NOVA Academy').first().waitFor({ timeout: 4000 });
+  await page.getByText('3. NOVA Universe').first().waitFor({ timeout: 4000 });
+  await page.locator('[aria-label="NOVA three pillars"]').getByRole('button', { name: /1\. NOVA Core/i }).first().click();
+  await page.waitForFunction(() => location.hash.includes('more/core'), null, { timeout: 4000 });
+
+  // Chess regression check: Play flip must not invert White-to-move Puzzles orientation
+  await page.evaluate(() => { location.hash = 'chess'; });
+  await page.getByRole('button', { name: /Play\s+Play with AI/i }).click();
+  await page.getByRole('button', { name: /♚ Black/i }).click();
+  await page.getByRole('button', { name: /Start Play with AI/i }).click();
+  await page.getByRole('button', { name: 'Back to Chess menu' }).click();
+  await page.getByRole('button', { name: /Puzzles/i }).first().click();
+  await page.getByRole('button', { name: 'Open puzzle list' }).click();
+  await page.getByRole('button', { name: /Puzzle 1:/i }).click();
+  const topLeftPuzzleCell = await page.locator('[role="gridcell"]').first().getAttribute('aria-label');
+  assert.ok(topLeftPuzzleCell?.startsWith('a8'), `Expected unflipped White-to-move Puzzle #1 (top-left a8), got ${topLeftPuzzleCell}`);
+
   assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);
   console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, Exam Season Modes & Web Search, KaTeX math rendering & YT audio-only playlists, notification media controls, .ics alarms & Study visuals verified.`);
 } finally {

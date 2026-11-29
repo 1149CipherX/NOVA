@@ -3,7 +3,7 @@ import {
   Download, Flag, Grid3X3, Lightbulb, Palette, Play, Plus, RotateCcw, Settings, Sparkles,
   Swords, Trash2, Upload, Users, Volume2, VolumeX,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   aiMoveAdaptive, CHESS_BOARD_THEMES, CHESS_HIGHLIGHT_STYLES, CHESS_OPENINGS, CHESS_PIECE_STYLES,
   CHESS_TACTIC_GUIDES, chessRankTitle, computeCapturesAndExtra, DEFAULT_CHESS_PREFS, fromFen,
@@ -40,7 +40,7 @@ function glyphFor(piece: string, outlineMode?: boolean): string {
 }
 
 function ChessBoard({
-  state, onPlay, disabled, lastMove, prefs, flipped = false, maxBoardCss,
+  state, onPlay, disabled, lastMove, prefs, flipped = false, maxBoardCss, allowUnderpromotion,
 }: {
   state: ChessState;
   onPlay: (m: Move) => void;
@@ -49,6 +49,7 @@ function ChessBoard({
   prefs: ChessPrefs;
   flipped?: boolean;
   maxBoardCss?: string;
+  allowUnderpromotion?: boolean;
 }) {
   const [sel, setSel] = useState<number | null>(null);
   const [promo, setPromo] = useState<{ from: number; to: number } | null>(null);
@@ -69,7 +70,7 @@ function ChessBoard({
       const options = targets.filter(m => m.to === sq);
       if (options.length) {
         if (options[0].promo) {
-          if (prefs.alwaysQueen) {
+          if (prefs.alwaysQueen && !allowUnderpromotion) {
             const queenMove = options.find(m => m.promo === 'Q') ?? options[0];
             onPlay(queenMove);
             setSel(null);
@@ -214,10 +215,16 @@ function PlayerStrip({
           </div>
           <div className="flex items-center gap-1 text-[10px] leading-tight">
             {captureCount > 0 ? (
-              <span className="inline-flex items-center gap-0.5">
+              <span className="inline-flex items-center gap-1">
                 <span className="font-bold text-[var(--accent-2)]">({captureCount})</span>
-                <span className="truncate tracking-tighter text-[11px]" style={{ color: side === 'w' ? pieceStyle.blackColor : pieceStyle.whiteColor, textShadow: '0 0 2px rgba(255,255,255,0.45)' }}>
-                  {capturedPieces.slice(0, 8).map(cp => glyphFor(cp, false)).join('')}
+                <span
+                  className={cn(
+                    'inline-flex items-center truncate rounded px-1 py-px text-[11px] leading-none tracking-tight',
+                    side === 'w' ? 'bg-white/85 text-slate-900' : 'bg-white/10 text-slate-100',
+                  )}
+                  style={{ color: side === 'w' ? '#0f172a' : pieceStyle.whiteColor }}
+                >
+                  {capturedPieces.slice(0, 8).map(cp => glyphFor(cp, true)).join('')}
                   {capturedPieces.length > 8 ? '…' : ''}
                 </span>
               </span>
@@ -264,9 +271,10 @@ export default function Chess({ onBack, target }: ModuleProps) {
   const [setupSide, setSetupSide] = useState<'w' | 'b' | 'rand'>('w');
   const [selectedOpening, setSelectedOpening] = useState('standard');
   const [state, setState] = useState<ChessState>(initialState);
+  const [matchCustomFen, setMatchCustomFen] = useState<string | undefined>(undefined);
   const [matchRefBoard, setMatchRefBoard] = useState<string[] | undefined>(undefined);
   const [history, setHistory] = useState<ChessState[]>([]);
-  const [fens, setFens] = useState<string[]>([]);
+  const [fens, setFens] = useState<string[]>(() => [toFen(initialState()).split(' ').slice(0, 4).join(' ')]);
   const [sans, setSans] = useState<string[]>([]);
   const [lastMove, setLastMove] = useState<Move | null>(null);
   const [playerSide, setPlayerSide] = useState<'w' | 'b'>('w');
@@ -276,6 +284,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
   const [gameOver, setGameOver] = useState<string | null>(null);
   const [clockW, setClockW] = useState(0);
   const [clockB, setClockB] = useState(0);
+  const puzzleMsgTimerRef = useRef<number | null>(null);
 
   // Settings FEN/PGN drawer
   const [fenDraft, setFenDraft] = useState('');
@@ -348,10 +357,17 @@ export default function Chess({ onBack, target }: ModuleProps) {
   );
 
   const resetPuzzleUi = () => {
+    if (puzzleMsgTimerRef.current !== null) {
+      window.clearTimeout(puzzleMsgTimerRef.current);
+      puzzleMsgTimerRef.current = null;
+    }
     setPuzzleMsg(null);
     setPuzzleLastMove(null);
     setPuzzlePlayedState(null);
   };
+  useEffect(() => () => {
+    if (puzzleMsgTimerRef.current !== null) window.clearTimeout(puzzleMsgTimerRef.current);
+  }, []);
 
   const loadPuzzle = (nextIdx: number) => {
     if (puzzleSource === 'custom' && customPuzzles.length > 0) {
@@ -422,31 +438,31 @@ export default function Chess({ onBack, target }: ModuleProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, screen, twoPlayer, gameOver, aiSide, aiTargetElo]);
 
-  // Countdown clock during active Play match
+  // Countdown clock during active Play match (pure state ticks + separate timeout detector for StrictMode safety)
   useEffect(() => {
     if (screen !== 'play' || prefs.clockMinutes <= 0 || gameOver || history.length === 0) return;
-    const t = setInterval(() => {
-      if (state.turn === 'w') {
-        setClockW(prev => {
-          if (prev <= 1) {
-            finishGame(twoPlayer ? 'Time out — Black wins!' : playerSide === 'w' ? 'Time out — Engine wins.' : 'Engine flagged — You win!', twoPlayer ? 0.5 : playerSide === 'w' ? 0 : 1);
-            return 0;
-          }
-          return prev - 1;
-        });
-      } else {
-        setClockB(prev => {
-          if (prev <= 1) {
-            finishGame(twoPlayer ? 'Time out — White wins!' : playerSide === 'b' ? 'Time out — Engine wins.' : 'Engine flagged — You win!', twoPlayer ? 0.5 : playerSide === 'b' ? 0 : 1);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }
+    const t = window.setInterval(() => {
+      if (state.turn === 'w') setClockW(prev => Math.max(0, prev - 1));
+      else setClockB(prev => Math.max(0, prev - 1));
     }, 1000);
-    return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => window.clearInterval(t);
   }, [screen, prefs.clockMinutes, gameOver, state.turn, history.length]);
+
+  useEffect(() => {
+    if (screen !== 'play' || prefs.clockMinutes <= 0 || gameOver || history.length === 0) return;
+    if (clockW <= 0) {
+      finishGame(
+        twoPlayer ? 'Time out — Black wins!' : playerSide === 'w' ? 'Time out — Engine wins.' : 'Engine flagged — You win!',
+        twoPlayer ? 0.5 : playerSide === 'w' ? 0 : 1,
+      );
+    } else if (clockB <= 0) {
+      finishGame(
+        twoPlayer ? 'Time out — White wins!' : playerSide === 'b' ? 'Time out — Engine wins.' : 'Engine flagged — You win!',
+        twoPlayer ? 0.5 : playerSide === 'b' ? 0 : 1,
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clockW, clockB, screen, prefs.clockMinutes, gameOver, history.length]);
 
   const startMatch = (isTwoPlayer: boolean, customFen?: string) => {
     const chosenSide: 'w' | 'b' = isTwoPlayer
@@ -455,12 +471,13 @@ export default function Chess({ onBack, target }: ModuleProps) {
     const opening = CHESS_OPENINGS.find(o => o.id === selectedOpening) ?? CHESS_OPENINGS[0];
     const startState = customFen ? fromFen(customFen) : fromFen(opening.fen);
     setTwoPlayer(isTwoPlayer);
-    setPlayerSide(chosenSide);
-    setFlipped(isTwoPlayer ? false : chosenSide === 'b');
+    setPlayerSide(customFen ? startState.turn : chosenSide);
+    setFlipped(isTwoPlayer ? false : (customFen ? startState.turn === 'b' : chosenSide === 'b'));
     setState(startState);
-    setMatchRefBoard(customFen || opening.id !== 'standard' ? [...initialState().board] : undefined);
+    setMatchCustomFen(customFen);
+    setMatchRefBoard(customFen ? [...startState.board] : opening.id !== 'standard' ? [...initialState().board] : undefined);
     setHistory([]);
-    setFens([]);
+    setFens([toFen(startState).split(' ').slice(0, 4).join(' ')]);
     setSans([]);
     setLastMove(null);
     setGameOver(null);
@@ -483,6 +500,10 @@ export default function Chess({ onBack, target }: ModuleProps) {
 
   const tryPuzzleMove = (m: Move) => {
     if (puzzleMsg === 'solved') return;
+    if (puzzleMsgTimerRef.current !== null) {
+      window.clearTimeout(puzzleMsgTimerRef.current);
+      puzzleMsgTimerRef.current = null;
+    }
     const pState = activePuzzle.state;
     const next = makeMove(pState, m);
     const isMate = gameStatus(next) === 'checkmate';
@@ -505,7 +526,10 @@ export default function Chess({ onBack, target }: ModuleProps) {
       setPuzzleStreak(0);
       setPuzzleMsg(`Not "${toSan(pState, m)}" — find the mate`);
       haptic(40);
-      setTimeout(() => setPuzzleMsg(null), 1600);
+      puzzleMsgTimerRef.current = window.setTimeout(() => {
+        puzzleMsgTimerRef.current = null;
+        setPuzzleMsg(null);
+      }, 1600);
     }
   };
 
@@ -556,7 +580,8 @@ export default function Chess({ onBack, target }: ModuleProps) {
   // ═══════════════════════════════════════════════════════════════════════════
   if (screen === 'play' || screen === 'puzzles') {
     const isPuzzle = screen === 'puzzles';
-    const topIsBlack = isPuzzle ? true : !flipped;
+    const effectiveFlipped = isPuzzle ? activePuzzle.state.turn === 'b' : flipped;
+    const topIsBlack = !effectiveFlipped;
     const capStats = isPuzzle ? puzzleCaptures : playCaptures;
 
     // Orient capture display so top bar shows opponent's captures & bottom bar shows player's captures
@@ -589,7 +614,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
     return (
       <div
         className={cn(
-          'fixed inset-x-0 bottom-[62px] z-20 mx-auto flex max-w-[430px] flex-col justify-between overflow-hidden bg-[var(--bg)] px-3 py-1.5',
+          'fixed inset-x-0 bottom-[calc(66px+env(safe-area-inset-bottom))] z-20 mx-auto flex max-w-[430px] flex-col justify-between overflow-hidden bg-[var(--bg)] px-3 py-1',
           shellTopCls,
         )}
       >
@@ -614,8 +639,9 @@ export default function Chess({ onBack, target }: ModuleProps) {
               lastMove={puzzleLastMove}
               prefs={prefs}
               disabled={puzzleMsg === 'solved'}
-              flipped={flipped}
-              maxBoardCss="min(90vw, 45dvh, 360px)"
+              flipped={effectiveFlipped}
+              allowUnderpromotion={Boolean(activePuzzle.solution?.promo && activePuzzle.solution.promo !== 'Q')}
+              maxBoardCss="min(88vw, 43dvh, 348px)"
             />
           ) : (
             <ChessBoard
@@ -624,8 +650,8 @@ export default function Chess({ onBack, target }: ModuleProps) {
               disabled={thinking || !!gameOver || (!twoPlayer && state.turn !== playerSide)}
               lastMove={lastMove}
               prefs={prefs}
-              flipped={flipped}
-              maxBoardCss="min(90vw, 45dvh, 360px)"
+              flipped={effectiveFlipped}
+              maxBoardCss="min(88vw, 43dvh, 348px)"
             />
           )}
 
@@ -637,7 +663,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
                   {twoPlayer ? 'Local match finished' : `Rating: ${elo} ELO (${rankTitle})`}
                 </p>
                 <div className="mt-3 flex gap-2">
-                  <Btn small variant="grad" className="flex-1" onClick={() => startMatch(twoPlayer)}>Rematch</Btn>
+                  <Btn small variant="grad" className="flex-1" onClick={() => startMatch(twoPlayer, matchCustomFen)}>Rematch</Btn>
                   <Btn small className="flex-1" onClick={() => setScreen('menu')}>Menu</Btn>
                 </div>
               </div>
@@ -676,7 +702,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
             <Btn small onClick={() => setScreen('menu')} ariaLabel="Back to Chess menu"><ArrowLeft size={12} /> Menu</Btn>
             <Btn small className="flex-1" onClick={undo} disabled={history.length < (twoPlayer ? 1 : 2) || !!gameOver}><RotateCcw size={12} /> Undo</Btn>
             <Btn small onClick={() => setFlipped(f => !f)} ariaLabel="Flip chess board"><ArrowUpDown size={12} /></Btn>
-            <Btn small variant="soft" className="flex-1" onClick={() => { if (!gameOver) finishGame('You resigned.', 0); else startMatch(twoPlayer); }}>
+            <Btn small variant="soft" className="flex-1" onClick={() => { if (!gameOver) finishGame('You resigned.', 0); else startMatch(twoPlayer, matchCustomFen); }}>
               <Flag size={12} /> {gameOver ? 'Again' : 'Resign'}
             </Btn>
           </div>

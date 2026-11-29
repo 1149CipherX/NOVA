@@ -1,12 +1,103 @@
-// NOVA Service Worker — Closed-app Notification Triggers, Periodic Sync & Click Deep-Linking
-const SW_VERSION = 'nova-sw-v11.50';
+// NOVA Service Worker — App-Shell Offline Cache, Closed-app Notifications & Click Deep-Linking
+const SW_VERSION = 'nova-sw-v11.51';
+const CACHE_NAME = 'nova-app-shell-v11.51';
+const APP_SHELL_ASSETS = ['./', './index.html'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil((async () => {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      for (const asset of APP_SHELL_ASSETS) {
+        try {
+          const req = new Request(asset, { cache: 'reload' });
+          const res = await fetch(req);
+          if (res.ok && res.type === 'basic') {
+            await cache.put(asset, res.clone());
+          }
+        } catch { /* ignore individual asset failure during install */ }
+      }
+    } catch { /* caches unavailable */ }
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil((async () => {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter(k => (k.startsWith('nova-app-shell-') || k.startsWith('nova-sw-')) && k !== CACHE_NAME)
+          .map(k => caches.delete(k)),
+      );
+    } catch { /* ignore cache pruning error */ }
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return;
+  }
+
+  // Never intercept cross-origin APIs/embeds or non-HTTP schemes
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/sw.js') || url.pathname === '/sw.js') return;
+
+  // Navigation requests (reopening NOVA offline): network-first with cached app-shell fallback
+  if (request.mode === 'navigate' || (request.headers.get('accept') || '').includes('text/html')) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME).catch(() => null);
+      try {
+        const netRes = await fetch(request);
+        if (netRes && netRes.ok && netRes.type === 'basic' && cache) {
+          void cache.put('./index.html', netRes.clone()).catch(() => undefined);
+          void cache.put(request, netRes.clone()).catch(() => undefined);
+        }
+        return netRes;
+      } catch {
+        if (cache) {
+          const cached = (await cache.match(request)) || (await cache.match('./index.html')) || (await cache.match('./'));
+          if (cached) return cached;
+        }
+        const anyMatch = await caches.match('./index.html') || await caches.match('./');
+        return anyMatch || Response.error();
+      }
+    })());
+    return;
+  }
+
+  // Same-origin static assets: cache-first / stale-while-revalidate for fast offline load
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME).catch(() => null);
+    const cached = cache ? await cache.match(request) : null;
+    if (cached) {
+      event.waitUntil((async () => {
+        try {
+          const fresh = await fetch(request);
+          if (fresh && fresh.ok && fresh.type === 'basic' && cache) {
+            await cache.put(request, fresh.clone());
+          }
+        } catch { /* stay cleanly on cached asset while offline */ }
+      })());
+      return cached;
+    }
+    try {
+      const netRes = await fetch(request);
+      if (netRes && netRes.ok && netRes.type === 'basic' && cache) {
+        void cache.put(request, netRes.clone()).catch(() => undefined);
+      }
+      return netRes;
+    } catch {
+      return Response.error();
+    }
+  })());
 });
 
 const SMART_SW_MESSAGES = [
@@ -58,7 +149,24 @@ self.addEventListener('periodicsync', (event) => {
 
 self.addEventListener('message', (event) => {
   const msg = event.data;
-  if (!msg || msg.type !== 'SCHEDULE_SMART_NUDGES' || !Array.isArray(msg.items)) return;
+  if (!msg) return;
+  if (msg.type === 'SKIP_WAITING') {
+    void self.skipWaiting();
+    return;
+  }
+  if (msg.type === 'GET_SW_STATUS' && event.ports && event.ports[0]) {
+    event.waitUntil((async () => {
+      try {
+        const cache = await caches.open(CACHE_NAME);
+        const keys = await cache.keys();
+        event.ports[0].postMessage({ version: SW_VERSION, cacheName: CACHE_NAME, cachedAssets: keys.length });
+      } catch {
+        event.ports[0].postMessage({ version: SW_VERSION, cacheName: CACHE_NAME, cachedAssets: 0 });
+      }
+    })());
+    return;
+  }
+  if (msg.type !== 'SCHEDULE_SMART_NUDGES' || !Array.isArray(msg.items)) return;
   if (!('TimestampTrigger' in self)) return;
   event.waitUntil((async () => {
     try {
