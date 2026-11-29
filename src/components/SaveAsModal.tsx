@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react';
-import { Download, ExternalLink, Eye, FilePlus2, FileText, FolderOpen, Music, RotateCcw, Share2 } from 'lucide-react';
+import { Download, ExternalLink, Eye, FilePlus2, FileText, FolderOpen, Music, RefreshCw, RotateCcw, Share2 } from 'lucide-react';
 import { Btn, Chip, Modal } from './ui';
 import { PdfReaderModal } from './PdfReaderModal';
 import {
   copyText,
   fmtBytes,
+  getLinkedBackupHandle,
   normalizeSaveFilename,
   SAVE_AS_EVENT,
   saveBlobToPicker,
   supportsSaveFilePicker,
   toast,
   triggerDirectDownload,
+  writeBlobToLinkedBackupHandle,
   type SaveAsRequestDetail,
 } from '@/lib/utils';
+import { lsGet, lsSet } from '@/lib/storage';
 import {
   detectAndroidCapabilities,
   openBlobWithNativeViewer,
@@ -32,6 +35,8 @@ const isAudioOrVideo = (name: string, mime: string): 'audio' | 'video' | null =>
 export function SaveAsModal() {
   const [queue, setQueue] = useState<SaveAsRequestDetail[]>([]);
   const [nameDraft, setNameDraft] = useState('');
+  const [replaceOlder, setReplaceOlder] = useState(false);
+  const [linkedBackupName, setLinkedBackupName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pdfView, setPdfView] = useState<{ title: string; fileName: string; blob: Blob } | null>(null);
   const active = queue[0] ?? null;
@@ -52,7 +57,18 @@ export function SaveAsModal() {
   }, []);
 
   useEffect(() => {
-    if (active) setNameDraft(active.filename);
+    if (!active) {
+      setLinkedBackupName(null);
+      return;
+    }
+    setNameDraft(active.filename);
+    const isBkp = Boolean(active.isBackup || /^nova-.*backup.*\.json$/i.test(active.filename));
+    setReplaceOlder(Boolean(active.replaceOlder));
+    if (isBkp) {
+      void getLinkedBackupHandle().then(h => setLinkedBackupName(h?.name ?? null));
+    } else {
+      setLinkedBackupName(null);
+    }
   }, [active]);
 
   const dismiss = () => setQueue(q => q.slice(1));
@@ -75,14 +91,55 @@ export function SaveAsModal() {
   const hasNativeFs = caps.hasFilesystem || caps.hasWebToApkFs;
   const mediaKind = isAudioOrVideo(finalName, active.mime);
   const isPdf = active.mime === 'application/pdf' || /\.pdf$/i.test(finalName);
+  const isBackupExport = Boolean(active.isBackup || /^nova-.*backup.*\.json$/i.test(active.filename));
+
+  const recordBackupSaved = (savedAs: string) => {
+    if (!isBackupExport) return;
+    lsSet('nova_last_backup_filename', savedAs);
+    lsSet('nova_backup_overwrite_mode', replaceOlder);
+    active.onSaved?.(savedAs);
+  };
+
+  const toggleReplaceOlder = (checked: boolean) => {
+    setReplaceOlder(checked);
+    const prevName = lsGet('nova_last_backup_filename', '').trim();
+    if (checked) {
+      const target = prevName || 'nova-latest-backup.json';
+      if (nameDraft === active.filename || /^nova-(?:v[\d.]+-)?backup-\d{4}-\d{2}-\d{2}\.json$/i.test(nameDraft)) {
+        setNameDraft(target);
+      }
+    } else if (nameDraft === (prevName || 'nova-latest-backup.json') || nameDraft === 'nova-latest-backup.json') {
+      setNameDraft(active.filename);
+    }
+  };
+
+  const overwriteLinkedFile = async () => {
+    setBusy(true);
+    try {
+      const res = await writeBlobToLinkedBackupHandle(active.blob);
+      if (res.ok) {
+        recordBackupSaved(res.name);
+        toast('Replaced existing backup file', { body: `${res.name} (${fmtBytes(active.blob.size)})` });
+        dismiss();
+        return;
+      }
+      toast('Could not overwrite linked file', { body: res.reason });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const saveToDownloads = async () => {
     if (caps.isAndroidWebView && hasNativeFs) {
       setBusy(true);
       try {
-        const res = await saveFileToDeviceNative(finalName, active.blob);
+        const res = await saveFileToDeviceNative(finalName, active.blob, {
+          removeOldBackups: isBackupExport && replaceOlder,
+        });
         if (res?.ok) {
-          toast('Saved to device storage', { body: `${res.location} (${fmtBytes(active.blob.size)})` });
+          recordBackupSaved(finalName);
+          const replacedTxt = res.replacedCount ? ` · replaced ${res.replacedCount} older backup${res.replacedCount === 1 ? '' : 's'}` : '';
+          toast('Saved to device storage', { body: `${res.location}${replacedTxt} (${fmtBytes(active.blob.size)})` });
           dismiss();
           return;
         }
@@ -91,7 +148,10 @@ export function SaveAsModal() {
       }
     }
     triggerDirectDownload(finalName, active.blob, active.mime);
-    toast('Download saved', { body: `${finalName} (${fmtBytes(active.blob.size)})` });
+    recordBackupSaved(finalName);
+    toast(isBackupExport && replaceOlder ? 'Backup saved (overwrite filename)' : 'Download saved', {
+      body: `${finalName} (${fmtBytes(active.blob.size)})`,
+    });
     dismiss();
   };
 
@@ -100,6 +160,7 @@ export function SaveAsModal() {
     try {
       const res = await shareBlobNative(finalName, active.blob, finalName);
       if (res === 'shared') {
+        recordBackupSaved(finalName);
         toast('Shared file', { body: finalName });
         dismiss();
         return;
@@ -132,12 +193,16 @@ export function SaveAsModal() {
   const saveToChosenFolder = async () => {
     setBusy(true);
     try {
-      const res = await saveBlobToPicker(finalName, active.blob, active.mime);
+      const res = await saveBlobToPicker(finalName, active.blob, active.mime, {
+        rememberAsBackup: isBackupExport,
+      });
       if (res === 'saved') {
-        toast('Saved to chosen location', { body: `${finalName} (${fmtBytes(active.blob.size)})` });
+        recordBackupSaved(finalName);
+        toast(replaceOlder ? 'Replaced / saved backup file' : 'Saved to chosen location', { body: `${finalName} (${fmtBytes(active.blob.size)})` });
         dismiss();
       } else if (res === 'unsupported') {
         triggerDirectDownload(finalName, active.blob, active.mime);
+        recordBackupSaved(finalName);
         toast('Saved to Downloads', { body: `Folder picker unavailable in this WebView · saved ${finalName}` });
         dismiss();
       }
@@ -231,8 +296,33 @@ export function SaveAsModal() {
           </p>
         </label>
 
+        {isBackupExport && (
+          <label className="bento flex cursor-pointer items-center justify-between gap-2.5 px-3 py-2">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold">Replace / overwrite older backup</p>
+              <p className="text-[9px] text-[var(--muted)]">
+                {replaceOlder
+                  ? `Reuses "${finalName}" & removes old dated NOVA backups where supported.`
+                  : 'Saves as a separate new backup file by date.'}
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={replaceOlder}
+              onChange={e => toggleReplaceOlder(e.target.checked)}
+              aria-label="Replace or overwrite older backup file"
+              className="h-4 w-4 shrink-0"
+            />
+          </label>
+        )}
+
         <div className="space-y-1.5">
           <p className="micro">{isPdf ? 'Choose: Open / Store inside NOVA vs Save On Device / Download' : 'Where should this be saved?'}</p>
+          {isBackupExport && pickerReady && linkedBackupName && (
+            <Btn variant="grad" className="w-full" disabled={busy} onClick={() => void overwriteLinkedFile()}>
+              <RefreshCw size={14} /> Overwrite Linked Backup ({linkedBackupName})
+            </Btn>
+          )}
           {isPdf && (
             <div className="space-y-1.5 rounded-xl border border-[var(--accent)]/25 bg-[var(--accent)]/[.06] p-2.5">
               <p className="micro text-[var(--accent-2)]">Inside NOVA (Offline)</p>
@@ -244,8 +334,8 @@ export function SaveAsModal() {
               </Btn>
             </div>
           )}
-          <Btn variant={isPdf ? 'soft' : 'grad'} className="w-full" disabled={busy} onClick={() => void saveToDownloads()}>
-            <Download size={14} /> {hasNativeFs ? 'Save On Device (Documents / NOVA)' : 'Save On Device / Download'}
+          <Btn variant={isPdf || (isBackupExport && pickerReady && linkedBackupName) ? 'soft' : 'grad'} className="w-full" disabled={busy} onClick={() => void saveToDownloads()}>
+            <Download size={14} /> {hasNativeFs ? 'Save On Device (Documents / NOVA)' : isBackupExport && replaceOlder ? 'Save & Overwrite Backup' : 'Save On Device / Download'}
           </Btn>
           {caps.hasShare && (
             <Btn variant="soft" className="w-full" disabled={busy} onClick={() => void shareFileOut()}>
@@ -264,7 +354,7 @@ export function SaveAsModal() {
               disabled={busy}
               onClick={() => void saveToChosenFolder()}
             >
-              <FolderOpen size={14} /> Choose Folder / Location…
+              <FolderOpen size={14} /> {isBackupExport && replaceOlder ? 'Pick Older Backup to Replace…' : 'Choose Folder / Location…'}
             </Btn>
           )}
           {mediaKind && (
@@ -274,9 +364,13 @@ export function SaveAsModal() {
           )}
           <p className="text-[9px] leading-relaxed text-[var(--muted)]">
             {hasNativeFs
-              ? 'Writes directly to Android Documents/NOVA using the APK bridge (and opens in System Viewer / Share Sheet).'
+              ? replaceOlder && isBackupExport
+                ? 'Overwrites Android Documents/NOVA backup and prunes older dated NOVA backup files.'
+                : 'Writes directly to Android Documents/NOVA using the APK bridge (and opens in System Viewer / Share Sheet).'
               : pickerReady
-                ? 'Use “Choose Folder / Location…” to select any specific folder on your device, or save straight to Downloads.'
+                ? isBackupExport
+                  ? 'Pick an existing backup file once to replace it now and link it for 1-tap future overwrites.'
+                  : 'Use “Choose Folder / Location…” to select any specific folder on your device, or save straight to Downloads.'
                 : caps.isAndroidWebView
                   ? 'Uses WebView-safe data download & Share sheet when system folder pickers are disabled.'
                   : 'Saves straight to your Downloads folder.'}

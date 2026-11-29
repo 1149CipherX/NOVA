@@ -1,85 +1,219 @@
-import { MoonStar, Plus, MapPin, BookOpen } from 'lucide-react';
+import { Languages, MoonStar, Plus, MapPin, BookOpen } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { VERSES, HADITH, DUAS, HALAL_GUIDE, ISLAMIC_TOPICS } from '@/data/knowledge/faith';
+import { DUA_URDU_BY_AR, FAITH_UI, HADITH_URDU, HALAL_URDU, TOPIC_URDU, VERSE_URDU, type FaithLang } from '@/data/knowledge/faithUrdu';
 import { estimatePrayerTimes, PK_CITIES } from '@/lib/prayer';
 import { lsSet } from '@/lib/storage';
 import { addXp } from '@/lib/xp';
 import { dayKey, toast } from '@/lib/utils';
 import { Accordion, Btn, Chip, ModuleShell, Progress, Section, Slider, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
+import { cn } from '@/utils/cn';
+
+const URDU_FONT = { fontFamily: "'Noto Nastaliq Urdu','Jameel Noori Nastaleeq','Urdu Typesetting','Segoe UI',Tahoma,sans-serif" } as const;
 
 export default function Faith({ onBack, target }: ModuleProps) {
   const [tab, setTab] = useState<'verses' | 'hadith' | 'duas' | 'halal' | 'prayer' | 'goal' | 'study'>(
     target === 'goal' ? 'goal' : target === 'prayer' ? 'prayer' : 'verses');
+  const [lang, setLang] = useLocalState<FaithLang>('nova_faith_lang', 'en');
+  const ui = lang === 'ur' ? FAITH_UI.ur : FAITH_UI.en;
+  const showEn = lang !== 'ur';
+  const showUr = lang !== 'en';
+
   return (
-    <ModuleShell title="Quran & Islamic Studies" sub="Read · reflect · track gently" onBack={onBack} icon={<MoonStar size={17} />}>
-      <Tabs tabs={[{ id: 'verses', label: 'Verses' }, { id: 'hadith', label: 'Hadith' }, { id: 'duas', label: 'Duas' }, { id: 'halal', label: 'Halal guide' }, { id: 'prayer', label: 'Prayer times' }, { id: 'goal', label: 'Reading goal' }, { id: 'study', label: 'Studies' }]} active={tab} onChange={setTab} />
+    <ModuleShell
+      title={lang === 'ur' ? FAITH_UI.ur.title : 'Quran & Islamic Studies'}
+      sub={lang === 'ur' ? FAITH_UI.ur.sub : lang === 'both' ? 'English & اردو · Read · reflect · track gently' : 'Read · reflect · track gently'}
+      onBack={onBack}
+      icon={<MoonStar size={17} />}
+    >
+      <div className="bento mb-2.5 flex flex-wrap items-center justify-between gap-2 px-3 py-2" role="group" aria-label="Quran and Islamic Studies language">
+        <span className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[var(--muted)]">
+          <Languages size={13} className="text-[var(--accent-2)]" />
+          {lang === 'ur' ? 'زبان (Language)' : 'Language / زبان'}
+        </span>
+        <div className="flex gap-1">
+          {([
+            ['en', 'English'],
+            ['ur', 'اردو'],
+            ['both', 'Both'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setLang(id)}
+              aria-pressed={lang === id}
+              className={cn(
+                'rounded-lg border px-2.5 py-1 text-[10px] font-bold transition-colors',
+                lang === id ? 'grad border-transparent text-white shadow' : 'border-white/10 text-[var(--muted)]',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <Tabs
+        tabs={[
+          { id: 'verses', label: ui.tabs.verses },
+          { id: 'hadith', label: ui.tabs.hadith },
+          { id: 'duas', label: ui.tabs.duas },
+          { id: 'halal', label: ui.tabs.halal },
+          { id: 'prayer', label: ui.tabs.prayer },
+          { id: 'goal', label: ui.tabs.goal },
+          { id: 'study', label: ui.tabs.study },
+        ]}
+        active={tab}
+        onChange={setTab}
+      />
+
       {tab === 'verses' && (
         <>
-          <p className="mb-3 text-[10px] leading-relaxed text-[var(--muted)]">Al-Fatiha, Al-Ikhlas, Al-Asr, Al-Kauthar and key ayat with transliteration and plain-English meaning. For full mushaf and audio, Quran.com is bookmarked in Useful Links.</p>
-          {VERSES.map(v => (
-            <div key={v.ref} className="bento mb-2 p-3.5">
-              <p className="micro mb-2">{v.ref}</p>
-              <p dir="rtl" lang="ar" className="mb-2 text-right text-[19px] leading-[1.9]" style={{ fontFamily: "'Traditional Arabic','Amiri','Scheherazade New',serif" }}>{v.ar}</p>
-              <p className="text-[10.5px] italic text-[var(--accent-2)]">{v.tr}</p>
-              <p className="mt-1 text-[11.5px] leading-relaxed">{v.en}</p>
-            </div>
-          ))}
+          <p dir={lang === 'ur' ? 'rtl' : 'ltr'} lang={lang === 'ur' ? 'ur' : 'en'} className="mb-3 text-[10.5px] leading-relaxed text-[var(--muted)]" style={lang === 'ur' ? URDU_FONT : undefined}>
+            {ui.versesIntro}
+          </p>
+          {VERSES.map(v => {
+            const vu = VERSE_URDU[v.ref];
+            return (
+              <div key={v.ref} className="bento mb-2 p-3.5">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <p className="micro">{lang === 'ur' && vu?.ref ? vu.ref : v.ref}</p>
+                  {lang === 'both' && vu?.ref && <p dir="rtl" lang="ur" className="text-[10.5px] text-[var(--muted)]" style={URDU_FONT}>{vu.ref}</p>}
+                </div>
+                <p dir="rtl" lang="ar" className="mb-2 text-right text-[19px] leading-[1.9]" style={{ fontFamily: "'Traditional Arabic','Amiri','Scheherazade New',serif" }}>{v.ar}</p>
+                <p className="text-[10.5px] italic text-[var(--accent-2)]">{v.tr}</p>
+                {showEn && <p className="mt-1 text-[11.5px] leading-relaxed">{v.en}</p>}
+                {showUr && vu?.ur && (
+                  <p dir="rtl" lang="ur" className={cn('text-right text-[13px] leading-[1.95]', showEn ? 'mt-2 border-t border-white/10 pt-1.5 text-[var(--ink)]/95' : 'mt-1.5 text-[var(--ink)]')} style={URDU_FONT}>
+                    {vu.ur}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </>
       )}
-      {tab === 'hadith' && HADITH.map((h, i) => (
-        <div key={i} className="bento mb-2 p-3.5">
-          {h.ar && <p dir="rtl" lang="ar" className="mb-1.5 text-right text-[16px] leading-loose">{h.ar}</p>}
-          <p className="text-[12px] leading-relaxed">“{h.en}”</p>
-          <p className="mt-1.5 text-[9.5px] font-semibold text-[var(--accent-2)]">{h.src}</p>
-        </div>
-      ))}
-      {tab === 'duas' && DUAS.map(d => (
-        <div key={d.name} className="bento mb-2 p-3.5">
-          <Chip tone="accent" className="mb-2">{d.name}</Chip>
-          <p dir="rtl" lang="ar" className="mb-1.5 text-right text-[17px] leading-loose">{d.ar}</p>
-          <p className="text-[10.5px] italic text-[var(--accent-2)]">{d.tr}</p>
-          <p className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">{d.en}</p>
-        </div>
-      ))}
+
+      {tab === 'hadith' && HADITH.map((h, i) => {
+        const hu = h.src === 'Sahih Muslim 55' && h.en.includes('toward Allah')
+          ? HADITH_URDU['Sahih Muslim 55::alt']
+          : HADITH_URDU[h.src];
+        return (
+          <div key={i} className="bento mb-2 p-3.5">
+            {h.ar && <p dir="rtl" lang="ar" className="mb-1.5 text-right text-[16px] leading-loose">{h.ar}</p>}
+            {showEn && <p className="text-[12px] leading-relaxed">“{h.en}”</p>}
+            {showUr && hu && (
+              <p dir="rtl" lang="ur" className={cn('text-right text-[13px] leading-[1.95]', showEn && 'mt-2 border-t border-white/10 pt-1.5')} style={URDU_FONT}>
+                ”{hu}“
+              </p>
+            )}
+            <p className="mt-1.5 text-[9.5px] font-semibold text-[var(--accent-2)]">{h.src}</p>
+          </div>
+        );
+      })}
+
+      {tab === 'duas' && DUAS.map(d => {
+        const du = DUA_URDU_BY_AR[d.ar];
+        const titleTxt = lang === 'ur' && du?.name ? du.name : lang === 'both' && du?.name ? `${d.name} · ${du.name}` : d.name;
+        return (
+          <div key={d.name} className="bento mb-2 p-3.5">
+            <Chip tone="accent" className="mb-2">{titleTxt}</Chip>
+            <p dir="rtl" lang="ar" className="mb-1.5 text-right text-[17px] leading-loose">{d.ar}</p>
+            <p className="text-[10.5px] italic text-[var(--accent-2)]">{d.tr}</p>
+            {showEn && <p className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">{d.en}</p>}
+            {showUr && du?.ur && (
+              <p dir="rtl" lang="ur" className={cn('text-right text-[12.5px] leading-[1.95]', showEn ? 'mt-2 border-t border-white/10 pt-1.5 text-[var(--ink)]/95' : 'mt-1.5 text-[var(--ink)]')} style={URDU_FONT}>
+                {du.ur}
+              </p>
+            )}
+          </div>
+        );
+      })}
+
       {tab === 'halal' && (
         <>
-          <p className="mb-3 text-[10px] leading-relaxed text-[var(--muted)]">General guidance with mainstream positions. Where scholars differ, this says so — consult someone you trust for rulings.</p>
-          {HALAL_GUIDE.map(h => (
-            <div key={h.t} className="bento bento-row mb-1.5">
-              <Chip tone={h.status === 'halal' ? 'ok' : h.status === 'haram' ? 'bad' : 'warn'} className="w-[74px] shrink-0 justify-center">{h.status}</Chip>
-              <div className="min-w-0"><p className="text-[11.5px] font-semibold">{h.t}</p><p className="text-[9.5px] leading-snug text-[var(--muted)]">{h.note}</p></div>
-            </div>
-          ))}
+          <p dir={lang === 'ur' ? 'rtl' : 'ltr'} lang={lang === 'ur' ? 'ur' : 'en'} className="mb-3 text-[10.5px] leading-relaxed text-[var(--muted)]" style={lang === 'ur' ? URDU_FONT : undefined}>
+            {ui.halalIntro}
+          </p>
+          {HALAL_GUIDE.map(h => {
+            const hu = HALAL_URDU[h.t];
+            return (
+              <div key={h.t} className="bento bento-row mb-1.5 items-start">
+                <Chip tone={h.status === 'halal' ? 'ok' : h.status === 'haram' ? 'bad' : 'warn'} className="mt-0.5 w-[74px] shrink-0 justify-center">
+                  {lang === 'ur' ? FAITH_UI.ur.status[h.status] : h.status}
+                </Chip>
+                <div className="min-w-0 flex-1">
+                  {showEn && (
+                    <>
+                      <p className="text-[11.5px] font-semibold">{h.t}</p>
+                      <p className="text-[9.5px] leading-snug text-[var(--muted)]">{h.note}</p>
+                    </>
+                  )}
+                  {showUr && hu && (
+                    <div dir="rtl" lang="ur" className={cn('text-right', showEn && 'mt-1.5 border-t border-white/10 pt-1')} style={URDU_FONT}>
+                      <p className="text-[12.5px] font-semibold leading-relaxed">{hu.t}</p>
+                      <p className="text-[11px] leading-relaxed text-[var(--muted)]">{hu.note}</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </>
       )}
-      {tab === 'prayer' && <PrayerTab />}
-      {tab === 'goal' && <GoalTab />}
-      {tab === 'study' && ISLAMIC_TOPICS.map((t, i) => (
-        <Accordion key={t.t} title={<span className="flex items-center gap-1.5"><BookOpen size={13} className="text-[var(--accent-2)]" />{t.t}</span>} defaultOpen={i === 0}>
-          <ul className="space-y-1.5">{t.points.map((p, j) => <li key={j} className="text-[11.5px] leading-relaxed">• {p}</li>)}</ul>
-        </Accordion>
-      ))}
+
+      {tab === 'prayer' && <PrayerTab lang={lang} />}
+      {tab === 'goal' && <GoalTab lang={lang} />}
+      {tab === 'study' && ISLAMIC_TOPICS.map((t, i) => {
+        const tu = TOPIC_URDU[t.t];
+        const heading = lang === 'ur' && tu ? tu.t : lang === 'both' && tu ? `${t.t} — ${tu.t}` : t.t;
+        return (
+          <Accordion key={t.t} title={<span className="flex items-center gap-1.5"><BookOpen size={13} className="shrink-0 text-[var(--accent-2)]" />{heading}</span>} defaultOpen={i === 0}>
+            {showEn && (
+              <ul className="space-y-1.5">
+                {t.points.map((p, j) => <li key={j} className="text-[11.5px] leading-relaxed">• {p}</li>)}
+              </ul>
+            )}
+            {showUr && tu && (
+              <ul dir="rtl" lang="ur" className={cn('space-y-1.5 text-right', showEn && 'mt-2.5 border-t border-white/10 pt-2')} style={URDU_FONT}>
+                {tu.points.map((p, j) => <li key={j} className="text-[12.5px] leading-[1.95]">• {p}</li>)}
+              </ul>
+            )}
+          </Accordion>
+        );
+      })}
     </ModuleShell>
   );
 }
 
-function PrayerTab() {
+function PrayerTab({ lang }: { lang: FaithLang }) {
+  const ui = lang === 'ur' ? FAITH_UI.ur : FAITH_UI.en;
   const [coords, setCoords] = useLocalState('nova_prayer_coords', { lat: 33.6844, lon: 73.0479, city: 'Islamabad' });
   const [lat, setLat] = useState(String(coords.lat));
   const [lon, setLon] = useState(String(coords.lon));
   const times = useMemo(() => estimatePrayerTimes(coords.lat, coords.lon), [coords]);
-  const rows: [string, string][] = [['Fajr', times.fajr], ['Sunrise', times.sunrise], ['Dhuhr', times.dhuhr], ['Asr', times.asr], ['Maghrib', times.maghrib], ['Isha', times.isha]];
+  const rows: [string, string][] = [
+    [ui.prayerRows[0], times.fajr],
+    [ui.prayerRows[1], times.sunrise],
+    [ui.prayerRows[2], times.dhuhr],
+    [ui.prayerRows[3], times.asr],
+    [ui.prayerRows[4], times.maghrib],
+    [ui.prayerRows[5], times.isha],
+  ];
   return (
     <>
       <div className="bento-hero mb-3 p-3">
         <p className="micro mb-1 flex items-center gap-1"><MapPin size={10} /> {coords.city} · {coords.lat.toFixed(2)}, {coords.lon.toFixed(2)}</p>
         <div className="grid grid-cols-3 gap-2">
           {rows.map(([n, t]) => (
-            <div key={n} className="bento p-2 text-center"><p className="micro">{n}</p><p className="text-[13px] font-bold tabular">{t}</p></div>
+            <div key={n} className="bento p-2 text-center">
+              <p className="micro" style={lang === 'ur' ? URDU_FONT : undefined}>{n}</p>
+              <p className="text-[13px] font-bold tabular">{t}</p>
+            </div>
           ))}
         </div>
       </div>
-      <Section title="Location">
+      <Section title={ui.locationTitle}>
         <select className="field mb-2" value={coords.city} aria-label="Choose city"
           onChange={e => {
             const c = PK_CITIES.find(x => x.name === e.target.value);
@@ -87,28 +221,32 @@ function PrayerTab() {
             else if (e.target.value === 'Custom') setCoords(current => ({ ...current, city: 'Custom' }));
           }}>
           {PK_CITIES.map(c => <option key={c.name}>{c.name}</option>)}
-          <option value="Custom">Custom coordinates</option>
+          <option value="Custom">{ui.customCoords}</option>
         </select>
         <div className="flex gap-2">
           <input value={lat} onChange={e => setLat(e.target.value)} className="field" placeholder="Latitude" aria-label="Latitude" inputMode="decimal" />
           <input value={lon} onChange={e => setLon(e.target.value)} className="field" placeholder="Longitude" aria-label="Longitude" inputMode="decimal" />
           <Btn variant="grad" onClick={() => {
             const la = parseFloat(lat), lo = parseFloat(lon);
-            if (isNaN(la) || isNaN(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) { toast('Invalid coordinates', { body: 'Latitude −90…90, longitude −180…180.' }); return; }
+            if (isNaN(la) || isNaN(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) {
+              toast(lang === 'ur' ? 'غلط عرض و طولِ بلد' : 'Invalid coordinates', { body: lang === 'ur' ? 'عرض بلد -90 سے 90 اور طول بلد -180 سے 180 کے درمیان درج کریں۔' : 'Latitude −90…90, longitude −180…180.' });
+              return;
+            }
             setCoords({ lat: la, lon: lo, city: 'Custom' });
             lsSet('nova_prayer_coords', { lat: la, lon: lo, city: 'Custom' });
-            toast('Location saved', { body: 'Prayer estimates recalculated.' });
-          }}>Set</Btn>
+            toast(lang === 'ur' ? 'مقام محفوظ ہو گیا' : 'Location saved', { body: lang === 'ur' ? 'اوقاتِ نماز دوبارہ حساب کر دیے گئے۔' : 'Prayer estimates recalculated.' });
+          }}>{ui.setBtn}</Btn>
         </div>
       </Section>
-      <div className="bento p-3 text-[10px] leading-relaxed text-[var(--warn)]">
-        These are solar-geometry <b>estimates</b> (18° Karachi convention, Shafi Asr), computed on-device — not a fatwa and not a substitute for your mosque’s timetable. High latitudes may show “—”.
+      <div dir={lang === 'ur' ? 'rtl' : 'ltr'} lang={lang === 'ur' ? 'ur' : 'en'} className="bento p-3 text-[10.5px] leading-relaxed text-[var(--warn)]" style={lang === 'ur' ? URDU_FONT : undefined}>
+        {ui.prayerDisclaimer}
       </div>
     </>
   );
 }
 
-function GoalTab() {
+function GoalTab({ lang }: { lang: FaithLang }) {
+  const ui = lang === 'ur' ? FAITH_UI.ur : FAITH_UI.en;
   const [goal, setGoal] = useLocalState('nova_quran_goal', { pagesPerDay: 2 });
   const [log, setLog] = useLocalState<Record<string, number>>('nova_quran_log', {});
   const today = dayKey();
@@ -117,7 +255,11 @@ function GoalTab() {
     setLog({ ...log, [today]: Math.max(0, todayPages + n) });
     if (n > 0) {
       addXp(n * 2, 'Quran reading');
-      if (todayPages < goal.pagesPerDay && todayPages + n >= goal.pagesPerDay) toast('Daily goal reached', { body: 'May it be accepted. Small and steady wins.' });
+      if (todayPages < goal.pagesPerDay && todayPages + n >= goal.pagesPerDay) {
+        toast(lang === 'ur' ? 'آج کا ہدف مکمل!' : 'Daily goal reached', {
+          body: lang === 'ur' ? 'اللہ قبول فرمائے۔ تھوڑا مگر مستقل عمل بہترین ہے۔' : 'May it be accepted. Small and steady wins.',
+        });
+      }
     }
   };
   const streak = useMemo(() => {
@@ -135,17 +277,21 @@ function GoalTab() {
   return (
     <>
       <div className="bento-hero mb-3 p-4 text-center">
-        <p className="micro mb-1">Today’s reading</p>
-        <p className="text-[34px] font-bold tabular">{todayPages}<span className="text-[15px] text-[var(--muted)]"> / {goal.pagesPerDay} pages</span></p>
+        <p className="micro mb-1" style={lang === 'ur' ? URDU_FONT : undefined}>{ui.todayReading}</p>
+        <p className="text-[34px] font-bold tabular">{todayPages}<span className="text-[15px] text-[var(--muted)]"> / {goal.pagesPerDay} {ui.pagesUnit}</span></p>
         <Progress value={todayPages / goal.pagesPerDay} className="mx-auto mt-2 max-w-[220px]" />
-        <p className="mt-2 text-[10.5px] text-[var(--muted)]">{streak > 0 ? `${streak}-day goal streak — gentle and growing.` : 'A fresh start is always available.'}</p>
+        <p dir={lang === 'ur' ? 'rtl' : 'ltr'} className="mt-2 text-[10.5px] text-[var(--muted)]" style={lang === 'ur' ? URDU_FONT : undefined}>
+          {lang === 'ur'
+            ? (streak > 0 ? `${streak} دن کا تسلسل — ماشاء اللہ، جاری رکھیں۔` : 'نیا آغاز ہمیشہ ممکن ہے۔')
+            : (streak > 0 ? `${streak}-day goal streak — gentle and growing.` : 'A fresh start is always available.')}
+        </p>
       </div>
       <div className="mb-3 flex justify-center gap-2">
         <Btn onClick={() => addPages(-1)} ariaLabel="Remove one page">−1</Btn>
-        <Btn variant="grad" onClick={() => addPages(1)}><Plus size={13} /> 1 page</Btn>
-        <Btn variant="soft" onClick={() => addPages(2)}><Plus size={13} /> 2 pages</Btn>
+        <Btn variant="grad" onClick={() => addPages(1)}><Plus size={13} /> {ui.onePage}</Btn>
+        <Btn variant="soft" onClick={() => addPages(2)}><Plus size={13} /> {ui.twoPages}</Btn>
       </div>
-      <Section title="Last 7 days">
+      <Section title={ui.last7Days}>
         <div className="bento flex items-end justify-between gap-1.5 p-3">
           {week.map(d => (
             <div key={d.k} className="flex flex-1 flex-col items-center gap-1">
@@ -157,9 +303,11 @@ function GoalTab() {
         </div>
       </Section>
       <div className="bento p-3">
-        <Slider label="Daily page target" value={goal.pagesPerDay} min={1} max={20} onChange={v => setGoal({ pagesPerDay: v })} />
+        <Slider label={ui.dailyTarget} value={goal.pagesPerDay} min={1} max={20} onChange={v => setGoal({ pagesPerDay: v })} />
       </div>
-      <p className="mt-3 text-center text-[9.5px] leading-relaxed text-[var(--muted)]">“The most beloved deeds to Allah are the most consistent, even if small.” — Bukhari 6464.<br />Missed a day? Nothing is lost. Begin again with one page.</p>
+      <p dir={lang === 'ur' ? 'rtl' : 'ltr'} className="mt-3 whitespace-pre-line text-center text-[10px] leading-relaxed text-[var(--muted)]" style={lang === 'ur' ? URDU_FONT : undefined}>
+        {ui.goalFooter}
+      </p>
     </>
   );
 }

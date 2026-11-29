@@ -10,10 +10,42 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import { Pause, Play, Radio, SkipBack, SkipForward, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { registerNativeLifecycleBridge } from './androidBridge';
 import { isOnlineNow, netJson } from './netClient';
 import { engine as localMediaEngine, syncMediaSessionControls } from './mediaPlayer';
 import { lsGet, lsSet } from './storage';
 import { fmtClock, toast } from './utils';
+
+/** Builds a tiny valid 0.5s silent 8kHz mono PCM WAV Blob URL so top-level WebView/Chrome AudioFocus & MediaSession stay alive when minimized. */
+function createSilentKeepAliveWavUrl(): string | null {
+  if (typeof URL === 'undefined' || typeof Blob === 'undefined') return null;
+  try {
+    const sampleRate = 8000;
+    const samples = 4000; // 0.5s exact silence (0x80)
+    const buf = new ArrayBuffer(44 + samples);
+    const v = new DataView(buf);
+    const wStr = (off: number, s: string) => {
+      for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i));
+    };
+    wStr(0, 'RIFF');
+    v.setUint32(4, 36 + samples, true);
+    wStr(8, 'WAVE');
+    wStr(12, 'fmt ');
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); // PCM
+    v.setUint16(22, 1, true); // mono
+    v.setUint32(24, sampleRate, true);
+    v.setUint32(28, sampleRate, true);
+    v.setUint16(32, 1, true);
+    v.setUint16(34, 8, true);
+    wStr(36, 'data');
+    v.setUint32(40, samples, true);
+    new Uint8Array(buf, 44).fill(0x80);
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  } catch {
+    return null;
+  }
+}
 
 export interface YtPlaylistItem {
   id: string;
@@ -131,6 +163,7 @@ export interface YtPlayerState {
   ready: boolean;
   prewarmed: boolean;
   useRelay: boolean;
+  fallbackRelay: boolean;
   embedListId: string;
   shuffle: boolean;
   volume: number;
@@ -152,6 +185,7 @@ class YtAudioController {
   ready = false;
   prewarmed = false;
   useRelay = needsYtWebviewRelay();
+  fallbackRelay = false;
   embedListId = YT_DEFAULT_PLAYLISTS[0].id;
   shuffle = false;
   volume = 85;
@@ -170,6 +204,14 @@ class YtAudioController {
   private handshakeTimer: number | null = null;
   private connectTimeout: number | null = null;
   private sleepTimer: number | null = null;
+  private keepAliveTimer: number | null = null;
+  private resumeTimers: number[] = [];
+  private bgAudio: HTMLAudioElement | null = null;
+  private bgAudioUrl: string | null = null;
+  private wantPlaying = false;
+  private userPaused = false;
+  private lastYtState = -1;
+  private bgResumeRetries = 0;
   private errorRetries = 0;
 
   constructor() {
@@ -181,13 +223,21 @@ class YtAudioController {
       window.addEventListener('offline', () => {
         this.online = false;
         this.playing = false;
+        this.wantPlaying = false;
         this.ready = false;
         this.clearTimers();
+        this.stopBgAudio();
         this.emit();
       });
       window.addEventListener('nova:local-media-play', () => {
         if (this.playlist) this.stop();
       });
+      const onLifecycle = () => this.onLifecycleTransition();
+      document.addEventListener('visibilitychange', onLifecycle);
+      window.addEventListener('pagehide', onLifecycle);
+      window.addEventListener('blur', onLifecycle);
+      window.addEventListener('focus', onLifecycle);
+      registerNativeLifecycleBridge(onLifecycle, onLifecycle);
     }
   }
 
@@ -208,6 +258,7 @@ class YtAudioController {
       ready: this.ready,
       prewarmed: this.prewarmed,
       useRelay: this.useRelay,
+      fallbackRelay: this.fallbackRelay,
       embedListId: this.embedListId,
       shuffle: this.shuffle,
       volume: this.volume,
@@ -238,9 +289,94 @@ class YtAudioController {
     }
   }
 
+  private clearResumeTimers() {
+    for (const id of this.resumeTimers) window.clearTimeout(id);
+    this.resumeTimers = [];
+  }
+
+  private clearKeepAlive() {
+    if (this.keepAliveTimer !== null) {
+      window.clearInterval(this.keepAliveTimer);
+      this.keepAliveTimer = null;
+    }
+  }
+
   private clearTimers() {
     this.clearHandshake();
     this.clearConnectTimeout();
+    this.clearResumeTimers();
+    this.clearKeepAlive();
+  }
+
+  private startBgAudio() {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    try {
+      if (!this.bgAudio) {
+        this.bgAudioUrl = createSilentKeepAliveWavUrl();
+        if (!this.bgAudioUrl) return;
+        const a = new Audio(this.bgAudioUrl);
+        a.loop = true;
+        a.volume = 0.01;
+        (a as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
+        this.bgAudio = a;
+      }
+      if (this.bgAudio.paused) {
+        void this.bgAudio.play().catch(() => undefined);
+      }
+    } catch { /* audio keepalive optional */ }
+  }
+
+  private stopBgAudio() {
+    if (!this.bgAudio) return;
+    try {
+      this.bgAudio.pause();
+    } catch { /* ignore */ }
+  }
+
+  private startKeepAlive() {
+    if (typeof window === 'undefined' || this.keepAliveTimer !== null) return;
+    this.keepAliveTimer = window.setInterval(() => {
+      if (!this.wantPlaying || this.userPaused || !this.playlist || !this.online) {
+        this.clearKeepAlive();
+        return;
+      }
+      if (this.bgAudio?.paused) this.startBgAudio();
+      this.syncMediaSession();
+      if (this.ready && (this.lastYtState === 2 || this.lastYtState === 5 || this.lastYtState === 0)) {
+        this.postCmd('playVideo');
+      }
+    }, 2400);
+  }
+
+  private scheduleBgResume(immediate = false) {
+    if (!this.wantPlaying || this.userPaused || !this.playlist || !this.online) return;
+    this.clearResumeTimers();
+    this.startBgAudio();
+    this.syncMediaSession();
+    if (immediate) {
+      this.postCmd('setVolume', [this.volume]);
+      this.postCmd('playVideo');
+    }
+    for (const delay of [180, 550, 1250]) {
+      const id = window.setTimeout(() => {
+        if (!this.wantPlaying || this.userPaused || !this.playlist || !this.online) return;
+        if (this.lastYtState !== 1) {
+          this.postCmd('setVolume', [this.volume]);
+          this.postCmd('playVideo');
+        }
+      }, delay);
+      this.resumeTimers.push(id);
+    }
+  }
+
+  private onLifecycleTransition() {
+    if (!this.wantPlaying || this.userPaused || !this.playlist || !this.online) return;
+    this.startBgAudio();
+    this.syncMediaSession();
+    // Nudge playback cleanly when app minimizes or foregrounds so WebView/Chrome cannot leave the embed paused.
+    if (document.hidden || this.lastYtState !== 1) {
+      this.scheduleBgResume(document.hidden);
+    }
   }
 
   private postRaw(payload: unknown) {
@@ -256,7 +392,9 @@ class YtAudioController {
   private flushReadySettings() {
     this.postCmd('setVolume', [this.volume]);
     if (this.shuffle) this.postCmd('setShuffle', [true]);
-    if (this.playlist && this.playing) this.postCmd('playVideo');
+    if (this.playlist && (this.playing || (this.wantPlaying && !this.userPaused))) {
+      this.postCmd('playVideo');
+    }
   }
 
   /** Pre-mounts the silent embed host on entering YT Playlists so Android WebView user-gesture playback runs inside clicks. */
@@ -271,7 +409,8 @@ class YtAudioController {
   }
 
   initBridge() {
-    this.clearTimers();
+    this.clearHandshake();
+    this.clearConnectTimeout();
     this.ready = false;
     const sendHello = () => this.postRaw({ event: 'listening', id: 'nova-yt-audio' });
     sendHello();
@@ -286,15 +425,25 @@ class YtAudioController {
     }, 300);
 
     if (this.playlist) {
+      const waitMs = this.useRelay && !this.fallbackRelay ? 6500 : 10000;
       this.connectTimeout = window.setTimeout(() => {
         if (this.playlist && !this.ready && !this.error) {
+          if (this.useRelay && !this.fallbackRelay) {
+            this.fallbackRelay = true;
+            this.loadNonce += 1;
+            this.emit();
+            return;
+          }
           this.playing = false;
+          this.wantPlaying = false;
+          this.clearKeepAlive();
+          this.stopBgAudio();
           this.error = this.useRelay
             ? 'YouTube WebView relay did not respond in time. Check internet/GitHub Pages relay or open directly in YouTube Music.'
             : 'YouTube embed timed out. Check connection or open directly in YouTube Music.';
           this.emit();
         }
-      }, 10000);
+      }, waitMs);
     }
   }
 
@@ -319,6 +468,8 @@ class YtAudioController {
     }
 
     this.playing = false;
+    this.wantPlaying = false;
+    this.stopBgAudio();
     this.error =
       numeric === 153 || code === 'embedder.identity.missing.referrer'
         ? 'Embedded stream blocked by this environment (Error 153). Tap “Open Playlist in YouTube Music” below to listen.'
@@ -357,7 +508,8 @@ class YtAudioController {
 
       if (msg.event === 'onReady') {
         this.ready = true;
-        this.clearTimers();
+        this.clearHandshake();
+        this.clearConnectTimeout();
         this.flushReadySettings();
         this.emit();
         return;
@@ -375,7 +527,8 @@ class YtAudioController {
         let changed = false;
         if (!this.ready) {
           this.ready = true;
-          this.clearTimers();
+          this.clearHandshake();
+          this.clearConnectTimeout();
           this.flushReadySettings();
           changed = true;
         }
@@ -393,13 +546,34 @@ class YtAudioController {
           changed = true;
         }
         if (typeof info.playerState === 'number') {
+          this.lastYtState = info.playerState;
           if (info.playerState === 1) {
             this.errorRetries = 0;
+            this.bgResumeRetries = 0;
+            this.clearResumeTimers();
+            if (this.wantPlaying && !this.userPaused) this.startBgAudio();
             if (this.error) { this.error = null; changed = true; }
-          }
-          const nextPlaying = info.playerState === 1 || info.playerState === 3;
-          if (info.playerState === 1 || info.playerState === 2 || info.playerState === 0) {
-            if (nextPlaying !== this.playing) { this.playing = nextPlaying; changed = true; }
+            if (!this.playing) { this.playing = true; changed = true; }
+          } else if (info.playerState === 3) {
+            if (!this.playing) { this.playing = true; changed = true; }
+          } else if (info.playerState === 2) {
+            if (this.wantPlaying && !this.userPaused && this.online && this.bgResumeRetries < 8) {
+              // Browser/WebView auto-paused iframe when minimized — recover playback automatically in background.
+              this.bgResumeRetries += 1;
+              this.scheduleBgResume(true);
+            } else {
+              this.stopBgAudio();
+              if (this.playing) { this.playing = false; changed = true; }
+            }
+          } else if (info.playerState === 0) {
+            if (this.wantPlaying && !this.userPaused && this.online) {
+              this.postCmd('nextVideo');
+              this.postCmd('playVideo');
+            } else if (this.playing) {
+              this.playing = false;
+              this.stopBgAudio();
+              changed = true;
+            }
           }
         }
         if (typeof info.playlistIndex === 'number' && info.playlistIndex >= 0 && info.playlistIndex !== this.playlistIndex) {
@@ -440,6 +614,7 @@ class YtAudioController {
   playPlaylist(item: YtPlaylistItem) {
     if (!isOnlineNow()) {
       this.online = false;
+      this.wantPlaying = false;
       this.error = 'Reconnect to internet to stream YouTube playlists.';
       this.emit();
       toast('Internet required for YouTube Music', { body: 'Reconnect to Wi-Fi/mobile data, or switch to your offline Local Library.' });
@@ -448,12 +623,18 @@ class YtAudioController {
     this.pauseLocalAndAnnounce();
     this.prewarmed = true;
     this.useRelay = needsYtWebviewRelay() || this.useRelay;
+    this.fallbackRelay = false;
     const sameLoaded = this.embedListId === item.id && this.ready;
     this.playlist = item;
     this.online = true;
     this.error = null;
     this.errorRetries = 0;
+    this.bgResumeRetries = 0;
+    this.wantPlaying = true;
+    this.userPaused = false;
     this.playing = true;
+    this.startBgAudio();
+    this.startKeepAlive();
 
     if (sameLoaded) {
       // Same playlist already cued/ready inside iframe -> trigger synchronously within click gesture
@@ -494,8 +675,14 @@ class YtAudioController {
     if (this.error) {
       this.error = null;
       this.errorRetries = 0;
+      this.bgResumeRetries = 0;
+      this.fallbackRelay = false;
+      this.wantPlaying = true;
+      this.userPaused = false;
       this.ready = false;
       this.playing = true;
+      this.startBgAudio();
+      this.startKeepAlive();
       this.loadNonce += 1;
       this.emit();
       return;
@@ -508,18 +695,29 @@ class YtAudioController {
     if (!this.playlist) return;
     if (!isOnlineNow()) {
       this.online = false;
+      this.wantPlaying = false;
       this.emit();
       return;
     }
     this.pauseLocalAndAnnounce();
     this.error = null;
+    this.bgResumeRetries = 0;
+    this.wantPlaying = true;
+    this.userPaused = false;
     this.playing = true;
+    this.startBgAudio();
+    this.startKeepAlive();
     this.postCmd('playVideo');
     this.emit();
   }
 
   pause() {
+    this.wantPlaying = false;
+    this.userPaused = true;
     this.playing = false;
+    this.clearResumeTimers();
+    this.clearKeepAlive();
+    this.stopBgAudio();
     this.postCmd('pauseVideo');
     this.emit();
   }
@@ -528,7 +726,12 @@ class YtAudioController {
     if (!this.playlist) return;
     this.error = null;
     this.errorRetries = 0;
+    this.bgResumeRetries = 0;
+    this.wantPlaying = true;
+    this.userPaused = false;
     this.playing = true;
+    this.startBgAudio();
+    this.startKeepAlive();
     this.postCmd('nextVideo');
     this.emit();
   }
@@ -537,7 +740,12 @@ class YtAudioController {
     if (!this.playlist) return;
     this.error = null;
     this.errorRetries = 0;
+    this.bgResumeRetries = 0;
+    this.wantPlaying = true;
+    this.userPaused = false;
     this.playing = true;
+    this.startBgAudio();
+    this.startKeepAlive();
     this.postCmd('previousVideo');
     this.emit();
   }
@@ -585,6 +793,11 @@ class YtAudioController {
   stop() {
     this.clearTimers();
     this.setSleep(null);
+    this.wantPlaying = false;
+    this.userPaused = false;
+    this.lastYtState = -1;
+    this.bgResumeRetries = 0;
+    this.stopBgAudio();
     this.postCmd('stopVideo');
     this.playlist = null;
     this.playing = false;
@@ -606,7 +819,7 @@ class YtAudioController {
     syncMediaSessionControls({
       playing: this.playing,
       title: this.trackTitle || this.playlist.title,
-      subtitle: `${this.trackAuthor || this.playlist.vibe} · Audio-Only`,
+      subtitle: `${this.trackAuthor || this.playlist.vibe} · Background Audio`,
       kind: 'audio',
       position: this.currentTime,
       duration: this.duration,
@@ -628,11 +841,12 @@ export function useYtMusicState(): YtPlayerState {
   return snap;
 }
 
-export function buildYtAudioEmbedUrl(playlistId: string, useRelay = false, autoplay = true): string {
+export function buildYtAudioEmbedUrl(playlistId: string, useRelay = false, autoplay = true, fallbackRelay = false): string {
   if (useRelay) {
-    return `${YT_WEBVIEW_RELAY_URL}?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}`;
+    const relayBase = fallbackRelay ? YT_WEBVIEW_RELAY_FALLBACK_URL : YT_WEBVIEW_RELAY_URL;
+    return `${relayBase}?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}`;
   }
-  const base = `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}&enablejsapi=1&playsinline=1&rel=0&loop=1`;
+  const base = `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}&mute=0&enablejsapi=1&playsinline=1&rel=0&loop=1`;
   try {
     if (typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)) {
       return `${base}&origin=${encodeURIComponent(window.location.origin)}`;
@@ -656,26 +870,26 @@ export function YtMusicBackgroundHost() {
   useEffect(() => {
     ytMusic.iframeEl = ref.current;
     return () => { ytMusic.iframeEl = null; };
-  }, [active, s.useRelay, s.embedListId, s.loadNonce]);
+  }, [active, s.useRelay, s.fallbackRelay, s.embedListId, s.loadNonce]);
 
   if (!active) return null;
 
   const autoplay = Boolean(s.playlist && s.playing);
-  const frameKey = s.useRelay ? `relay-${s.loadNonce}` : `yt-${s.embedListId}-${s.loadNonce}`;
+  const frameKey = s.useRelay ? `relay-${s.fallbackRelay ? 'fb' : 'pri'}-${s.loadNonce}` : `yt-${s.embedListId}-${s.loadNonce}`;
 
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed bottom-0 right-0 h-px w-px overflow-hidden opacity-[0.001]"
+      className="pointer-events-none fixed bottom-0 right-0 h-px w-px overflow-hidden opacity-[0.02]"
     >
       <iframe
         ref={ref}
         key={frameKey}
         title={`Background YouTube audio: ${s.playlist?.title || 'Prewarmed'}`}
-        src={buildYtAudioEmbedUrl(s.embedListId, s.useRelay, autoplay)}
+        src={buildYtAudioEmbedUrl(s.embedListId, s.useRelay, autoplay, s.fallbackRelay)}
         width={240}
         height={160}
-        allow="autoplay; encrypted-media"
+        allow="autoplay; encrypted-media; picture-in-picture"
         referrerPolicy="strict-origin-when-cross-origin"
         onLoad={() => ytMusic.initBridge()}
         className="h-[160px] w-[240px] border-0"

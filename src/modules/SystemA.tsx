@@ -171,11 +171,18 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
               </Chip>
             </div>
             <p className="text-[10px] leading-relaxed text-[var(--muted)]">
-              Plays popular YouTube &amp; YouTube Music playlists in the background while you study or browse NOVA — <b>no video shown</b>, pure audio playback when online.
+              Plays popular YouTube &amp; YouTube Music playlists in the background while you study or minimize NOVA — <b>no video shown</b>, pure audio with MediaSession keepalive when online.
             </p>
             {yt.playlist && (
               <div className="mt-3 rounded-xl border border-[var(--accent-2)]/35 bg-black/25 p-3">
-                <p className="truncate text-[13px] font-bold">{yt.trackTitle || yt.playlist.title}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="truncate text-[13px] font-bold">{yt.trackTitle || yt.playlist.title}</p>
+                  {yt.playing && !yt.error && (
+                    <span className="shrink-0 rounded-full border border-[var(--ok)]/40 bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] px-2 py-0.5 text-[8.5px] font-bold text-[var(--ok)]">
+                      BG Keepalive Active
+                    </span>
+                  )}
+                </div>
                 <p className="text-[10px] text-[var(--muted)]">
                   {yt.trackAuthor || yt.playlist.vibe} · Track #{yt.playlistIndex + 1}{yt.trackCount > 0 ? ` of ${yt.trackCount}` : ''}{!yt.ready && !yt.error ? ' · Connecting…' : ''}
                 </p>

@@ -61,6 +61,7 @@ interface CapFilesystemPlugin {
   writeFile?: (opts: { path: string; data: string; directory?: string; encoding?: string; recursive?: boolean }) => Promise<{ uri?: string }>;
   readdir?: (opts: { path: string; directory?: string }) => Promise<{ files?: Array<string | { name: string; type?: string; size?: number; uri?: string }> }>;
   readFile?: (opts: { path: string; directory?: string; encoding?: string }) => Promise<{ data?: string }>;
+  deleteFile?: (opts: { path: string; directory?: string }) => Promise<unknown>;
   getUri?: (opts: { path: string; directory?: string }) => Promise<{ uri?: string }>;
 }
 interface CapFileViewerPlugin {
@@ -495,11 +496,38 @@ export async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(bin);
 }
 
+const BACKUP_FILE_RE = /^nova-(?:v[\d.]+-)?(?:latest-)?backup.*\.json$/i;
+
+async function pruneOlderBackupsInDir(
+  fsPlugin: CapFilesystemPlugin,
+  directory: 'DOCUMENTS' | 'DATA',
+  keepName: string,
+): Promise<number> {
+  if (!fsPlugin.readdir || !fsPlugin.deleteFile) return 0;
+  try {
+    const dir = await fsPlugin.readdir({ path: 'NOVA', directory });
+    const list = dir?.files ?? [];
+    let removed = 0;
+    for (const entry of list) {
+      const name = typeof entry === 'string' ? entry : entry?.name;
+      if (!name || name === keepName || !BACKUP_FILE_RE.test(name)) continue;
+      try {
+        await fsPlugin.deleteFile({ path: `NOVA/${name}`, directory });
+        removed += 1;
+      } catch { /* ignore individual delete error */ }
+    }
+    return removed;
+  } catch {
+    return 0;
+  }
+}
+
 /** Writes a file natively inside Android Documents/NOVA (Capacitor Filesystem or WebToApk SAF) cleanly. */
 export async function saveFileToDeviceNative(
   filename: string,
   blob: Blob,
-): Promise<{ ok: true; method: 'capacitor-fs' | 'webtoapk-fs'; location: string; uri?: string } | null> {
+  opts?: { removeOldBackups?: boolean },
+): Promise<{ ok: true; method: 'capacitor-fs' | 'webtoapk-fs'; location: string; uri?: string; replacedCount?: number } | null> {
   if (typeof window === 'undefined') return null;
   const w = window as BridgeWindow;
   const fsPlugin = w.Capacitor?.Plugins?.Filesystem;
@@ -516,7 +544,10 @@ export async function saveFileToDeviceNative(
           ...(isText ? { encoding: 'utf8' } : {}),
           recursive: true,
         });
-        return { ok: true, method: 'capacitor-fs', location: `Documents/${path}`, uri: res?.uri };
+        const replacedCount = opts?.removeOldBackups
+          ? await pruneOlderBackupsInDir(fsPlugin, 'DOCUMENTS', filename)
+          : 0;
+        return { ok: true, method: 'capacitor-fs', location: `Documents/${path}`, uri: res?.uri, replacedCount };
       } catch {
         const res = await fsPlugin.writeFile({
           path,
@@ -525,7 +556,10 @@ export async function saveFileToDeviceNative(
           ...(isText ? { encoding: 'utf8' } : {}),
           recursive: true,
         });
-        return { ok: true, method: 'capacitor-fs', location: `App Storage/${path}`, uri: res?.uri };
+        const replacedCount = opts?.removeOldBackups
+          ? await pruneOlderBackupsInDir(fsPlugin, 'DATA', filename)
+          : 0;
+        return { ok: true, method: 'capacitor-fs', location: `App Storage/${path}`, uri: res?.uri, replacedCount };
       }
     } catch { /* fall through */ }
   }

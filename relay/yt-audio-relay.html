@@ -24,6 +24,17 @@
   document.body.appendChild(f);
 
   var pump = null;
+  var wantPlay = autoplay === '1';
+  var bgRetries = 0;
+
+  function sendCmd(func, args) {
+    try {
+      if (f.contentWindow) {
+        f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: func, args: args || [] }), '*');
+      }
+    } catch (e) {}
+  }
+
   function sendListen() {
     try {
       if (f.contentWindow) {
@@ -46,15 +57,49 @@
     }, 300);
   });
 
+  function nudgePlayIfWanted() {
+    if (!wantPlay || bgRetries >= 8) return;
+    bgRetries += 1;
+    sendCmd('playVideo');
+    setTimeout(function () { if (wantPlay) sendCmd('playVideo'); }, 220);
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (wantPlay) {
+      nudgePlayIfWanted();
+      setTimeout(function () { if (wantPlay) sendCmd('playVideo'); }, 700);
+    }
+  });
+
   window.addEventListener('message', function (ev) {
     if (f.contentWindow && ev.source === f.contentWindow) {
+      try {
+        if (typeof ev.data === 'string' && ev.data.charAt(0) === '{') {
+          var ytMsg = JSON.parse(ev.data);
+          var st = ytMsg && ytMsg.info && typeof ytMsg.info === 'object' ? ytMsg.info.playerState : undefined;
+          if (st === 1) { bgRetries = 0; }
+          else if (st === 2 && wantPlay) { nudgePlayIfWanted(); }
+          else if (st === 0 && wantPlay) { sendCmd('nextVideo'); }
+        }
+      } catch (e) {}
       try { window.parent.postMessage(ev.data, '*'); } catch (e) {}
       return;
     }
     if (ev.source === window.parent && f.contentWindow) {
       try {
         var msg = typeof ev.data === 'string' && ev.data.charAt(0) === '{' ? JSON.parse(ev.data) : null;
+        if (msg && msg.event === 'command') {
+          if (msg.func === 'playVideo' || msg.func === 'nextVideo' || msg.func === 'previousVideo') {
+            wantPlay = true;
+            bgRetries = 0;
+          } else if (msg.func === 'pauseVideo' || msg.func === 'stopVideo') {
+            wantPlay = false;
+            bgRetries = 0;
+          }
+        }
         if (msg && msg.novaRelayCmd === 'switchList' && msg.list) {
+          wantPlay = true;
+          bgRetries = 0;
           var nextId = String(msg.list).replace(/[^A-Za-z0-9_-]/g, '');
           f.contentWindow.postMessage(JSON.stringify({
             event: 'command',

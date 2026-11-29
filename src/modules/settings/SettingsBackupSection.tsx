@@ -1,4 +1,5 @@
-import { AlertTriangle, CheckCircle2, Download, Eye, Lock, RotateCcw, ShieldCheck, Upload, XCircle } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, CheckCircle2, Download, Eye, Lock, RefreshCw, RotateCcw, ShieldCheck, Upload, XCircle } from 'lucide-react';
 import { applySettings, exportSecureBackup, getPreRestoreMeta, getSettings, getStorageSafetyStatus, importSecureBackup, inspectBackup, lsGet, lsSet, offloadedDatasetCount, readBackupFileSafe, rollbackLastRestore, storageQuotaStatus, type BackupInspection, type NovaSettings, type PreRestoreMeta, type StorageSafetyStatus } from '@/lib/storage';
 import { getIdbDatasetSummary, recoverIdbStorage, type IdbDatasetSummary } from '@/lib/idbDatasets';
 import { getReminders, type Reminder } from '@/lib/reminders';
@@ -49,6 +50,8 @@ export function SettingsBackupSection({
 }: SettingsBackupSectionProps) {
   const qs = storageQuotaStatus();
   const barColor = qs.level === 'critical' ? 'var(--bad)' : qs.level === 'warn' ? 'var(--warn)' : 'var(--accent-2)';
+  const [replaceOlder, setReplaceOlder] = useState(() => lsGet('nova_backup_overwrite_mode', false));
+  const [lastBackupFile, setLastBackupFile] = useState(() => lsGet('nova_last_backup_filename', ''));
 
   return (
     <Accordion title={<span className="flex items-center gap-1.5"><ShieldCheck size={13} className="text-[var(--accent-2)]" /> Backup &amp; restore (verified)</span>} defaultOpen={defaultOpen}>
@@ -110,12 +113,44 @@ export function SettingsBackupSection({
         <input type="password" value={backupPass} onChange={e => setBackupPass(e.target.value)} placeholder="Blank = Checksum JSON, or passphrase = AES-256-GCM…" aria-label="Backup passphrase" className="field" />
       </label>
 
+      <label className="bento mb-2 flex cursor-pointer items-center justify-between gap-2.5 px-3 py-2">
+        <div className="min-w-0">
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold">
+            <RefreshCw size={12} className="shrink-0 text-[var(--accent-2)]" />
+            Replace / overwrite older backup file
+          </span>
+          <p className="mt-0.5 text-[9px] text-[var(--muted)]">
+            {replaceOlder
+              ? `Target filename: ${lastBackupFile || 'nova-latest-backup.json'} (replaces older backup file instead of creating dated duplicates).`
+              : `Creates a new snapshot (${`nova-v11.50-backup-${dayKey()}.json`}).${lastBackupFile ? ` Last saved: ${lastBackupFile}` : ''}`}
+          </p>
+        </div>
+        <input
+          type="checkbox"
+          checked={replaceOlder}
+          onChange={e => {
+            const next = e.target.checked;
+            setReplaceOlder(next);
+            lsSet('nova_backup_overwrite_mode', next);
+          }}
+          aria-label="Replace older backup on export"
+          className="h-4 w-4 shrink-0"
+        />
+      </label>
+
       <div className="flex gap-2">
         <Btn variant="grad" className="flex-1" onClick={async () => {
           try {
             const out = await exportSecureBackup(backupPass);
             lsSet('nova_last_backup_at', new Date().toISOString());
-            download(`nova-v11.50-backup-${dayKey()}.json`, out, 'application/json');
+            const exportName = replaceOlder
+              ? (lastBackupFile || 'nova-latest-backup.json')
+              : `nova-v11.50-backup-${dayKey()}.json`;
+            download(exportName, out, 'application/json', {
+              isBackup: true,
+              replaceOlder,
+              onSaved: savedName => setLastBackupFile(savedName),
+            });
             const msg = backupPass.trim()
               ? 'Verified all IndexedDB datasets & exported AES-256-GCM encrypted/authenticated backup.'
               : 'Verified all IndexedDB datasets & exported integrity-checked Checksum JSON backup.';

@@ -93,6 +93,84 @@ export interface SaveAsRequestDetail {
   filename: string;
   blob: Blob;
   mime: string;
+  isBackup?: boolean;
+  replaceOlder?: boolean;
+  onSaved?: (savedName: string) => void;
+}
+
+export interface WritableBackupHandle {
+  name: string;
+  createWritable: () => Promise<{ write: (data: Blob) => Promise<void>; close: () => Promise<void> }>;
+  queryPermission?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
+  requestPermission?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
+}
+
+const LINKED_BACKUP_HANDLE_KEY = 'nova_linked_backup_file_handle';
+
+function openBackupHandleDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('nova_backup_handles_db', 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains('handles')) {
+        req.result.createObjectStore('handles');
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('IDB unavailable'));
+  });
+}
+
+export async function getLinkedBackupHandle(): Promise<WritableBackupHandle | null> {
+  if (typeof indexedDB === 'undefined') return null;
+  try {
+    const db = await openBackupHandleDb();
+    return await new Promise(resolve => {
+      const tx = db.transaction('handles', 'readonly');
+      const req = tx.objectStore('handles').get(LINKED_BACKUP_HANDLE_KEY);
+      req.onsuccess = () => {
+        const h = req.result as WritableBackupHandle | undefined;
+        resolve(h && typeof h.createWritable === 'function' ? h : null);
+      };
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function saveLinkedBackupHandle(handle: WritableBackupHandle | null): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const db = await openBackupHandleDb();
+    await new Promise<void>(resolve => {
+      const tx = db.transaction('handles', 'readwrite');
+      const store = tx.objectStore('handles');
+      if (!handle) store.delete(LINKED_BACKUP_HANDLE_KEY);
+      else store.put(handle, LINKED_BACKUP_HANDLE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch { /* IDB unavailable */ }
+}
+
+export async function writeBlobToLinkedBackupHandle(blob: Blob): Promise<{ ok: true; name: string } | { ok: false; reason: string }> {
+  const handle = await getLinkedBackupHandle();
+  if (!handle) return { ok: false, reason: 'No previous linked backup file handle saved.' };
+  try {
+    if (handle.queryPermission) {
+      let perm = await handle.queryPermission({ mode: 'readwrite' });
+      if (perm !== 'granted' && handle.requestPermission) {
+        perm = await handle.requestPermission({ mode: 'readwrite' });
+      }
+      if (perm !== 'granted') return { ok: false, reason: 'Write permission was not granted for the linked backup file.' };
+    }
+    const writable = await handle.createWritable();
+    await writable.write(blob);
+    await writable.close();
+    return { ok: true, name: handle.name || 'nova-latest-backup.json' };
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : 'Unable to overwrite linked backup file.' };
+  }
 }
 
 /** Removes filesystem-unsafe characters from user-edited download names. */
@@ -121,13 +199,16 @@ export function supportsSaveFilePicker(): boolean {
 }
 
 /** Saves a Blob to a user-selected OS/device folder via File System Access API. */
-export async function saveBlobToPicker(filename: string, blob: Blob, mime = 'application/octet-stream'): Promise<'saved' | 'cancelled' | 'unsupported'> {
+export async function saveBlobToPicker(
+  filename: string,
+  blob: Blob,
+  mime = 'application/octet-stream',
+  opts?: { rememberAsBackup?: boolean },
+): Promise<'saved' | 'cancelled' | 'unsupported'> {
   if (!supportsSaveFilePicker()) return 'unsupported';
   const safeName = sanitizeDownloadFilename(filename);
   const picker = (window as unknown as {
-    showSaveFilePicker: (opts?: { suggestedName?: string; types?: { description?: string; accept: Record<string, string[]> }[] }) => Promise<{
-      createWritable: () => Promise<{ write: (data: Blob) => Promise<void>; close: () => Promise<void> }>;
-    }>;
+    showSaveFilePicker: (opts?: { suggestedName?: string; types?: { description?: string; accept: Record<string, string[]> }[] }) => Promise<WritableBackupHandle>;
   }).showSaveFilePicker;
   const dot = safeName.lastIndexOf('.');
   const ext = dot > 0 ? safeName.slice(dot).toLowerCase() : '';
@@ -140,6 +221,9 @@ export async function saveBlobToPicker(filename: string, blob: Blob, mime = 'app
     const writable = await handle.createWritable();
     await writable.write(blob);
     await writable.close();
+    if (opts?.rememberAsBackup) {
+      await saveLinkedBackupHandle(handle);
+    }
     return 'saved';
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return 'cancelled';
@@ -185,7 +269,12 @@ export function triggerDirectDownload(filename: string, content: string | Blob, 
 }
 
 /** Opens NOVA's Save As & location dialog (falls back to direct download if headless/unmounted). */
-export function download(filename: string, content: string | Blob, mime = 'text/plain', opts?: { direct?: boolean }) {
+export function download(
+  filename: string,
+  content: string | Blob,
+  mime = 'text/plain',
+  opts?: { direct?: boolean; isBackup?: boolean; replaceOlder?: boolean; onSaved?: (savedName: string) => void },
+) {
   const blob = typeof content === 'string' ? new Blob([content], { type: mime }) : content;
   const safeName = sanitizeDownloadFilename(filename);
   const canPrompt = !opts?.direct
@@ -193,10 +282,18 @@ export function download(filename: string, content: string | Blob, mime = 'text/
     && (window as unknown as { __novaSaveAsActive?: boolean }).__novaSaveAsActive === true;
   if (!canPrompt) {
     triggerDirectDownload(safeName, blob, mime);
+    opts?.onSaved?.(safeName);
     return;
   }
   window.dispatchEvent(new CustomEvent<SaveAsRequestDetail>(SAVE_AS_EVENT, {
-    detail: { filename: safeName, blob, mime: mime || blob.type || 'application/octet-stream' },
+    detail: {
+      filename: safeName,
+      blob,
+      mime: mime || blob.type || 'application/octet-stream',
+      isBackup: opts?.isBackup,
+      replaceOlder: opts?.replaceOlder,
+      onSaved: opts?.onSaved,
+    },
   }));
 }
 

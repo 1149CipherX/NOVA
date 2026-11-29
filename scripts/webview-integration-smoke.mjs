@@ -598,7 +598,7 @@ try {
 
   // Android Capacitor / APK bridge verification (StatusBar, PrivacyScreen, Custom Tab Browser, Filesystem Save-As, Device Info)
   await page.evaluate(() => {
-    window.__capCalls = { statusBg: [], privacy: [], browserOpen: [], fsWrite: [] };
+    window.__capCalls = { statusBg: [], privacy: [], browserOpen: [], fsWrite: [], fsDelete: [] };
     window.Capacitor = {
       Plugins: {
         StatusBar: {
@@ -614,6 +614,8 @@ try {
         },
         Filesystem: {
           writeFile: async o => { window.__capCalls.fsWrite.push(o.path); return { uri: 'file:///Documents/' + o.path }; },
+          readdir: async () => ({ files: [{ name: 'nova-v11.50-backup-2026-01-01.json' }, { name: 'nova-latest-backup.json' }] }),
+          deleteFile: async o => { window.__capCalls.fsDelete.push(o.path); },
         },
         Share: { share: async () => {} },
         Device: {
@@ -638,11 +640,17 @@ try {
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await page.getByRole('button', { name: /Save On Device \(Documents \/ NOVA\)/i }).click();
   await page.waitForTimeout(200);
+  // Also verify "Replace / overwrite older backup file" mode prunes old dated backup filenames cleanly
+  await page.getByLabel('Replace older backup on export').check();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: /Save On Device \(Documents \/ NOVA\)/i }).click();
+  await page.waitForTimeout(200);
   const capRes = await page.evaluate(() => window.__capCalls);
   assert.ok(capRes.privacy.includes(true), 'PrivacyScreen.enable did not fire on toggle');
   assert.ok(capRes.statusBg.length > 0, 'StatusBar.setBackgroundColor did not sync theme');
   assert.ok(capRes.browserOpen.some(u => u.includes('duckduckgo.com')), 'Browser.open Custom Tab did not invoke');
   assert.ok(capRes.fsWrite.some(p => p.startsWith('NOVA/')), 'Filesystem.writeFile APK export did not invoke');
+  assert.ok(capRes.fsDelete.includes('NOVA/nova-v11.50-backup-2026-01-01.json'), `Expected older dated backup to be pruned in overwrite mode: ${JSON.stringify(capRes.fsDelete)}`);
 
   // 2026-27 FBISE Subject Blueprints & Deep Study Kits verification
   await page.evaluate(() => { location.hash = 'subjects/cs'; });
@@ -876,6 +884,16 @@ try {
   });
   assert.ok(ytHostCheck && ytHostCheck.referrerPolicy === 'strict-origin-when-cross-origin', `Expected strict-origin-when-cross-origin referrerPolicy (fixes Error 153), got ${JSON.stringify(ytHostCheck)}`);
   assert.ok(ytHostCheck.clipW <= 2 && ytHostCheck.clipH <= 2, `Expected clipped 1x1 audio-only container, got ${JSON.stringify(ytHostCheck)}`);
+  await page.getByText(/BG Keepalive Active/i).waitFor({ timeout: 4000 });
+  // Simulate unwanted browser/WebView auto-pause (playerState: 2) while minimized -> must preserve active background playback state
+  await page.evaluate(() => {
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: 'https://www.youtube.com',
+      data: JSON.stringify({ event: 'infoDelivery', info: { playerState: 2 } }),
+    }));
+  });
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => navigator.mediaSession?.playbackState), 'playing', 'Unwanted background auto-pause dropped MediaSession playback state');
   // Verify Error 153 automatically upgrades to the HTTPS WebView relay
   await page.evaluate(() => {
     window.dispatchEvent(new MessageEvent('message', {
@@ -905,6 +923,16 @@ try {
   await page.getByRole('button', { name: /Mark Peace/i }).first().click();
   await page.getByRole('button', { name: 'Quiz Arena' }).click();
   await page.getByText(/Question 1 \/ 8/i).waitFor({ timeout: 4000 });
+
+  // Quran & Islamic Studies: Urdu & Both language options
+  await page.evaluate(() => { location.hash = 'quran'; });
+  await page.getByRole('button', { name: 'اردو', exact: true }).click();
+  await page.getByText(/قرآن و اسلامیات/i).first().waitFor({ timeout: 4000 });
+  await page.getByText(/شروع اللہ کے نام سے/i).first().waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: 'Both', exact: true }).click();
+  await page.getByText(/In the name of Allah, the Most Gracious/i).first().waitFor({ timeout: 4000 });
+  await page.getByText(/شروع اللہ کے نام سے/i).first().waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: 'English', exact: true }).click();
 
   // 3 NOVA Pillars (Core / Academy / Universe) + App-Shell Service Worker offline fetch handler
   const swSource = readFileSync('public/sw.js', 'utf8');
