@@ -817,7 +817,7 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     }
     if (data.nova_settings.experimental !== undefined) {
       if (!isPlainObj(data.nova_settings.experimental)) return 'Invalid experimental flags in settings.';
-      for (const flag of ['swipeNav', 'slideTransitions', 'studyWakeLock', 'smartWeakRadar', 'autoPersistStorage', 'lowPowerMode', 'adaptiveHomeFeed', 'batteryAwareLite', 'readingRuler', 'zenStudyChrome', 'dyslexiaFont', 'compactCards', 'showExamCountdownPill', 'showFloatingFab', 'quietStudyAlerts', 'streakShield', 'adaptiveTiming', 'novaChallenges', 'vibrantCategoryColors', 'largeTouchTargets', 'focusDimInactive', 'smartDailyCourseNudge', 'soundFx']) {
+      for (const flag of ['swipeNav', 'slideTransitions', 'studyWakeLock', 'smartWeakRadar', 'autoPersistStorage', 'lowPowerMode', 'adaptiveHomeFeed', 'batteryAwareLite', 'readingRuler', 'zenStudyChrome', 'dyslexiaFont', 'compactCards', 'showExamCountdownPill', 'showFloatingFab', 'quietStudyAlerts', 'streakShield', 'adaptiveTiming', 'novaChallenges', 'vibrantCategoryColors', 'largeTouchTargets', 'focusDimInactive', 'smartDailyCourseNudge', 'soundFx', 'privacyScreenGuard', 'nativeStatusBarSync', 'autoQueueWrongMcqs', 'studyScratchpad', 'focusAmbientNoise', 'pomodoroMicroBreak']) {
         const val = data.nova_settings.experimental[flag];
         if (val !== undefined && typeof val !== 'boolean') return `Invalid experimental.${flag} setting.`;
       }
@@ -1446,6 +1446,10 @@ export interface ExperimentalPrefs {
   soundFx?: boolean;           // subtle offline WebAudio chimes on solve & checkpoint clears
   privacyScreenGuard?: boolean; // enables Android FLAG_SECURE screenshot & app-recents block in APK
   nativeStatusBarSync?: boolean; // syncs Android StatusBar color & icon contrast with active NOVA theme
+  autoQueueWrongMcqs?: boolean; // automatically adds wrong MCQ items directly to SRS flashcards
+  studyScratchpad?: boolean;   // floating rough-work sketchpad & formula pad across study screens
+  focusAmbientNoise?: boolean; // synthesizes offline WebAudio brown focus noise with zero audio files
+  pomodoroMicroBreak?: boolean; // 25-min study 20-20-20 eye & posture reminder while studying
 }
 
 export const DEFAULT_EXPERIMENTAL: ExperimentalPrefs = {
@@ -1474,6 +1478,10 @@ export const DEFAULT_EXPERIMENTAL: ExperimentalPrefs = {
   soundFx: false,
   privacyScreenGuard: false,
   nativeStatusBarSync: true,
+  autoQueueWrongMcqs: false,
+  studyScratchpad: false,
+  focusAmbientNoise: false,
+  pomodoroMicroBreak: false,
 };
 
 export interface NovaSettings {

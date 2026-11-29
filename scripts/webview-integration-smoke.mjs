@@ -730,16 +730,25 @@ try {
   assert.ok(otherFilterText.includes('space-movie-part1') && !otherFilterText.includes('lofi-melody'), 'Movies & Other filter leaked song track');
   await page.getByRole('button', { name: /^All \(\d+\)/i }).click();
 
-  // More.txt exam & visual system checks across GraphExplainer, PhysicsLab, EnglishLab & ExamPrep
+  // HSSC-II Class 12 exam & visual system checks across GraphExplainer, PhysicsLab, FormulaVault, EnglishLab & ExamPrep
   await page.evaluate(() => { location.hash = 'graphexplainer'; });
-  await page.getByLabel('Select chapter graph').selectOption({ index: 5 });
-  await page.locator('h3', { hasText: /Mirror Adds, Lens Loses/i }).waitFor({ timeout: 5000 });
+  await page.getByLabel('Select chapter graph').selectOption({ index: 3 });
+  await page.locator('h3', { hasText: /RLC Series Resonance/i }).waitFor({ timeout: 5000 });
   await page.evaluate(() => { location.hash = 'physicslab'; });
   await page.getByRole('button', { name: 'Formula bank', exact: true }).click();
-  await page.getByRole('button', { name: /6-Pos Ray Matrix/i }).click();
-  await page.getByText(/Beyond C/i).first().waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /Units 1–12/i }).click();
+  await page.getByText(/Units 1–3 · Gravitation/i).first().waitFor({ timeout: 4000 });
   await page.getByRole('button', { name: /Constants \(14\)/i }).click();
   await page.getByText(/Stefan–Boltzmann/i).first().waitFor({ timeout: 4000 });
+  await page.evaluate(() => { location.hash = 'formulas'; });
+  await page.getByText(/Tap a formula to reveal/i).first().waitFor({ timeout: 5000 });
+  const formulaVaultCheck = await page.evaluate(() => ({
+    katexErr: document.querySelectorAll('.katex-error').length,
+    sw: document.documentElement.scrollWidth,
+    cw: document.documentElement.clientWidth,
+  }));
+  assert.equal(formulaVaultCheck.katexErr, 0, `FormulaVault has KaTeX errors: ${formulaVaultCheck.katexErr}`);
+  assert.ok(formulaVaultCheck.sw <= formulaVaultCheck.cw + 2, `FormulaVault horizontal overflow: ${formulaVaultCheck.sw} > ${formulaVaultCheck.cw}`);
   await page.evaluate(() => { location.hash = 'english'; });
   await page.getByRole('button', { name: 'Grammar', exact: true }).click();
   await page.getByText(/AAWWUBBIS/i).first().waitFor({ timeout: 4000 });

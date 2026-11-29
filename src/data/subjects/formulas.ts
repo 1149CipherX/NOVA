@@ -423,3 +423,24 @@ const MORE_TXT_FORMULAS: Formula[] = [
 pushFormulasUnique(MORE_TXT_FORMULAS);
 import { X16_FORMULAS } from '../expansions/expansionV1151RichData';
 pushFormulasUnique(X16_FORMULAS);
+
+// Enforce strict Class 12 ICS (HSSC-II NBF New Syllabus) formula scope:
+// removes Class 6–11 mensuration/vectors/probability/mechanics and old-course optics/solids/electronics.
+{
+  const DROP_FORMULA_TOPICS: Record<string, RegExp> = {
+    Math: /^(Mensuration|Vectors|Vectors & Matrices|Probability|Probability & Statistics|Algebra)$/i,
+    Physics: /^(Mechanics|Thermal|Optics|Current|Magnetism|Physics of Solids|Electronics|Magnetic Induction|Electromagnetism|Relativity)$/i,
+    CS: /^(Graphics)$/i,
+  };
+  const DROP_FORMULA_TEXT: Record<string, RegExp> = {
+    Math: /\b(vector|dot product|cross product|scalar triple|matrix|matrices|determinant|cramer|probability|bayes|binomial|permutation|combination|arithmetic sequence|arithmetic series|geometric sequence|geometric series|harmonic mean|quadratic|discriminant|log product|log quotient|exponent product|sphere volume|cone volume|cylinder volume|trapezium|linear programming)\b/i,
+    Physics: /\b(ohm|wheatstone|kirchhoff|resistor|resistivity|solenoid|toroid|mirror|lens maker|critical angle|young.?s modulus|bulk modulus|poisson|transistor|op-amp|op amp|potential divider|bohr|rydberg|time dilation|length contraction|kinetic energy|momentum|impulse|latent heat)\b/i,
+    CS: /\b(color depth|colour depth|pixel|turbo c|ms access)\b/i,
+  };
+  for (let i = FORMULAS.length - 1; i >= 0; i--) {
+    const f = FORMULAS[i];
+    if (DROP_FORMULA_TOPICS[f.s]?.test(f.t) || DROP_FORMULA_TEXT[f.s]?.test(`${f.n} ${f.e}`)) {
+      FORMULAS.splice(i, 1);
+    }
+  }
+}

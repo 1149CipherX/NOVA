@@ -3,7 +3,7 @@ import { Atom, Activity, RotateCcw, BookOpen, Copy } from 'lucide-react';
 import { Btn, Chip, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { PhysicsLabVisuals } from '@/components/StudyVisuals';
 import { PHYSICS_CONSTANTS } from '@/data/subjects/formulas';
-import { PHYSICS_LINEARISE_TABLE, PHYSICS_MUST_DRAW_DIAGRAMS, PHYSICS_RAY_MATRIX } from '@/data/subjects/moreStudySystems';
+import { PHYSICS_LINEARISE_TABLE, PHYSICS_MUST_DRAW_DIAGRAMS } from '@/data/subjects/moreStudySystems';
 import { copyText, toast } from '@/lib/utils';
 
 type Tab = 'motion' | 'electricity' | 'waves' | 'modern' | 'measurement' | 'reference';
@@ -56,10 +56,10 @@ function MotionCalc({onSolved}:{onSolved:(a:string,b:string)=>void}) {
   return <Section title="Equations of uniformly accelerated motion"><p className="mb-2 text-[10px] text-[var(--muted)]">Assumes constant acceleration in a straight line.</p><div className="grid grid-cols-3 gap-2"><Field label="Initial velocity u" unit="m/s" value={u} onChange={su}/><Field label="Acceleration a" unit="m/s²" value={a} onChange={sa}/><Field label="Time t" unit="s" value={t} onChange={st}/></div><Btn variant="grad" className="mt-2 w-full" onClick={solve}>Calculate velocity & displacement</Btn><Result value={out}/><p className="mt-2 text-[9px] text-[var(--muted)]">Sign convention matters: choose a positive direction and keep velocity and acceleration signs consistent.</p></Section>;
 }
 function ElectricCalc({onSolved}:{onSolved:(a:string,b:string)=>void}) {
-  const [mode,sm]=useState<'ohm'|'cap'>('ohm');
-  const [v,sv]=useState('12'),[i,si]=useState('2'),[cap,sc]=useState('10'),[out,so]=useState<string|null>(null);
-  const solve=()=>{if(mode==='ohm'){const V=Number(v),I=Number(i);if(!finite(V,I)||I===0){so('Enter valid values; current must be non-zero to calculate resistance.');return;}const R=V/I,P=V*I;const r=`Given: V = ${V} V, I = ${I} A\nOhm’s law: V = IR\nResistance: R = V/I = ${fmt(R)} Ω\nElectrical power: P = VI = ${fmt(P)} W\nCheck: P = I²R = ${fmt(I*I*R)} W`;so(r);onSolved('Ohm’s law and electrical power',r);}else{const V=Number(v),C=Number(cap);if(!finite(V,C)||C<0){so('Enter valid potential difference and non-negative capacitance.');return;}const Q=C*1e-6*V,U=0.5*C*1e-6*V*V;const r=`Given: C = ${C} μF, V = ${V} V\nCharge stored: Q = CV = ${fmt(Q)} C (${fmt(C*V)} μC)\nEnergy stored: U = ½CV² = ${fmt(U)} J`;so(r);onSolved('Capacitor charge & energy',r);}};
-  return <Section title="Electricity & capacitor calculators"><div className="mb-2 flex gap-2"><Btn small variant={mode==='ohm'?'grad':'soft'} onClick={()=>{sm('ohm');so(null);}}>Ohm’s law</Btn><Btn small variant={mode==='cap'?'grad':'soft'} onClick={()=>{sm('cap');so(null);}}>Capacitor energy</Btn></div>{mode==='ohm'?<div className="grid grid-cols-2 gap-2"><Field label="Potential difference V" unit="volt" value={v} onChange={sv}/><Field label="Current I" unit="ampere" value={i} onChange={si}/></div>:<div className="grid grid-cols-2 gap-2"><Field label="Capacitance C" unit="μF" value={cap} onChange={sc}/><Field label="Voltage V" unit="volt" value={v} onChange={sv}/></div>}<Btn variant="grad" className="mt-2 w-full" onClick={solve}>Calculate</Btn><Result value={out}/><div className="bento mt-2 p-3 text-[10px] leading-relaxed">{mode==='ohm'?'For a simple ohmic conductor at constant physical conditions: V = IR. Power can also be written P = I²R = V²/R.':'Capacitor energy: U = ½CV² = ½QV = Q²/(2C). Convert microfarads (1 μF = 10⁻⁶ F) to SI farads.'}</div></Section>;
+  const [mode,sm]=useState<'cap'|'ac'>('cap');
+  const [v,sv]=useState('12'),[freq,sfreq]=useState('50'),[cap,sc]=useState('10'),[out,so]=useState<string|null>(null);
+  const solve=()=>{if(mode==='cap'){const V=Number(v),C=Number(cap);if(!finite(V,C)||C<0){so('Enter valid potential difference and non-negative capacitance.');return;}const Q=C*1e-6*V,U=0.5*C*1e-6*V*V;const r=`Given: C = ${C} μF, V = ${V} V\nCharge stored: Q = CV = ${fmt(Q)} C (${fmt(C*V)} μC)\nEnergy stored: U = ½CV² = ${fmt(U)} J`;so(r);onSolved('Capacitor charge & energy',r);}else{const F=Number(freq),C=Number(cap),V=Number(v);if(!finite(F,C,V)||F<=0||C<=0){so('Frequency and capacitance must be positive values.');return;}const xc=1/(2*Math.PI*F*C*1e-6),vrms=V/Math.SQRT2;const r=`Given: f = ${F} Hz, C = ${C} μF, V₀ = ${V} V\nCapacitive reactance: Xc = 1/(2πfC) = ${fmt(xc)} Ω\nAC RMS voltage: Vrms = V₀/√2 = ${fmt(vrms)} V`;so(r);onSolved('Capacitive reactance & AC RMS',r);}};
+  return <Section title="Capacitor & AC reactance calculators"><div className="mb-2 flex gap-2"><Btn small variant={mode==='cap'?'grad':'soft'} onClick={()=>{sm('cap');so(null);}}>Capacitor energy</Btn><Btn small variant={mode==='ac'?'grad':'soft'} onClick={()=>{sm('ac');so(null);}}>AC reactance</Btn></div>{mode==='cap'?<div className="grid grid-cols-2 gap-2"><Field label="Capacitance C" unit="μF" value={cap} onChange={sc}/><Field label="Voltage V" unit="volt" value={v} onChange={sv}/></div>:<div className="grid grid-cols-3 gap-2"><Field label="Frequency f" unit="Hz" value={freq} onChange={sfreq}/><Field label="Capacitance C" unit="μF" value={cap} onChange={sc}/><Field label="Peak V₀" unit="V" value={v} onChange={sv}/></div>}<Btn variant="grad" className="mt-2 w-full" onClick={solve}>Calculate</Btn><Result value={out}/><div className="bento mt-2 p-3 text-[10px] leading-relaxed">{mode==='cap'?'Capacitor energy: U = ½CV² = ½QV = Q²/(2C). Convert microfarads (1 μF = 10⁻⁶ F) to SI farads.':'In an AC capacitive circuit, reactance falls as frequency rises: Xc = 1/(2πfC) and Vrms = V₀/√2.'}</div></Section>;
 }
 function WaveCalc({onSolved}:{onSolved:(a:string,b:string)=>void}) {
   const [f,sf]=useState('50'),[lambda,sl]=useState('2'),[out,so]=useState<string|null>(null);
@@ -77,23 +77,19 @@ function MeasurementCalc({onSolved}:{onSolved:(a:string,b:string)=>void}) {
   return <Section title="Absolute, relative & percentage uncertainty"><div className="grid grid-cols-2 gap-2"><Field label="Measured value x" value={value} onChange={sv}/><Field label="Absolute uncertainty Δx" value={unc} onChange={su}/></div><Btn variant="grad" className="mt-2 w-full" onClick={solve}>Calculate uncertainty</Btn><Result value={out}/><p className="mt-2 text-[9px] text-[var(--muted)]">The entered uncertainty is treated as an absolute uncertainty in the same unit as the measurement.</p></Section>;
 }
 function FormulaReference() {
-  const [subTab, setSubTab] = useState<'formulas' | 'rays' | 'diagrams' | 'constants'>('formulas');
-  const [rayKind, setRayKind] = useState<'mirror' | 'lens'>('mirror');
+  const [subTab, setSubTab] = useState<'formulas' | 'diagrams' | 'constants'>('formulas');
   const groups = [
-    { name: 'Unit 15–17 · Gravitation, Thermo & SHM', items: ['F = Gm₁m₂/r² · g_h = g(1−2h/R) · g_d = g(1−d/R)', 'T² = (4π²/GM)r³ · v_orbit = √(GM/r) · v_esc = √(2gR)', 'pV = ⅓Nm⟨c²⟩ · pV = nRT · PV^γ = const · η = 1 − T_C/T_H', 'a = −ω²x · v = ω√(A²−x²) · T = 2π√(m/k) = 2π√(l/g)'] },
-    { name: 'Unit 18–19 · Waves & Ray Optics', items: ['v = fλ · v_string = √(T/m) · f_n = nv/(2L) [open] · nv/(4L) [closed]', 'f′ = f(v ± v_o)/(v ∓ v_s) · f_beat = |f₁ − f₂|', 'Mirror: 1/f = 1/v + 1/u · Lens: 1/f = 1/v − 1/u', '1/f = (n−1)(1/R₁−1/R₂) · P = 1/f(m) · sin θ_c = 1/n · Δy = λD/d'] },
-    { name: 'Unit 20–24 · Electrostatics, Current, Mag, EMI & AC', items: ['F = kq₁q₂/r² · E = −dV/dr · Φ = EA cosθ = q/ε₀ · U = ½CV²', 'I = nqvA · V = IR · V = ε − Ir · ΣI_in = ΣI_out · Σε = ΣIR', 'F = qvB sinθ = BIL sinθ · r = mv/qB · B_sol = μ₀nI · B_wire = μ₀I/2πr', 'ε = −N dΦ/dt · ε₀ = NBAω · XL = 2πfL · XC = 1/2πfC · f₀ = 1/2π√(LC)'] },
-    { name: 'Unit 25 · Modern Physics (Quantum, Bohr & Nuclear)', items: ['E = hf = hc/λ · KE_max = hf − φ = eV_s · λ = h/p', 'Eₙ = −13.6/n² eV · rₙ = 0.529n² Å · 1/λ = R(1/n₁² − 1/n₂²)', 'N = N₀e^(−λt) · T½ = 0.693/λ · A = λN · R = R₀A^(1/3) · λ_min = hc/eV'] },
-    { name: 'NBF 2026–27 · Solids, Electronics, Cosmology & Climate', items: ['Solids: σ = F/A · ε = ΔL/L₀ · Y = FL/(AΔL) · K = −P/(ΔV/V) · ν = −ε_lat/ε_long', 'Electronics: I_E = I_B + I_C · β = I_C/I_B · α = β/(β+1) · V_out = [R₂/(R₁+R₂)]V_in · A_v = −R_f/R_in', 'Cosmology: v_rec = H₀d · ρ_c = 3H²/(8πG) · 1+z = R_obs/R_em · F = L/(4πd_L²)', 'Climate: (1−α)SπR² = 4πR²σT⁴ · R_n = LE+H+G · F_c = 2mωv sinφ'] },
+    { name: 'Units 1–3 · Gravitation, Thermo & SHM', items: ['F = Gm₁m₂/r² · U = −GMm/r · v_orbit = √(GM/r)', 'ΔU = Q − W · PV = nRT · η = 1 − T_C/T_H', 'a = −ω²x · T = 2π√(m/k) · T = 2π√(l/g)'] },
+    { name: 'Units 4–6 · Diffraction, Capacitors & AC', items: ['Δy = λL/d · d sinθ = mλ · a sinθ = mλ (single slit)', 'V = kQ/r · C = εA/d · U = ½CV² = ½QV = Q²/(2C)', 'Vrms = V₀/√2 · Irms = I₀/√2 · Vs/Vp = Ns/Np · Z = √(R² + (XL−Xc)²)'] },
+    { name: 'Units 7–8 · Quantum & Nuclear Physics', items: ['E = hf = hc/λ · hf = φ + Kmax · λ = h/p', 'N = N₀e^(−λt) · T½ = 0.693/λ · A = λN · E = Δmc²'] },
+    { name: 'Units 9–11 · Cosmology, Climate & Imaging', items: ['v = H₀d · ρ_c = 3H²/(8πG) · 1 + z = R_obs/R_em', 'Solar in = (1 − α)SπR² · Thermal out = 4πR²σT⁴', 'Acoustics: Z = ρc · X-ray min λ = hc/(eV)'] },
   ];
-  const rayRows = rayKind === 'mirror' ? PHYSICS_RAY_MATRIX.concaveMirror : PHYSICS_RAY_MATRIX.convexLens;
   return (
-    <Section title="Chapter Formula Bank · Ray Matrix · Constants">
-      <div className="mb-2.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+    <Section title="HSSC-II Class 12 Formula Bank · Constants">
+      <div className="mb-2.5 grid grid-cols-3 gap-1.5">
         {([
-          ['formulas', 'Units 15–25+'],
-          ['rays', '6-Pos Ray Matrix'],
-          ['diagrams', 'Must-Draw (9)'],
+          ['formulas', 'Units 1–12'],
+          ['diagrams', `Must-Draw (${PHYSICS_MUST_DRAW_DIAGRAMS.length})`],
           ['constants', `Constants (${PHYSICS_CONSTANTS.length})`],
         ] as const).map(([id, label]) => (
           <button
@@ -116,7 +112,7 @@ function FormulaReference() {
             </p>
           </div>
           {groups.map(g => (
-            <details key={g.name} className="bento mb-2 p-3" open={g.name.startsWith('Optics')}>
+            <details key={g.name} className="bento mb-2 p-3" open={g.name.startsWith('Units 1')}>
               <summary className="cursor-pointer text-[11px] font-bold">{g.name}</summary>
               <ul className="mt-2 space-y-1.5">
                 {g.items.map(x => <li key={x} className="rounded-lg bg-white/[.035] p-2 font-mono text-[10.5px] text-[var(--accent-2)]">{x}</li>)}
@@ -132,30 +128,6 @@ function FormulaReference() {
             ))}
           </div>
         </>
-      )}
-
-      {subTab === 'rays' && (
-        <div className="space-y-2">
-          <div className="flex gap-1.5">
-            <Btn small variant={rayKind === 'mirror' ? 'grad' : 'soft'} className="flex-1" onClick={() => setRayKind('mirror')}>Concave Mirror (5)</Btn>
-            <Btn small variant={rayKind === 'lens' ? 'grad' : 'soft'} className="flex-1" onClick={() => setRayKind('lens')}>Convex Lens (5)</Btn>
-          </div>
-          {rayRows.map(r => (
-            <div key={r.objectPos} className="bento p-2.5 text-[10.5px]">
-              <div className="flex items-center justify-between gap-2">
-                <b className="text-[var(--accent-2)]">Object: {r.objectPos}</b>
-                <Chip tone={r.nature.includes('Virtual') ? 'warn' : 'ok'}>{r.size}</Chip>
-              </div>
-              <p className="mt-1"><b>Image:</b> {r.imagePos} ({r.nature})</p>
-              <p className="mt-0.5 text-[10px] text-[var(--muted)]">{r.rays}</p>
-            </div>
-          ))}
-          {PHYSICS_RAY_MATRIX.alwaysVirtualRules.map(a => (
-            <div key={a.device} className="bento border-[var(--warn)]/30 p-2.5 text-[10px]">
-              <b className="text-[var(--warn)]">{a.device} (Always Rule):</b> {a.rule} <span className="text-[var(--muted)]">({a.mcqTip})</span>
-            </div>
-          ))}
-        </div>
       )}
 
       {subTab === 'diagrams' && (

@@ -17,7 +17,7 @@ import { AlertTriangle, ChevronLeft, X, CheckCircle2, XCircle, Sparkles, Star, N
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/utils/cn';
-import { lsGet, lsSet } from '@/lib/storage';
+import { lsGet, lsSet, getSettings } from '@/lib/storage';
 import { haptic, toast, uid } from '@/lib/utils';
 import { addXp } from '@/lib/xp';
 import type { Mcq } from '@/data/subjects/study';
@@ -324,7 +324,26 @@ export function McqBank({ questions, xpSource, label }: { questions: Mcq[]; xpSo
     if (picked !== null || !q) return;
     setPicked(i);
     if (i === q.a) { setScore(s => s + 1); addXp(2, xpSource); haptic(15); }
-    else { setMissed(m => [...m, q]); haptic(40); }
+    else {
+      setMissed(m => [...m, q]);
+      haptic(40);
+      if (getSettings().experimental?.autoQueueWrongMcqs) {
+        const now = new Date().toISOString();
+        setCards(current => {
+          if (current.some(c => c.front === q.q)) return current;
+          return [
+            ...current,
+            {
+              id: uid(),
+              subject: xpSource.replace(/ MCQ.*/i, '').slice(0, 8) || 'Study',
+              front: q.q,
+              back: `${q.o[q.a]}${q.why ? ` — ${q.why}` : ''}`,
+              ease: 2.5, interval: 0, reps: 0, lapses: 0, due: now, created: now,
+            },
+          ];
+        });
+      }
+    }
   };
   const next = () => {
     if (idx + 1 >= session.length) { setDone(true); addXp(5, `${xpSource} complete`); }

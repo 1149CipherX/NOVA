@@ -7,8 +7,8 @@
 //       XpSheet / ProfileModal / Toasts / Confetti
 // Profile picture logic lives in src/lib/profile.ts (IndexedDB, device-only).
 // ─────────────────────────────────────────────────────────────────────────────
-import { AlertTriangle, ArrowRight, ArrowUp, BatteryCharging, BookOpenCheck, CalendarDays, Camera, Code2, Compass, Crown, Dices, Flame, Gamepad2, Globe2, Home, Layers, BookOpen, History, Library, Link2, MoonStar, Network, NotebookPen, Settings2, Timer, Grid3X3, Search, Settings, Sparkles, TerminalSquare, Trash2, Wrench, X, Zap } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { AlertTriangle, ArrowRight, ArrowUp, BatteryCharging, BookOpenCheck, CalendarDays, Camera, Code2, Compass, Crown, Dices, Flame, Gamepad2, Globe2, Home, Layers, BookOpen, History, Library, Link2, MoonStar, Network, NotebookPen, Pencil, Settings2, Timer, Grid3X3, Search, Settings, Sparkles, TerminalSquare, Trash2, Volume2, VolumeX, Wrench, X, Zap } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type TouchEvent } from 'react';
 import { cn } from '@/utils/cn';
 import { DEFAULT_STUDIO_PREFS, getSettings, getStorageSafetyStatus, saveSettings, storageBlocked, type ContentMode, type NovaSettings, type StudioPrefs } from '@/lib/storage';
 import { OPEN_PURPOSE_VAULT_EVENT, openPurposeVault, PURPOSE_TRIGGER_CODE } from '@/lib/purposeVault';
@@ -16,7 +16,7 @@ import { PurposeVaultModal } from './PurposeVaultModal';
 import { removeAvatar, saveAvatarFromFile, useAvatarUrl } from '@/lib/profile';
 import { getBatterySaverStatus } from '@/lib/reminders';
 import { getStreak, levelOf, levelProgress, xpToNext } from '@/lib/xp';
-import { dayKey, daysUntil, haptic, uid } from '@/lib/utils';
+import { dayKey, daysUntil, haptic, isBrownNoisePlaying, playChime, toast, toggleBrownNoise, uid } from '@/lib/utils';
 import { MiniPlayer } from '@/lib/mediaPlayer';
 import { useYtMusicState, YtMusicBackgroundHost, YtMusicMiniBar } from '@/lib/ytMusicPlayer';
 
@@ -110,6 +110,8 @@ export function Shell({
   const mainRef = useRef<HTMLElement>(null);
   const touchStartRef = useRef<{ x: number; y: number; at: number; blocked: boolean } | null>(null);
   const [rulerY, setRulerY] = useState(260);
+  const [scratchOpen, setScratchOpen] = useState(false);
+  const [brownPlaying, setBrownPlaying] = useState(isBrownNoisePlaying);
   const modeTabs = getModeTabs(settings.contentMode, settings);
 
   const onTouchStartSwipe = (e: TouchEvent<HTMLElement>) => {
@@ -157,12 +159,14 @@ export function Shell({
     const fn = () => { setSettings(getSettings()); setBatterySaver(getBatterySaverStatus()); };
     const syncStorage = () => setStorageSafety(getStorageSafetyStatus());
     const syncSaver = () => setBatterySaver(getBatterySaverStatus());
+    const syncNoise = () => setBrownPlaying(isBrownNoisePlaying());
     const onOpenPurpose = () => setPurposeOpen(true);
     window.addEventListener('nova:settings', fn);
     window.addEventListener('nova:idb-status', syncStorage);
     window.addEventListener('nova:ls', syncStorage);
     window.addEventListener('nova:battery-saver', syncSaver);
     window.addEventListener('nova:battery', syncSaver);
+    window.addEventListener('nova:brown-noise', syncNoise);
     window.addEventListener(OPEN_PURPOSE_VAULT_EVENT, onOpenPurpose);
     const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); setPaletteOpen(o => !o); } };
     window.addEventListener('keydown', key);
@@ -172,10 +176,23 @@ export function Shell({
       window.removeEventListener('nova:ls', syncStorage);
       window.removeEventListener('nova:battery-saver', syncSaver);
       window.removeEventListener('nova:battery', syncSaver);
+      window.removeEventListener('nova:brown-noise', syncNoise);
       window.removeEventListener(OPEN_PURPOSE_VAULT_EVENT, onOpenPurpose);
       window.removeEventListener('keydown', key);
     };
   }, []);
+
+  useEffect(() => {
+    if (!settings.experimental?.pomodoroMicroBreak) return;
+    if (!/^(subjects|formulas|exam|mathlab|physicslab|review|examprep)$/.test(current)) return;
+    const t = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        playChime('ok');
+        toast('20-20-20 Eye & Posture Break', { body: 'Look 20 ft away for 20 seconds and relax your shoulders.' });
+      }
+    }, 25 * 60 * 1000);
+    return () => window.clearInterval(t);
+  }, [settings.experimental?.pomodoroMicroBreak, current]);
 
   const level = levelOf(total);
   return (
@@ -321,12 +338,33 @@ export function Shell({
       <YtMusicBackgroundHost />
       <YtMusicMiniBar onOpen={() => onNavigate('media', 'yt')} hidden={current === 'media' || current === 'chess' || !isModuleAllowedInMode('media', settings.contentMode, settings) || (settings.contentMode === 'study' && !settings.showPlayerInStudy)} />
 
-      {settings.experimental?.showFloatingFab && (
+      {(settings.experimental?.showFloatingFab || settings.experimental?.studyScratchpad || settings.experimental?.focusAmbientNoise) && current !== 'chess' && (
         <div
           className="fixed bottom-[78px] right-3 z-30 flex flex-col gap-1.5"
           style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
         >
-          {isModuleAllowedInMode('notes', settings.contentMode, settings) && (
+          {settings.experimental?.focusAmbientNoise && (
+            <button
+              type="button"
+              onClick={() => setBrownPlaying(toggleBrownNoise())}
+              aria-label={brownPlaying ? 'Stop brown focus noise' : 'Play brown focus noise'}
+              aria-pressed={brownPlaying}
+              className={`grid h-10 w-10 place-items-center rounded-full shadow-lg active:scale-95 ${brownPlaying ? 'grad text-white' : 'bento text-[var(--accent-2)]'}`}
+            >
+              {brownPlaying ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            </button>
+          )}
+          {settings.experimental?.studyScratchpad && (
+            <button
+              type="button"
+              onClick={() => setScratchOpen(true)}
+              aria-label="Open rough-work scratchpad"
+              className="grad grid h-10 w-10 place-items-center rounded-full text-white shadow-lg active:scale-95"
+            >
+              <Pencil size={15} />
+            </button>
+          )}
+          {settings.experimental?.showFloatingFab && isModuleAllowedInMode('notes', settings.contentMode, settings) && (
             <button
               type="button"
               onClick={() => onNavigate('notes', 'new')}
@@ -336,14 +374,16 @@ export function Shell({
               <NotebookPen size={16} />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            aria-label="Scroll to top"
-            className="bento grid h-10 w-10 place-items-center rounded-full text-[var(--accent-2)] shadow-lg active:scale-95"
-          >
-            <ArrowUp size={16} />
-          </button>
+          {settings.experimental?.showFloatingFab && (
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              aria-label="Scroll to top"
+              className="bento grid h-10 w-10 place-items-center rounded-full text-[var(--accent-2)] shadow-lg active:scale-95"
+            >
+              <ArrowUp size={16} />
+            </button>
+          )}
         </div>
       )}
 
@@ -375,7 +415,82 @@ export function Shell({
       <Toasts onNavigate={onNavigate} />
       <SaveAsModal />
       <Confetti />
+      <RoughWorkScratchpadModal open={scratchOpen} onClose={() => setScratchOpen(false)} />
     </div>
+  );
+}
+
+function RoughWorkScratchpadModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const drawingRef = useRef(false);
+  const [quickExpr, setQuickExpr] = useState('');
+
+  const clearCanvas = () => {
+    const c = canvasRef.current;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, c.width, c.height);
+  };
+
+  const pt = (e: PointerEvent<HTMLCanvasElement>) => {
+    const c = canvasRef.current!;
+    const r = c.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * c.width, y: ((e.clientY - r.top) / r.height) * c.height };
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title="Rough Work Scratchpad" wide>
+      <div className="space-y-2.5">
+        <p className="text-[10px] text-[var(--muted)]">
+          Sketch derivatives, integrals, ray sketches, or quick numerical working right on top of any question.
+        </p>
+        <div className="overflow-hidden rounded-xl border border-white/15 bg-[#090d18]">
+          <canvas
+            ref={canvasRef}
+            width={360}
+            height={210}
+            onPointerDown={e => {
+              const c = canvasRef.current;
+              const ctx = c?.getContext('2d');
+              if (!c || !ctx) return;
+              c.setPointerCapture(e.pointerId);
+              drawingRef.current = true;
+              const p = pt(e);
+              ctx.strokeStyle = '#38bdf8';
+              ctx.lineWidth = 2.4;
+              ctx.lineCap = 'round';
+              ctx.lineJoin = 'round';
+              ctx.beginPath();
+              ctx.moveTo(p.x, p.y);
+            }}
+            onPointerMove={e => {
+              if (!drawingRef.current) return;
+              const ctx = canvasRef.current?.getContext('2d');
+              if (!ctx) return;
+              const p = pt(e);
+              ctx.lineTo(p.x, p.y);
+              ctx.stroke();
+            }}
+            onPointerUp={() => { drawingRef.current = false; }}
+            onPointerCancel={() => { drawingRef.current = false; }}
+            className="h-[190px] w-full touch-none cursor-crosshair"
+            aria-label="Freehand rough calculation canvas"
+          />
+        </div>
+        <textarea
+          value={quickExpr}
+          onChange={e => setQuickExpr(e.target.value)}
+          rows={2}
+          placeholder="Scratch numerical steps / intermediate values…"
+          aria-label="Rough calculation text notes"
+          className="field font-mono text-[11px]"
+        />
+        <div className="flex gap-2">
+          <Btn small variant="soft" className="flex-1" onClick={() => { clearCanvas(); setQuickExpr(''); }}>Clear Pad</Btn>
+          <Btn small variant="grad" className="flex-1" onClick={onClose}>Done</Btn>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

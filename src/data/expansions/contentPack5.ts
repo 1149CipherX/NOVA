@@ -118,6 +118,24 @@ export const X5_SOLVED_ANSWERS: Record<string, SolvedAnswer[]> = {
         'Picks the sub-interval whose endpoints retain opposite signs.',
       ],
     },
+    {
+      id: 'math-kinematics',
+      chapter: 'Kinematics of Motion in a Straight Line',
+      title: 'Instantaneous velocity & rest time',
+      kind: 'Worked solution',
+      question: 'A particle moves along a straight line with displacement s(t) = t³ − 6t² + 9t metres. Find when it is instantaneously at rest and its acceleration at t = 2 s.',
+      answer: [
+        'Differentiate s(t) with respect to t to get velocity: v(t) = ds/dt = 3t² − 12t + 9.',
+        'Set v(t) = 0: 3(t² − 4t + 3) = 0 ⇒ 3(t − 1)(t − 3) = 0, so the particle is momentarily at rest at t = 1 s and t = 3 s.',
+        'Differentiate v(t) to get acceleration: a(t) = dv/dt = 6t − 12.',
+        'At t = 2 s: a(2) = 6(2) − 12 = 0 m s⁻².',
+      ],
+      selfCheck: [
+        'Uses v = ds/dt and a = dv/dt correctly.',
+        'Solves v(t) = 0 to identify both times.',
+        'States correct SI units.',
+      ],
+    },
   ],
   english: [
     {

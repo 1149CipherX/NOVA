@@ -245,6 +245,63 @@ export function playChime(kind: 'tap' | 'ok' | 'win' = 'ok', force = false) {
   } catch { /* WebAudio optional */ }
 }
 
+let brownNode: AudioBufferSourceNode | null = null;
+let brownGain: GainNode | null = null;
+
+/** Returns whether experimental WebAudio brown focus noise is currently active. */
+export function isBrownNoisePlaying(): boolean {
+  return brownNode !== null;
+}
+
+/** Stops synthesized offline brown focus noise if active. */
+export function stopBrownNoise(): void {
+  try {
+    brownNode?.stop();
+    brownNode?.disconnect();
+    brownGain?.disconnect();
+  } catch { /* ignore */ }
+  brownNode = null;
+  brownGain = null;
+  window.dispatchEvent(new CustomEvent('nova:brown-noise', { detail: false }));
+}
+
+/** Toggles synthesized offline WebAudio brown focus noise (zero network, zero media files). */
+export function toggleBrownNoise(): boolean {
+  if (brownNode) {
+    stopBrownNoise();
+    return false;
+  }
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return false;
+    if (!sharedAudioCtx) sharedAudioCtx = new Ctx();
+    if (sharedAudioCtx.state === 'suspended') void sharedAudioCtx.resume().catch(() => undefined);
+    const bufferSize = sharedAudioCtx.sampleRate * 2;
+    const buffer = sharedAudioCtx.createBuffer(1, bufferSize, sharedAudioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < bufferSize; i++) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.02 * white) / 1.02;
+      data[i] = lastOut * 2.4;
+    }
+    const src = sharedAudioCtx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const gain = sharedAudioCtx.createGain();
+    gain.gain.value = 0.08;
+    src.connect(gain);
+    gain.connect(sharedAudioCtx.destination);
+    src.start();
+    brownNode = src;
+    brownGain = gain;
+    window.dispatchEvent(new CustomEvent('nova:brown-noise', { detail: true }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function toast(title: string, opts: { body?: string; moduleId?: string; target?: string; urgency?: 'soft' | 'hard' | 'emotional' } = {}) {
   try {
     if (opts.urgency !== 'hard' && getSettings().experimental?.quietStudyAlerts) {

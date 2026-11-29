@@ -89,7 +89,10 @@ const ALL_SUBJECTS: Subject[] = [
       { title: 'Digital Literacy', points: ['Digital literacy is the ability to find, evaluate, create and communicate information using digital tools responsibly.', 'A research artefact is a product such as a report, presentation, infographic or data visualisation that communicates findings.', 'Evaluate sources for authority, accuracy, currency, evidence, purpose and possible bias.', 'Cite sources consistently, distinguish fact from opinion and protect personal or confidential information.'] },
       { title: 'Entrepreneurship in Digital Age', points: ['Digital entrepreneurship uses technology to create, deliver and improve products or services.', 'A Minimum Viable Product (MVP) is the smallest useful version of a product used to test key assumptions with real users.', 'Example: test a study-planner prototype with a small group before investing in a complete app.', 'Value proposition explains the problem solved and why a customer would choose the product.', 'Use feedback, measurable hypotheses, cost estimates and iteration to improve a product.'] }
     ],
-    mcqs: [],
+    mcqs: [
+      { q: 'When evaluating a web source for a Class 12 research report, checking whether the author is a subject specialist verifies its:', o: ['Font size', 'Authority and credibility', 'Download speed', 'Colour palette'], a: 1, why: 'Digital literacy evaluates authority, accuracy, currency, purpose, and evidence before citing a source.', confirmedChapter: 'Digital Literacy', confirmedSlo: 'CS-12-U7-01' },
+      { q: 'Using quotes and a formal reference list when summarising someone else’s research artefact prevents:', o: ['Plagiarism', 'Cloud backup', 'Syntax highlighting', 'File compression'], a: 0, why: 'Proper attribution and citation uphold academic integrity and avoid plagiarism.', confirmedChapter: 'Digital Literacy', confirmedSlo: 'CS-12-U7-02' },
+    ],
     shortQ: [],
     longQ: [],
   },
@@ -135,9 +138,17 @@ const ALL_SUBJECTS: Subject[] = [
       { title: 'Solution of Trigonometric Equations', points: ['Use identities such as sin²x+cos²x=1, 1+tan²x=sec²x and 1+cot²x=cosec²x.', 'Solve within the specified interval first; then use periodicity to express general solutions.', 'Example: sin x=0 gives x=nπ for integer n; on [0,2π], solutions are 0, π and 2π.', 'Check solutions in the original equation and respect domain restrictions.'] },
       { title: 'Numerical Methods', points: ['Numerical methods approximate solutions when exact algebraic methods are difficult or unavailable.', 'Bisection repeatedly halves an interval whose endpoints bracket a root; it is reliable when the function is continuous and signs differ.', "Newton-Raphson iteration: xₙ₊₁=xₙ−f(xₙ)/f'(xₙ), where f'(xₙ)≠0.", 'Report sensible significant figures and verify the approximation by substitution or an error estimate.'] }
     ],
-    mcqs: [],
+    mcqs: [
+      { q: 'If displacement along a straight line is s(t) = t³ − 6t² + 9t metres, what is instantaneous velocity v(t) at t = 2 s?', o: ['−3 m s⁻¹', '0 m s⁻¹', '3 m s⁻¹', '9 m s⁻¹'], a: 0, why: 'Velocity equals the time rate of displacement ds/dt = 3t² − 12t + 9; at t = 2 s, v(2) = 12 − 24 + 9 = −3 m s⁻¹.', confirmedChapter: 'Kinematics of Motion in a Straight Line', confirmedSlo: 'MATH-12-U5-01' },
+      { q: 'For rectilinear motion with velocity v(t) = 4t − t² (m s⁻¹), at what time does acceleration a(t) = dv/dt equal zero?', o: ['t = 0 s', 't = 2 s', 't = 4 s', 't = 8 s'], a: 1, why: 'Acceleration a(t) = dv/dt = 4 − 2t vanishes when 4 − 2t = 0, giving t = 2 s.', confirmedChapter: 'Kinematics of Motion in a Straight Line', confirmedSlo: 'MATH-12-U5-02' },
+      { q: 'What does the signed area under a velocity–time graph between t₁ and t₂ represent?', o: ['Instantaneous acceleration', 'Total distance travelled', 'Net displacement', 'Average speed squared'], a: 2, why: 'Accumulating velocity over time yields the net change in position (displacement).', confirmedChapter: 'Kinematics of Motion in a Straight Line', confirmedSlo: 'MATH-12-U5-03' },
+      { q: 'A particle moves with constant acceleration a = 3 m s⁻² from initial velocity u = 4 m s⁻¹. Distance covered in 4 s is:', o: ['16 m', '24 m', '40 m', '48 m'], a: 2, why: 'Using SUVAT equation s = ut + ½at² gives s = 4(4) + ½(3)(16) = 16 + 24 = 40 m.', confirmedChapter: 'Kinematics of Motion in a Straight Line', confirmedSlo: 'MATH-12-U5-04' },
+    ],
     shortQ: [],
-    longQ: [],
+    longQ: [
+      'Using kinematics equations s = ut + ½at² and v = u + at for motion in a straight line under constant acceleration a, derive v² = u² + 2as and solve for braking distance when u = 20 m s⁻¹, v = 0, a = −5 m s⁻².',
+      'For rectilinear motion in a straight line with displacement s(t) = t³ − 6t² + 9t metres, determine velocity v(t) = ds/dt, acceleration a(t) = dv/dt, stationary times where v(t) = 0, and net displacement on t ∈ [0, 4].',
+    ],
   },
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -239,6 +250,19 @@ const rotateMcq = (q: Mcq, i: number): Mcq => {
   return { ...q, o: q.o.map((_, j) => q.o[(j + n - k) % n]), a: (q.a + k) % n };
 };
 const normItem = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+// Class 12 ICS (FBISE HSSC-II NBF New Syllabus) filter: prunes legacy PTB/old-course and Class 6–11 items.
+const OUT_OF_ICS_RE: Record<string, RegExp> = {
+  cs: /(?:c\+\+|destructor\s*\(~|~classname|virtual destructor|turbo c|ms[\s-]?access|microsoft access|stdio\.h|conio\.h|printf\(|scanf\(|getch\(|clrscr\()/i,
+  physics: /\b(ohm.?s law|resistor|resistance of|wheatstone|potentiometer|kirchhoff|ammeter|voltmeter|galvanometer|solenoid|ampere.?s circuital|transistor|bjt|op[- ]amp|rectifier|p[- ]n junction|logic gate|convex lens|concave mirror|convex mirror|lens maker|mirror formula|focal length|refractive index|prism|snell|total internal reflection|critical angle|young.?s modulus|bulk modulus|poisson.?s ratio|tensile stress|tensile strain|bohr.?s|millikan|angle of dip|vernier|screw gauge|starts from rest and accelerates|2 kg mass accelerates|which law is expressed as f = ma|si unit of force|si unit of power|seven si base|energy possessed by a moving body|dimensional analysis.*2as|diamagnetic|paramagnetic|repeating a measurement|which statement about work in mechanics|work done by a force perpendicular|which of these quantities is a vector|sound waves in air|intrinsic semiconductors)\b/i,
+  math: /\b(determinant|matrix|matrices|singular|cramer|row.?echelon|vectors?\b(?! quantity)|dot product|cross product|scalar triple|coplanar|parallelepiped|unit vector perpendicular|probability|mutually exclusive|independent events|fair six-sided die|coin toss|red and blue balls|bayes|permutations?|combinations?|choose \d+ students|arranged on a shelf|arithmetic progression|arithmetic series|geometric series|binomial theorem|complex number|principal argument|hcf of|next prime|solve 2x \+|log10\(|discriminant of a quadratic|roots of x\^2|mean of 2, 4|linear programming|feasible region|corner[- ]point|mensuration|sphere volume|cone volume|cylinder volume|trapezium area)\b/i,
+};
+
+function isClass12IcsItem(subjectId: string, text: string): boolean {
+  const re = OUT_OF_ICS_RE[subjectId];
+  return !re || !re.test(text);
+}
+
 {
   const BANKS = { ...BANK_A, ...BANK_B };
   for (const [id, added] of [...Object.entries(BANK_C), ...Object.entries(X_BANK), ...Object.entries(X2_BANK), ...Object.entries(BANK_D), ...Object.entries(BANK_E), ...Object.entries(BANK_F_V27), ...Object.entries(BANK_F), ...Object.entries(BANK_G), ...Object.entries(BANK_H), ...Object.entries(BANK_I), ...Object.entries(BANK_J), ...Object.entries(BANK_K), ...Object.entries(BANK_L), ...Object.entries(BANK_M), ...Object.entries(BANK_N), ...Object.entries(BANK_O), ...Object.entries(SCIENCE_EXTRA_BANK), ...Object.entries(GRAMMAR_BANK), ...Object.entries(SCALE25_SCI_BANK), ...Object.entries(SCALE25_HUM_BANK), ...Object.entries(X7_SUBJECTS), ...Object.entries(X8_SUBJECTS), ...Object.entries(X9_SUBJECTS), ...Object.entries(X10_SUBJECTS), ...Object.entries(X11_SUBJECTS), ...Object.entries(X12_SUBJECTS), ...Object.entries(X13_SUBJECTS), ...Object.entries(X14_SUBJECTS), ...Object.entries(BASICS_AND_GRAMMAR_BANK), ...Object.entries(CHAPTER_COMPLETION_BANK), ...Object.entries(LANGUAGE_CHAPTER_BANK), ...Object.entries(SLO_CONCEPT_BANK), ...Object.entries(X16_SUBJECTS)]) {
@@ -251,20 +275,23 @@ const normItem = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')
     const haveShort = new Set(sub.shortQ.map(normItem));
     const haveLong = new Set(sub.longQ.map(normItem));
     b.mcqs.forEach((x, i) => {
+      if (!isClass12IcsItem(sub.id, `${x.q} ${x.o.join(' ')}`)) return;
       const k = normItem(x.q);
       if (haveMcq.has(k)) return;
       haveMcq.add(k);
       sub.mcqs.push(rotateMcq(x, i + 1));
     });
     for (const q of b.shortQ) {
+      if (!isClass12IcsItem(sub.id, q)) continue;
       const k = normItem(q);
       if (!haveShort.has(k)) { haveShort.add(k); sub.shortQ.push(q); }
     }
     for (const q of b.longQ) {
+      if (!isClass12IcsItem(sub.id, q)) continue;
       const k = normItem(q);
       if (!haveLong.has(k)) { haveLong.add(k); sub.longQ.push(q); }
     }
-    if (b.extraPoints) for (const [idx, pts] of Object.entries(b.extraPoints)) { const u = sub.units[Number(idx)]; if (u) u.points.push(...pts); }
+    if (b.extraPoints) for (const [idx, pts] of Object.entries(b.extraPoints)) { const u = sub.units[Number(idx)]; if (u) u.points.push(...pts.filter(p => isClass12IcsItem(sub.id, p))); }
   }
 }
 
@@ -276,14 +303,17 @@ for (const sub of ALL_SUBJECTS) {
   const existingShort = new Set(sub.shortQ.map(normItem));
   const existingLong = new Set(sub.longQ.map(normItem));
   for (const q of extra.mcqs) {
+    if (!isClass12IcsItem(sub.id, `${q.q} ${q.o.join(' ')}`)) continue;
     const k = normItem(q.q);
     if (!existingMcqs.has(k)) { existingMcqs.add(k); sub.mcqs.push(q); }
   }
   for (const q of extra.shortQ) {
+    if (!isClass12IcsItem(sub.id, q)) continue;
     const k = normItem(q);
     if (!existingShort.has(k)) { existingShort.add(k); sub.shortQ.push(q); }
   }
   for (const q of extra.longQ) {
+    if (!isClass12IcsItem(sub.id, q)) continue;
     const k = normItem(q);
     if (!existingLong.has(k)) { existingLong.add(k); sub.longQ.push(q); }
   }
@@ -319,14 +349,14 @@ export const STARTER_DECK: StarterCard[] = [
   { subject: 'ENG', front: 'Stationary vs stationery?', back: 'Stationary = not moving; stationery = writing materials.' },
   { subject: 'ENG', front: 'Fewer vs less?', back: 'Fewer for countable nouns (fewer books); less for uncountable (less water).' },
   { subject: 'ENG', front: 'Passive of "She writes a letter"?', back: '"A letter is written by her."' },
-  { subject: 'ETH', front: 'Aristotle’s golden mean?', back: 'Virtue lies between excess and deficiency (e.g., courage between rashness and cowardice).' },
-  { subject: 'ETH', front: 'Define plagiarism.', back: 'Presenting someone else’s work or ideas as your own without credit.' },
-  { subject: 'ETH', front: 'What is adl?', back: 'Justice — giving everyone their due right.' },
-  { subject: 'ETH', front: 'Utilitarianism judges actions by…', back: 'Their consequences for overall wellbeing.' },
-  { subject: 'ETH', front: 'What is moral courage?', back: 'Doing what is right despite personal cost or social pressure.' },
-  { subject: 'ETH', front: 'Three Rs of environmental ethics?', back: 'Reduce, Reuse, Recycle.' },
-  { subject: 'ETH', front: 'Virtue ethics focuses on…', back: 'The character of the moral agent.' },
+  { subject: 'CS', front: 'What does 3NF eliminate?', back: 'Transitive dependencies of non-key attributes on other non-key attributes.' },
+  { subject: 'CS', front: 'Python set vs list?', back: 'Set stores unique unordered elements with fast O(1) lookup; list is ordered and allows duplicates.' },
+  { subject: 'PHY', front: 'Defining equation of SHM?', back: 'a = −ω²x (acceleration is proportional to displacement and directed toward equilibrium).' },
+  { subject: 'PHY', front: 'SI unit of capacitance?', back: 'Farad (F = C/V); typically expressed in μF (10⁻⁶ F).' },
+  { subject: 'MATH', front: 'Power rule derivative of xⁿ?', back: 'd/dx(xⁿ) = n xⁿ⁻¹.' },
+  { subject: 'MATH', front: 'Eccentricity of parabola vs ellipse?', back: 'Parabola: e = 1; Ellipse: 0 < e < 1; Hyperbola: e > 1.' },
+  { subject: 'QURAN', front: 'Surah Al-Hujurat central social rule?', back: 'Verify reports carefully before acting (تَبَیُّن) and avoid mockery, suspicion, and backbiting.' },
 ];
 
 // Extra cards for every HSSC-II subject (src/data/studyCards.ts + expansionV1151RichData.ts)
-STARTER_DECK.push(...[...EXTRA_CARDS, ...X16_STARTER_CARDS].filter(c => !STARTER_DECK.some(d => d.front.toLowerCase() === c.front.toLowerCase())));
+STARTER_DECK.push(...[...EXTRA_CARDS, ...X16_STARTER_CARDS].filter(c => c.subject !== 'ETH' && !STARTER_DECK.some(d => d.front.toLowerCase() === c.front.toLowerCase())));

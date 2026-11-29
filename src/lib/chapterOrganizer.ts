@@ -12,8 +12,6 @@ export interface ChapterBucket {
 }
 
 const EXTRA_LABEL: Record<string, string> = {
-  physics: 'Core Optics, Current, EM & Solids (Cross-Unit)',
-  math: 'Vectors, Algebra & Probability (Cross-Unit)',
   english: 'Grammar, Précis, Essays & Writing Skills (Cross-Unit)',
   urdu: 'قواعد، مضمون نویسی و انشاء (Grammar & Writing)',
   tarjuma: 'قرآنی قواعد، مطالعہ و عمومی سوالات (General & Revision)',
@@ -64,32 +62,28 @@ const UNIT_MATCHERS: Record<string, { key: string; re: RegExp }[]> = {
     { key: '10', re: /\b(medical imag|x[- ]ray|ultrasound|sonography|piezoelectric|mri|magnetic resonance|ct scan|computed tomography|tomography|acoustic impedance|attenuation coefficient|tracer|pet scan|barium|radiography|duane[- ]hunt|x ray)\b/i },
     // Unit 11: Nature of Science: A Debate
     { key: '11', re: /\b(nature of science|scientific method|hypothesis|peer review|falsif|correlation.*causation|control group|paradigm|scientific model|ethics in science|reproducibility|pseudoscience)\b/i },
-    // Cross-unit standard Physics (Current Electricity, Electromagnetism, Ray Optics, Electronics, Solids, Mechanics)
-    { key: 'extra', re: /\b(ohm.?s law|kirchhoff|wheatstone|potentiometer|resistiv|drift|internal resistance|conventional current|lorentz|solenoid|galvanometer|ammeter|voltmeter|concave mirror|convex mirror|convex lens|concave lens|snell|critical angle|total internal reflection|prism|young.?s modulus|stress|strain|bulk modulus|transistor|rectifier|p[- ]n junction|zener|op[- ]amp|newton.?s|projectile|momentum|kinetic energy|si unit|si base|uncertainty|vernier|screw gauge|magnetic field|dip angle)\b/i },
   ],
   math: [
+    // Unit 4: Kinematics of Motion in a Straight Line (checked before general calculus so ds/dt & v-t items map here)
+    { key: '4', re: /\b(kinematics|rectilinear motion|motion in a straight line|displacement along|instantaneous velocity|velocity[–-]time|displacement[–-]time|suvat|starts from rest|constant acceleration|uniform acceleration|v = u \+ at|s = ut|ds\/dt|dv\/dt)\b/i },
     // Unit 0: Functions and Graphs
-    { key: '0', re: /\b(domain|range|composite function|f ∘ g|inverse function|one[- ]to[- ]one|onto|bijective|even function|odd function|piecewise|vertical line test|horizontal line test|graph shift|inside[- ]outside|quadratic function|vertex of parabola|logarithmic function|exponential function)\b/i },
+    { key: '0', re: /\b(domain|range|composite function|f ∘ g|inverse function|one[- ]to[- ]one|onto|bijective|even function|odd function|piecewise|vertical line test|horizontal line test|graph shift|inside[- ]outside|quadratic function|vertex of parabola|logarithmic function|exponential function|f\(x\) =)\b/i },
     // Unit 1: Limit, Continuity and Derivative
-    { key: '1', re: /\b(limit|lim\b|continuity|continuous|discontinu|l.?hopital|first principle|derivative|differenti|dy\/dx|f′\(|f'\(|power rule|product rule|quotient rule|chain rule|implicit|logarithmic differentiation|tangent|normal to curve|stationary point|critical point|maxima|minima|second derivative|inflection|maclaurin|taylor|rolle|mean value)\b|\bd\/dx\b/i },
+    { key: '1', re: /\b(limit|lim\b|continuity|continuous|discontinu|l.?hopital|first principle|derivative|differentiat|dy\/dx|f′\(|f'\(|power rule|product rule|quotient rule|chain rule|implicit|logarithmic differentiation|tangent|normal to curve|stationary point|critical point|maxima|minima|second derivative|inflection|maclaurin|taylor|rolle|mean value|increasing|decreasing)\b|\bd\/dx\b/i },
     // Unit 2: Integration
-    { key: '2', re: /\b(integr|antiderivative|indefinite|definite|by parts|ilate|liate|substitution|partial fraction|area under|fundamental theorem of calculus|average value of a function)\b|∫/i },
+    { key: '2', re: /\b(integrat|integr|antiderivative|indefinite|definite|by parts|ilate|liate|substitution|partial fraction|area under|area enclosed|fundamental theorem of calculus|average value of a function)\b|∫/i },
     // Unit 3: Differential Equations
     { key: '3', re: /\b(differential equation|ode|order of.*equation|degree of.*equation|separable|initial condition|boundary condition|general solution|particular solution|integrating factor|exponential growth|half[- ]life ode|dy\/dx =)\b/i },
-    // Unit 4: Kinematics of Motion in a Straight Line
-    { key: '4', re: /\b(kinematics|straight line|displacement|instantaneous velocity|acceleration|suvat|starts from rest|v = u \+ at|s = ut|v-t graph|velocity[- ]time|displacement[- ]time|rectilinear)\b/i },
     // Unit 5: Analytical Geometry
-    { key: '5', re: /\b(analytical geometry|analytic geometry|distance formula|midpoint|section formula|centroid|slope of|gradient of line|point[- ]slope|slope[- ]intercept|two[- ]point form|normal form of line|parallel line|perpendicular line|angle between two lines|point[- ]line distance|parallel lines|area of triangle.*vertices|concurrent lines|homogeneous second degree|linear programming|feasible region|corner[- ]point|objective function)\b/i },
+    { key: '5', re: /\b(analytical geometry|analytic geometry|straight line\b|distance formula|distance between|midpoint|section formula|centroid|slope of|slopes\b|gradient of|equation of.*line|line through|line passing|point[- ]slope|slope[- ]intercept|two[- ]point form|normal form of line|parallel line|parallel to|perpendicular line|perpendicular to|angle between.*lines|point[- ]line distance|parallel lines|area of triangle.*vertices|concurrent lines|homogeneous second degree|point of intersection)\b/i },
     // Unit 6: Conic Section
     { key: '6', re: /\b(conic|circle\b|radius|centre|parabola|ellipse|hyperbola|eccentricity|focus|foci|directrix|latus rectum|major axis|minor axis|transverse axis|conjugate|asymptote|b²\s*[−-]\s*4ac|tangent to circle|equation of circle|chord)\b/i },
     // Unit 7: Inverse Trigonometric Functions and Their Graphs
     { key: '7', re: /\b(?:inverse trig|arcsin|arccos|arctan|principal range|principal value|restricted domain)\b|\b(?:sin|cos|tan|cosec|sec|cot)⁻¹/i },
     // Unit 8: Solution of Trigonometric Equations
-    { key: '8', re: /\b(trigonometric equation|general solution|periodicity|solve.*sin|solve.*cos|solve.*tan|cos 0|sin 30|sin²θ \+ cos²θ|double[- ]angle|half[- ]angle|magic hexagon|astc|sum[- ]to[- ]product|product[- ]to[- ]sum|reference angle)\b/i },
+    { key: '8', re: /\b(trigonometric equation|general solution|periodicity|solve.*sin|solve.*cos|solve.*tan|sin x =|cos 0|sin 30|tan\(45|cos\(60|sin²θ \+ cos²θ|pythagorean.*identity|double[- ]angle|half[- ]angle|magic hexagon|astc|sum[- ]to[- ]product|product[- ]to[- ]sum|reference angle)\b/i },
     // Unit 9: Numerical Methods
     { key: '9', re: /\b(numerical method|numerical analysis|bisection|newton[-– ]raphson|regula falsi|false position|secant method|trapezoidal|simpson|quadrature|iteration|tolerance|bracketing|root finding)\b/i },
-    // Extra: Vectors, Matrices, Series & Probability
-    { key: 'extra', re: /\b(vector|dot product|cross product|scalar triple|coplanar|orthogonal|unit vector|projection|determinant|matrix|matrices|cramer|arithmetic progression|geometric progression|binomial|permutation|combination|probability|bayes|mutually exclusive|independent events|discriminant|roots of)\b/i },
   ],
   pakstudies: [
     // Section 0: History of Pakistan (Ch 1-2)
@@ -214,7 +208,7 @@ export function resolveTextChapterKey(subject: Subject, rawText: string, explici
     }
   }
 
-  // 1b. Direct "Section X" or "Unit title" mention in question/explicit prefix
+  // 1b. Direct "Section X" or explicit chapter title match
   if (subject.id === 'pakstudies') {
     const secMatch = `${explicitChapter ?? ''} ${rawText}`.match(/\bSection\s+([1-6])\b/i);
     if (secMatch) {
@@ -228,7 +222,7 @@ export function resolveTextChapterKey(subject: Subject, rawText: string, explici
     }
   }
 
-  // 2. Deterministic keyword matcher rules on rawText first (avoids umbrella label collisions), then combined haystack
+  // 2. Deterministic keyword matcher rules on rawText first, then explicitChapter
   const matchers = UNIT_MATCHERS[subject.id];
   if (matchers) {
     for (const rule of matchers) {
@@ -246,10 +240,13 @@ export function resolveTextChapterKey(subject: Subject, rawText: string, explici
 }
 
 export function resolveMcqChapterKey(subject: Subject, mcq: Mcq): string {
+  const isStemSubject = subject.id === 'cs' || subject.id === 'physics' || subject.id === 'math';
+  const explicit = mcq.confirmedChapter
+    ?? (isStemSubject && mcq.textbookRef?.includes('(unverified practice item)') ? undefined : (mcq.chapter ?? mcq.topic));
   return resolveTextChapterKey(
     subject,
     `${mcq.q} ${mcq.o[mcq.a] ?? ''} ${mcq.why ?? ''}`,
-    mcq.confirmedChapter ?? mcq.chapter ?? mcq.topic,
+    explicit,
   );
 }
 

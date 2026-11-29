@@ -242,3 +242,18 @@ GLOSSARY.push(...X14_GLOSSARY.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() 
 GLOSSARY.push(...X15_GLOSSARY.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() === x.t.toLowerCase() && y.s === x.s)));
 GLOSSARY.push(...X16_GLOSSARY.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() === x.t.toLowerCase() && y.s === x.s)));
 
+// Remove legacy/Class 6-11 glossary entries outside the Class 12 ICS NBF syllabus.
+{
+  const DROP_GLOSSARY: Record<string, RegExp> = {
+    CS: /(?:c\+\+|ms[\s-]?access|turbo c|stdio\.h)/i,
+    PHY: /\b(potentiometer|wheatstone|ohmic|ohm.?s law|convex lens|concave mirror|total internal reflection|young.?s modulus|transistor|rectifier|op-amp|torque|moment of inertia)\b/i,
+    MATH: /\b(determinant|matrix|matrices|vector|dot product|cross product|probability|permutation|combination|binomial|arithmetic progression|geometric progression)\b/i,
+  };
+  for (let i = GLOSSARY.length - 1; i >= 0; i--) {
+    const g = GLOSSARY[i];
+    if (DROP_GLOSSARY[g.s]?.test(`${g.t} ${g.d}`)) {
+      GLOSSARY.splice(i, 1);
+    }
+  }
+}
+

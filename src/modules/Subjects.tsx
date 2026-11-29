@@ -147,14 +147,13 @@ const GLOSSARY: Record<string, { term: string; meaning: string }[]> = {
 
 const EXAMPLES: Record<string, string[]> = {
   cs: [
-    'Class and object: class Student defines name and rollNo; student1 is one object with its own values.',
-    'Function overloading: area(int side) and area(int length, int width) share a name but have different parameter lists.',
-    'Inheritance: class GraduateStudent : public Student reuses accessible members of Student.',
+    'Class and object (Python): class Student stores name and roll_no; student1 is one object instance with its own attributes.',
+    'Method overriding (Python OOP): class GraduateStudent(Student) reuses Student attributes and specialises methods.',
     'SQL key example: Student(rollNo, name) can use rollNo as its primary key; Enrolment.rollNo can reference it as a foreign key.',
-    'Binary conversion: 1101₂ = 1×8 + 1×4 + 0×2 + 1×1 = 13₁₀.',
-    'Loop trace: for (int i=1; i<=3; i++) prints 1, then 2, then 3.',
+    'Data encoding: 8-bit ASCII/UTF-8 represents text characters compactly for storage and network transfer.',
+    'Loop trace (Python): for i in range(1, 4): print(i) outputs 1, then 2, then 3.',
     'SQL GROUP BY + HAVING: SELECT dept, COUNT(*) FROM Staff GROUP BY dept HAVING COUNT(*) >= 5;',
-    'Two’s complement negative −5 in 8 bits: 00000101 → invert 11111010 → +1 = 11111011.',
+    'Modular function (Python): def clamp(x, lo, hi): return max(lo, min(hi, x)) isolates bounds checking cleanly.',
   ],
   physics: [
     'Ohm’s law: if V = 12 V and R = 4 Ω, then I = V/R = 3 A.',
@@ -968,10 +967,10 @@ export default function Subjects({ onBack, onNavigate, target }: ModuleProps) {
                   return (
                     <div key={f.n} className="bento p-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 flex-1 text-[11px] font-semibold">{f.n}</span>
-                        <span className="text-right text-[11.5px] text-[var(--accent-2)]"><MathText text={f.e} autoMath /></span>
+                        <span className="min-w-0 flex-1 break-words text-[11px] font-semibold">{f.n}</span>
+                        <span className="max-w-[54%] shrink-0 overflow-x-auto text-right text-[11.5px] text-[var(--accent-2)]"><MathText text={f.e} autoMath /></span>
                       </div>
-                      {hook && <p className="mt-1 border-t border-white/10 pt-1 text-[10px] leading-relaxed text-[var(--muted)]"><Lightbulb size={10} className="mr-1 inline text-[var(--warn)]" />{hook}</p>}
+                      {hook && <p className="mt-1 border-t border-white/10 pt-1 text-[10px] leading-relaxed text-[var(--muted)]"><Lightbulb size={10} className="mr-1 inline text-[var(--warn)]" /><MathText text={hook} /></p>}
                     </div>
                   );
                 })}

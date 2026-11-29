@@ -1,11 +1,11 @@
-import { BatteryCharging, BellRing, BookOpen, Compass, Cpu, Eye, FlaskConical, Hand, HardDrive, Lock, Plus, RotateCcw, ShieldCheck, Sliders, Sparkles, Smartphone, Volume2, VolumeX, Zap } from 'lucide-react';
+import { BatteryCharging, BellRing, BookOpen, Compass, Cpu, Eye, FlaskConical, Hand, HardDrive, Layers, Lock, Pencil, Plus, RotateCcw, ShieldCheck, Sliders, Sparkles, Smartphone, Timer, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { applySettings, capturePreRestoreSnapshot, DEFAULT_EXPERIMENTAL, getSettings, restoreExactSnapshot, type ExperimentalPrefs, type NovaSettings, type PreRestoreSnapshot } from '@/lib/storage';
 import { detectAndroidCapabilities } from '@/lib/androidBridge';
 import { getStoragePersistenceInfo, loadManualCheckpointFromIdb, requestPersistentStorage, saveManualCheckpointToIdb, type StoragePersistenceInfo } from '@/lib/idbDatasets';
 import { getBatterySaverStatus, getReminders, simulateBatteryEvent, type Reminder } from '@/lib/reminders';
 import { getAdaptiveActiveHours } from '@/lib/usageTracker';
-import { playChime, toast } from '@/lib/utils';
+import { isBrownNoisePlaying, playChime, stopBrownNoise, toast, toggleBrownNoise } from '@/lib/utils';
 import { Accordion, Btn, Chip, Toggle } from '@/components/ui';
 
 export interface SettingsExperimentsSectionProps {
@@ -32,14 +32,18 @@ export function SettingsExperimentsSection({
   setReminders,
 }: SettingsExperimentsSectionProps) {
   const [saverStatus, setSaverStatus] = useState(getBatterySaverStatus);
+  const [brownPlaying, setBrownPlaying] = useState(isBrownNoisePlaying);
   const caps = detectAndroidCapabilities();
   useEffect(() => {
     const sync = () => setSaverStatus(getBatterySaverStatus());
+    const syncNoise = () => setBrownPlaying(isBrownNoisePlaying());
     window.addEventListener('nova:battery-saver', sync);
     window.addEventListener('nova:settings', sync);
+    window.addEventListener('nova:brown-noise', syncNoise);
     return () => {
       window.removeEventListener('nova:battery-saver', sync);
       window.removeEventListener('nova:settings', sync);
+      window.removeEventListener('nova:brown-noise', syncNoise);
     };
   }, []);
   return (
@@ -52,7 +56,7 @@ export function SettingsExperimentsSection({
       defaultOpen={defaultOpen}
     >
       <p className="mb-2.5 text-[10px] leading-relaxed text-[var(--muted)]">
-        Opt-in experimental workflow upgrades &amp; Android WebView/APK integrations. All 25 toggles run locally with zero network overhead.
+        Opt-in experimental workflow upgrades &amp; Android WebView/APK integrations. All 29 toggles run locally with zero network overhead.
       </p>
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -245,6 +249,34 @@ export function SettingsExperimentsSection({
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
             <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Layers size={12} className="text-[var(--accent-2)]" /> Auto Mistake → Flashcard SRS Sync</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Automatically saves every wrong MCQ question + explanation directly to Revision Cards</span>
+            </div>
+            <Toggle checked={!!exp.autoQueueWrongMcqs} onChange={v => updateExp({ autoQueueWrongMcqs: v })} label="Auto Mistake Flashcard Sync" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Pencil size={12} className="text-[var(--accent-2)]" /> Floating Rough-Work Sketchpad</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Adds a 1-tap touch canvas &amp; formula scratchpad over Subjects, Formula Vault, Labs &amp; Exams</span>
+            </div>
+            <Toggle checked={!!exp.studyScratchpad} onChange={v => updateExp({ studyScratchpad: v })} label="Floating Rough-Work Sketchpad" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Volume2 size={12} className="text-[var(--accent-2)]" /> Offline Brown Focus Noise <Chip tone={brownPlaying ? 'ok' : 'muted'}>{brownPlaying ? 'Playing' : 'Off'}</Chip></span>
+              <span className="text-[9.5px] text-[var(--muted)]">Synthesizes calming WebAudio brown noise locally with zero audio files or network use</span>
+            </div>
+            <Toggle checked={!!exp.focusAmbientNoise} onChange={v => { updateExp({ focusAmbientNoise: v }); if (!v) stopBrownNoise(); }} label="Offline Brown Focus Noise" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Timer size={12} className="text-[var(--accent-2)]" /> 20-20-20 Eye &amp; Posture Micro-Break</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Gentle 25-minute eye-rest reminder while revising in Study, Formula Vault, Labs &amp; Exam Hall</span>
+            </div>
+            <Toggle checked={!!exp.pomodoroMicroBreak} onChange={v => updateExp({ pomodoroMicroBreak: v })} label="20-20-20 Eye and Posture Break Reminder" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
               <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Smartphone size={12} className="text-[var(--accent-2)]" /> Sync Android Status Bar with Theme</span>
               <span className="text-[9.5px] text-[var(--muted)]">Matches APK system status bar color &amp; light/dark icon contrast to your palette</span>
             </div>
@@ -252,7 +284,8 @@ export function SettingsExperimentsSection({
           </div>
           <div className="flex flex-wrap gap-1.5 pt-1">
             <Btn small variant="soft" onClick={() => playChime('win', true)}>Test Chime</Btn>
-            <Btn small onClick={() => { updateExp(DEFAULT_EXPERIMENTAL); toast('Experimental Lab reset to recommended defaults'); }}>
+            <Btn small variant={brownPlaying ? 'grad' : 'soft'} onClick={() => setBrownPlaying(toggleBrownNoise())}>{brownPlaying ? 'Stop Noise' : 'Test Brown Noise'}</Btn>
+            <Btn small onClick={() => { stopBrownNoise(); updateExp(DEFAULT_EXPERIMENTAL); toast('Experimental Lab reset to recommended defaults'); }}>
               <RotateCcw size={11} /> Reset Defaults
             </Btn>
           </div>

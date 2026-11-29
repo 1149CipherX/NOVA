@@ -153,48 +153,6 @@ export const CHAPTER_GRAPHS: ChapterGraph[] = [
       'Decay constant λ determines slope steepness: larger λ means faster drop and shorter half-life T½.',
     ],
   },
-  {
-    id: 'phy-ray-optics',
-    subjectId: 'physics',
-    chapter: 'Geometrical & Ray Optics',
-    title: 'Mirror Adds, Lens Loses & 6-Position Ray Matrix',
-    subtitle: 'Tap each position to trace image nature, magnification & key ray rules.',
-    kind: 'flow',
-    flowNodes: [
-      { id: 'beyondc', x: 65, y: 48, label: 'Beyond C / 2F', detail: 'Image between C & F (or F & 2F): Real, Inverted, Diminished. Camera lens case.', color: '#38bdf8' },
-      { id: 'atc', x: 180, y: 48, label: 'At C / 2F', detail: 'Image forms right back at C (or far 2F): Real, Inverted, SAME size (m = −1).', color: '#34d399' },
-      { id: 'between', x: 295, y: 48, label: 'Between F & C', detail: 'Image beyond C / 2F: Real, Inverted, Magnified. Projector / compound objective.', color: '#f59e0b' },
-      { id: 'atf', x: 110, y: 156, label: 'At Focus F', detail: 'Reflected/refracted rays emerge strictly PARALLEL → image at infinity (searchlight).', color: '#8b5cf6' },
-      { id: 'insidef', x: 250, y: 156, label: 'Inside F (F–P)', detail: 'Behind mirror / same side of lens: VIRTUAL, Upright, Magnified (magnifying glass / makeup mirror).', color: '#fb7185' },
-    ],
-    flowEdges: [['beyondc', 'atc'], ['atc', 'between'], ['between', 'atf'], ['atf', 'insidef']],
-    ruleBox: 'Real images invert on the opposite/same converging side; ONLY inside F creates an upright magnified virtual image. Convex Mirror & Concave Lens are ALWAYS Virtual, Upright, Diminished!',
-    insights: [
-      'Use “Mirror Adds, Lens Loses”: Mirror equation adds (1/f = 1/v + 1/u), Cartesian thin-lens loses (1/f = 1/v − 1/u).',
-      'Always draw at least TWO standard rays with directional arrows: 1) parallel → through F, 2) through C / Optical Centre.',
-      'LINEAR PRACTICAL RULE: For Simple Pendulum plot T² vs L so slope = 4π²/g; for Ohm plot V vs I so slope = R.',
-    ],
-  },
-  {
-    id: 'phy-stress-strain',
-    subjectId: 'physics',
-    chapter: 'Physics of Solids',
-    title: 'Stress–Strain Curve & Elastic → Plastic Yield Profile',
-    subtitle: 'Observe Hooke’s linear proportional limit, Yield point, UTS & Fracture.',
-    kind: 'curve',
-    xMin: 0, xMax: 10, yMin: 0, yMax: 105,
-    xLabel: 'Strain (ε %)', yLabel: 'Tensile Stress (MPa)',
-    paramLabel: 'Elastic Stiffness (Young’s E)', paramMin: 0.7, paramMax: 1.4, paramStep: 0.1, paramDefault: 1.0, paramUnit: '×',
-    series: [
-      { label: 'Stress σ(ε)', color: '#22d3ee', fn: (x, e) => x <= 3 ? Math.min(100, e * 28 * x) : x <= 4.2 ? e * 84 - 4 * Math.sin((x - 3) * 3) : x <= 7.5 ? Math.min(102, e * (82 + 16 * Math.sin(((x - 4.2) / 3.3) * Math.PI * 0.5))) : Math.max(40, e * (98 - 14 * (x - 7.5))) },
-    ],
-    ruleBox: 'Elastic region (0–3%): obeys Hooke’s Law (σ = E·ε, slope = Young’s modulus E); Yield point begins permanent plastic flow up to UTS & necking fracture.',
-    insights: [
-      'Brittle solids (glass, cast iron) fracture right near the elastic limit with almost zero plastic necking.',
-      'Ductile metals (copper, mild steel) stretch smoothly past yield until Ultimate Tensile Strength (UTS).',
-      'Area enclosed by load-unload loop in polymers/rubber is Elastic Hysteresis (energy dissipated as heat).',
-    ],
-  },
 
   // ── MATHEMATICS ────────────────────────────────────────────────────────────
   {
