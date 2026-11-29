@@ -99,13 +99,53 @@ export function SettingsBackupSection({
       </div>
 
       <div className="bento mb-2.5 p-2.5">
-        <p className="micro mb-1 text-[var(--accent-2)]">Included in backup export</p>
-        <p className="text-[10.5px] leading-relaxed text-[var(--ink)]">
-          <b>User:</b> {settings.name} · <b>Picture:</b> {avatarUrl ? 'Attached' : 'Initials'} · <b>XP:</b> {lsGet('nova_xp_total', 0)} · <b>Cards:</b> {(lsGet<unknown[]>('nova_srs_cards', [])).length} · <b>Exams:</b> {(lsGet<unknown[]>('nova_exam_result', [])).length}
-        </p>
-        <p className="mt-1 text-[9.5px] text-[var(--muted)]">
-          Includes Terminal workspaces (`nova_vfs`), Reader library (`nova_reader_lib`), Subject PDFs/notes (`nova_subject_files`), Courses, Python Basics, Psychology Decoded Scenarios, Cyber Audit, Health Targets, Streak Shields, Saved Notes &amp; bounded Life OS audio clips. Add a passphrase below for <b>AES-256-GCM</b> encryption; blank exports Checksum JSON.
-        </p>
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <p className="micro text-[var(--accent-2)]">Complete data included in backup export</p>
+          <span className="text-[9px] font-semibold text-[var(--muted)]">{settings.theme} · {settings.examDate}</span>
+        </div>
+        {(() => {
+          const ytLists = lsGet<Array<{ id?: string; title?: string }>>('nova_yt_playlists', []);
+          const stickies = lsGet<unknown[]>('nova_stickies', []);
+          const remindersList = lsGet<unknown[]>('nova_reminders', []);
+          const vfsObj = lsGet<Record<string, unknown>>('nova_vfs', {});
+          const customPuzzles = lsGet<unknown[]>('nova_chess_custom_puzzles', []);
+          const subjectFiles = lsGet<unknown[]>('nova_subject_files', []);
+          const lifeOs = lsGet<{ notes?: unknown[]; goals?: unknown[]; routines?: unknown[] }>('nova_life_os_v1', {});
+          const studyTasks = lsGet<unknown[]>('nova_study_tasks', []);
+          return (
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
+                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Profile &amp; Theme</span>
+                  <b className="truncate block">{settings.name}</b>
+                  <span className="truncate block text-[9px] text-[var(--muted)]">{avatarUrl ? 'Photo attached' : 'Initials'} · {settings.bio}</span>
+                </div>
+                <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
+                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">YT Custom Playlists</span>
+                  <b>{Array.isArray(ytLists) ? ytLists.length : 0} playlist{(Array.isArray(ytLists) ? ytLists.length : 0) === 1 ? '' : 's'}</b>
+                  <span className="truncate block text-[9px] text-[var(--muted)]">
+                    {Array.isArray(ytLists) && ytLists.length > 0
+                      ? ytLists.map(p => p?.title).filter(Boolean).slice(0, 2).join(', ')
+                      : 'Add custom mixes in Media'}
+                  </span>
+                </div>
+                <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
+                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Study Progress</span>
+                  <b>{lsGet('nova_xp_total', 0)} XP · {(lsGet<unknown[]>('nova_srs_cards', [])).length} Cards</b>
+                  <span className="truncate block text-[9px] text-[var(--muted)]">{(lsGet<unknown[]>('nova_exam_result', [])).length} exams · {studyTasks.length} tasks · {subjectFiles.length} PDFs</span>
+                </div>
+                <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
+                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Notes, Apps &amp; Games</span>
+                  <b>{stickies.length} notes · {remindersList.length} alerts</b>
+                  <span className="truncate block text-[9px] text-[var(--muted)]">{Object.keys(vfsObj || {}).length} VFS · {lifeOs?.notes?.length ?? 0} Life OS · {customPuzzles.length} chess</span>
+                </div>
+              </div>
+              <p className="text-[9px] leading-relaxed text-[var(--muted)]">
+                Includes profile name/bio/photo, theme &amp; experimental flags, custom YT playlists, App Lock, Lingua progress, courses, Life OS audio clips &amp; subject attachments. Add a passphrase for <b>AES-256-GCM</b>; blank exports Checksum JSON.
+              </p>
+            </div>
+          );
+        })()}
       </div>
 
       <label className="mb-2 block">
@@ -198,7 +238,9 @@ export function SettingsBackupSection({
               setSettingsState(getSettings());
               setReminders(getReminders());
               setPreRestore(getPreRestoreMeta());
-              const qText = r.quantitative ? ` · XP ${r.quantitative.xpTotal}, Cards ${r.quantitative.srsCards}, Exams ${r.quantitative.examsLogged}` : '';
+              setIdbInfo(await getIdbDatasetSummary());
+              setStorageSafety(getStorageSafetyStatus());
+              const qText = r.quantitative ? ` · XP ${r.quantitative.xpTotal}, Cards ${r.quantitative.srsCards}, Exams ${r.quantitative.examsLogged}${r.quantitative.ytPlaylists ? `, YT Playlists ${r.quantitative.ytPlaylists}` : ''}` : '';
               const audioTxt = r.audioRestored ? ` · ${r.audioRestored} Life audio` : '';
               const filesTxt = r.filesRestored ? ` · ${r.filesRestored} Subject file${r.filesRestored === 1 ? '' : 's'}` : '';
               const warnTxt = [
@@ -224,8 +266,13 @@ export function SettingsBackupSection({
           {backupPreview.ok ? (
             <>
               <p className="mt-0.5 text-[var(--ink)]">
-                <b>{backupPreview.ownerName}</b> · {backupPreview.keyCount} keys{backupPreview.hasAvatar ? ' + photo' : ''}{backupPreview.quantitative ? ` · XP ${backupPreview.quantitative.xpTotal}, Cards ${backupPreview.quantitative.srsCards}, Exams ${backupPreview.quantitative.examsLogged}${backupPreview.quantitative.lifeAudioClips ? `, Audio ${backupPreview.quantitative.lifeAudioClips}` : ''}${backupPreview.quantitative.subjectFileBlobs ? `, Files ${backupPreview.quantitative.subjectFileBlobs}` : ''}` : ''}
+                <b>{backupPreview.ownerName}</b>{backupPreview.ownerBio ? ` (${backupPreview.ownerBio})` : ''} · {backupPreview.keyCount} keys{backupPreview.themeId ? ` · Theme ${backupPreview.themeId}` : ''}{backupPreview.hasAvatar ? ' + photo' : ''}{backupPreview.quantitative ? ` · XP ${backupPreview.quantitative.xpTotal}, Cards ${backupPreview.quantitative.srsCards}, Exams ${backupPreview.quantitative.examsLogged}${backupPreview.quantitative.ytPlaylists ? `, YT Playlists ${backupPreview.quantitative.ytPlaylists}` : ''}${backupPreview.quantitative.remindersCount ? `, Alerts ${backupPreview.quantitative.remindersCount}` : ''}${backupPreview.quantitative.stickyNotes ? `, Notes ${backupPreview.quantitative.stickyNotes}` : ''}${backupPreview.quantitative.vfsFiles ? `, VFS ${backupPreview.quantitative.vfsFiles}` : ''}${backupPreview.quantitative.lifeAudioClips ? `, Audio ${backupPreview.quantitative.lifeAudioClips}` : ''}${backupPreview.quantitative.subjectFileBlobs ? `, Files ${backupPreview.quantitative.subjectFileBlobs}` : ''}` : ''}
               </p>
+              {!!backupPreview.ytPlaylistsPreview?.length && (
+                <p className="mt-0.5 text-[9px] text-[var(--muted)]">
+                  YT Custom Playlists: {backupPreview.ytPlaylistsPreview.join(', ')}
+                </p>
+              )}
               {!!backupPreview.quantitative?.missingLifeAudio && (
                 <p className="mt-0.5 text-[9px] text-[var(--warn)]">Warning: {backupPreview.quantitative.missingLifeAudio} Life OS note(s) reference audio clips missing from this backup.</p>
               )}

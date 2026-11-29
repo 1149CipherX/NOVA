@@ -26,7 +26,7 @@ export const ALL_LS_KEYS = [
   'nova_quran_log', 'nova_reader_lib', 'nova_reader_searches', 'nova_vfs', 'nova_arroxy_queue',
   'nova_online_cache', 'nova_online_prefetch', 'nova_pending_route', 'nova_aid_checklist',
   'nova_ethics_done', 'nova_wordle', 'nova_ludo_stats',
-  'nova_study_tasks', 'nova_study_sessions', 'nova_study_goal_minutes', 'nova_chapter_progress',
+  'nova_study_tasks', 'nova_study_sessions', 'nova_study_goal_minutes', 'nova_chapter_progress', 'nova_datesheet', 'nova_exam_phase_notified',
   'nova_studio_prefs', 'nova_custom_material', 'nova_written_practice', 'nova_slo_mastery_v1',
   'nova_examprep_date', 'nova_examprep_progress', 'nova_examprep_mistakes',
   'nova_books', 'nova_links_pins', 'nova_glossary_known', 'nova_timeline_best', 'nova_careers', 'nova_quickquiz',
@@ -831,6 +831,20 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     }
   }
 
+  if ('nova_yt_playlists' in data && data.nova_yt_playlists != null) {
+    if (!Array.isArray(data.nova_yt_playlists) || data.nova_yt_playlists.length > 60) {
+      return 'Invalid YouTube custom playlists list.';
+    }
+    for (const pl of data.nova_yt_playlists) {
+      if (!isPlainObj(pl) || typeof pl.id !== 'string' || !/^[A-Za-z0-9_-]{4,80}$/.test(pl.id) || typeof pl.title !== 'string') {
+        return 'Invalid YouTube custom playlist entry.';
+      }
+      if (pl.url !== undefined && (typeof pl.url !== 'string' || !/^https?:\/\//i.test(pl.url))) {
+        return 'Invalid URL inside YouTube custom playlist.';
+      }
+    }
+  }
+
   return null;
 }
 
@@ -850,6 +864,14 @@ export interface BackupQuantitative {
   subjectFiles?: number;
   subjectFileBlobs?: number;
   missingSubjectFiles?: number;
+  ytPlaylists?: number;
+  customPuzzles?: number;
+  remindersCount?: number;
+  stickyNotes?: number;
+  vfsFiles?: number;
+  linguaLanguages?: number;
+  chessElo?: number;
+  themeId?: string;
 }
 
 export function collectQuantitative(
@@ -869,6 +891,9 @@ export function collectQuantitative(
   const fileBlobKeys = subjectFileBlobs ? new Set(Object.keys(subjectFileBlobs)) : new Set<string>();
   const missingSubjectFiles = subFilesArr.map(f => typeof f?.id === 'string' ? f.id : '').filter(Boolean).filter(id => !fileBlobKeys.has(id)).length;
   const streak = isPlainObj(data.nova_daily_streak) ? Number(data.nova_daily_streak.count) || 0 : 0;
+  const settingsObj = isPlainObj(data.nova_settings) ? data.nova_settings : {};
+  const vfsObj = isPlainObj(data.nova_vfs) ? data.nova_vfs : {};
+  const linguaObj = isPlainObj(data.nova_lingua_progress) ? data.nova_lingua_progress : {};
   return {
     xpTotal: typeof data.nova_xp_total === 'number' ? data.nova_xp_total : 0,
     streakDays: streak,
@@ -885,6 +910,14 @@ export function collectQuantitative(
     subjectFiles: subFilesArr.length,
     subjectFileBlobs: fileBlobKeys.size,
     missingSubjectFiles,
+    ytPlaylists: arrLen('nova_yt_playlists'),
+    customPuzzles: arrLen('nova_chess_custom_puzzles'),
+    remindersCount: arrLen('nova_reminders'),
+    stickyNotes: arrLen('nova_stickies'),
+    vfsFiles: Object.keys(vfsObj).length,
+    linguaLanguages: Object.keys(linguaObj).length,
+    chessElo: typeof data.nova_chess_elo === 'number' ? data.nova_chess_elo : undefined,
+    themeId: typeof settingsObj.theme === 'string' ? settingsObj.theme : undefined,
   };
 }
 
@@ -918,6 +951,19 @@ function buildBackupPayload(
       throw new Error(`Backup blocked: refusing to export offload stub for "${k}".`);
     }
     data[k] = val;
+  }
+  if (!isPlainObj(data.nova_settings)) {
+    data.nova_settings = getSettings();
+  } else {
+    const resolved = getSettings();
+    data.nova_settings = {
+      ...resolved,
+      ...data.nova_settings,
+      experimental: {
+        ...resolved.experimental,
+        ...(isPlainObj(data.nova_settings.experimental) ? data.nova_settings.experimental : {}),
+      },
+    };
   }
   const settingsObj = isPlainObj(data.nova_settings) ? data.nova_settings : {};
   const profile = {
@@ -1104,6 +1150,12 @@ export function importBackup(json: string): { ok: boolean; restored: number; err
     }
     runMigrations();
     invalidateQuotaCache();
+    lastSettingsRaw = undefined;
+    cachedSettingsObj = null;
+    if (isPlainObj(dataRecord.nova_settings)) {
+      applySettings(getSettings());
+      window.dispatchEvent(new CustomEvent('nova:settings'));
+    }
     const sObj = isPlainObj(dataRecord.nova_settings) ? dataRecord.nova_settings : {};
     const ownerName = typeof parsed.profile?.name === 'string'
       ? parsed.profile.name
@@ -1233,6 +1285,9 @@ export interface BackupInspection {
   schema: number;
   exportedAt?: string;
   ownerName?: string;
+  ownerBio?: string;
+  themeId?: string;
+  ytPlaylistsPreview?: string[];
   keyCount: number;
   hasAvatar: boolean;
   quantitative?: BackupQuantitative;
@@ -1294,6 +1349,17 @@ export async function inspectBackup(json: string, passphrase?: string): Promise<
   }
   const sObj = isPlainObj(parsed.data.nova_settings) ? parsed.data.nova_settings : {};
   const ownerName = typeof parsed.profile?.name === 'string' ? parsed.profile.name : typeof sObj.name === 'string' ? sObj.name : 'Student';
+  const ownerBio = typeof (parsed.profile as { bio?: unknown } | undefined)?.bio === 'string'
+    ? String((parsed.profile as { bio?: string }).bio)
+    : typeof sObj.bio === 'string'
+      ? sObj.bio
+      : undefined;
+  const themeId = typeof sObj.theme === 'string' ? sObj.theme : undefined;
+  const ytRaw = Array.isArray(parsed.data.nova_yt_playlists) ? parsed.data.nova_yt_playlists : [];
+  const ytPlaylistsPreview = ytRaw
+    .map(p => (isPlainObj(p) && typeof p.title === 'string' ? p.title : ''))
+    .filter(Boolean)
+    .slice(0, 6);
   const incomingQuant = parsed.quantitative ?? collectQuantitative(parsed.data, validatedInspectClips, validatedInspectFiles);
   let newKeys = 0, updatedKeys = 0, unchangedKeys = 0;
   const changedKeyNames: string[] = [];
@@ -1319,6 +1385,9 @@ export async function inspectBackup(json: string, passphrase?: string): Promise<
     schema,
     exportedAt: parsed.exportedAt,
     ownerName,
+    ownerBio,
+    themeId,
+    ytPlaylistsPreview,
     keyCount: keys.length,
     hasAvatar: !!parsed.profileAvatar,
     quantitative: incomingQuant,
@@ -1409,6 +1478,10 @@ export async function importSecureBackup(json: string, passphrase?: string): Pro
   }
   const missingLifeAudio = res.quantitative?.missingLifeAudio ?? 0;
   const missingSubjectFiles = res.quantitative?.missingSubjectFiles ?? 0;
+  applySettings(getSettings());
+  window.dispatchEvent(new CustomEvent('nova:settings'));
+  window.dispatchEvent(new CustomEvent('nova:reminder'));
+  window.dispatchEvent(new CustomEvent('nova:interests'));
   return { ok: res.ok, restored: res.restored, error: res.error, ownerName: res.ownerName, avatarRestored, audioRestored, audioFailed, missingLifeAudio, filesRestored, filesFailed, missingSubjectFiles, quantitative: res.quantitative, preRestoreSaved, snapshotWarning };
 }
 

@@ -37,6 +37,18 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   const [customYtLists, setCustomYtLists] = useState<YtPlaylistItem[]>(() => getSavedYtPlaylists());
   const [addingYt, setAddingYt] = useState(false);
   useEffect(() => {
+    const syncYt = (ev: Event) => {
+      const k = (ev as CustomEvent<string>).detail;
+      if (!k || k === 'nova_yt_playlists') setCustomYtLists(getSavedYtPlaylists());
+    };
+    window.addEventListener('nova:ls', syncYt);
+    window.addEventListener('nova:settings', syncYt);
+    return () => {
+      window.removeEventListener('nova:ls', syncYt);
+      window.removeEventListener('nova:settings', syncYt);
+    };
+  }, []);
+  useEffect(() => {
     if (target === 'yt') setMediaTab('yt');
   }, [target]);
   useEffect(() => {

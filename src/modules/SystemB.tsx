@@ -1,6 +1,6 @@
-import { Settings2, Link2, Settings as SettingsIcon, Play, Pause, RotateCcw, Plus, Trash2, WifiOff, Wifi, Star, Lock, Volume2, VolumeX, Fingerprint, Sliders } from 'lucide-react';
+import { Settings2, Link2, Settings as SettingsIcon, Play, Pause, RotateCcw, Plus, Trash2, WifiOff, Wifi, Star, Lock, Volume2, VolumeX, Fingerprint, Sliders, Palette, Sparkles, Info, Search, Check } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { allNovaKeys, applySettings, clearCache, DEFAULT_EXPERIMENTAL, getPreRestoreMeta, getSettings, getStorageSafetyStatus, keyBytes, NOVA_SCHEMA_VERSION, saveSettings, storageBlocked, storageHealth, THEMES, type BackupInspection, type ContentMode, type NovaSettings, type PreRestoreSnapshot } from '@/lib/storage';
+import { allNovaKeys, applySettings, clearCache, DEFAULT_EXPERIMENTAL, getPreRestoreMeta, getSettings, getStorageSafetyStatus, keyBytes, NOVA_SCHEMA_VERSION, saveSettings, storageBlocked, storageHealth, storageQuotaStatus, THEMES, type BackupInspection, type ContentMode, type NovaSettings, type PreRestoreSnapshot } from '@/lib/storage';
 import { getIdbDatasetSummary, getStoragePersistenceInfo, loadManualCheckpointFromIdb, wipeIdbDatasets, type IdbDatasetSummary, type StoragePersistenceInfo } from '@/lib/idbDatasets';
 import { wipeSubjectFiles } from '@/lib/subjectFiles';
 import { wipeLifeAudioBlobs } from '@/lib/lifeOsAudio';
@@ -22,6 +22,7 @@ import { ActivityHub } from './Activity';
 import { SettingsExperimentsSection } from './settings/SettingsExperimentsSection';
 import { SettingsNotificationsSection } from './settings/SettingsNotificationsSection';
 import { SettingsBackupSection } from './settings/SettingsBackupSection';
+import { SettingsProfileCard } from './settings/SettingsProfileCard';
 export { LiveEarth } from './LiveEarth';
 
 /* ================= System & Habits ================= */
@@ -297,8 +298,20 @@ export function UsefulLinks({ onBack }: ModuleProps) {
     </ModuleShell>
   );
 }
+type SettingsCategory = 'all' | 'theme' | 'modes' | 'security' | 'labs' | 'reminders' | 'backup' | 'about';
+
 export function SettingsModule({ onBack, target }: ModuleProps) {
   const [settings, setSettingsState] = useState<NovaSettings>(getSettings);
+  const [category, setCategory] = useState<SettingsCategory>(() => {
+    if (target === 'theme') return 'theme';
+    if (target === 'modes') return 'modes';
+    if (target === 'applock') return 'security';
+    if (target === 'experimental') return 'labs';
+    if (target === 'reminders') return 'reminders';
+    if (target === 'backup') return 'backup';
+    return 'all';
+  });
+  const [secQuery, setSecQuery] = useState('');
   const [backupPass, setBackupPass] = useState('');
   const [bridge, setBridge] = useState(detectBridge());
   const [reminders, setReminders] = useState<Reminder[]>(getReminders());
@@ -331,6 +344,17 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
   const [interestTick, setInterestTick] = useState(0);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const avatarUrl = useAvatarUrl();
+
+  useEffect(() => {
+    if (target === 'theme') setCategory('theme');
+    else if (target === 'modes') setCategory('modes');
+    else if (target === 'applock') setCategory('security');
+    else if (target === 'experimental') setCategory('labs');
+    else if (target === 'reminders') setCategory('reminders');
+    else if (target === 'backup') setCategory('backup');
+    else setCategory('all');
+  }, [target]);
+
   useEffect(() => {
     hydrateReminderEngine();
     const refreshIdb = () => {
@@ -343,16 +367,20 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
     void biometricSupported().then(setBioAvail);
     const onLock = () => setLockCfg(getAppLock());
     const onInterest = () => setInterestTick(x => x + 1);
+    const onSettingsSync = () => setSettingsState(getSettings());
     const sync = () => {
       setReminders(getReminders());
       setEventTriggers(getEventTriggers());
       setBatInfo(getLiveBatteryInfo());
       setBridge(detectBridge());
       setPreRestore(getPreRestoreMeta());
+      setLockCfg(getAppLock());
+      setSettingsState(getSettings());
       refreshIdb();
     };
     const batTimer = window.setInterval(() => setBatInfo(getLiveBatteryInfo()), 10000);
     window.addEventListener('nova:ls', sync);
+    window.addEventListener('nova:settings', onSettingsSync);
     window.addEventListener('nova:idb-status', refreshIdb);
     window.addEventListener('nova:reminder', sync);
     window.addEventListener('nova:lock-change', onLock);
@@ -360,12 +388,14 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
     return () => {
       window.clearInterval(batTimer);
       window.removeEventListener('nova:ls', sync);
+      window.removeEventListener('nova:settings', onSettingsSync);
       window.removeEventListener('nova:idb-status', refreshIdb);
       window.removeEventListener('nova:reminder', sync);
       window.removeEventListener('nova:lock-change', onLock);
       window.removeEventListener('nova:interests', onInterest);
     };
   }, []);
+
   const update = (patch: Partial<NovaSettings>) => {
     const next = { ...settings, ...patch };
     setSettingsState(next); saveSettings(next);
@@ -381,346 +411,496 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
       urgency: 'hard', moduleId: 'settings', target: 'reminders',
     });
   };
+
+  const qs = storageQuotaStatus();
+  const qLc = secQuery.trim().toLowerCase();
+  const matchesQuery = (keywords: string) => !qLc || keywords.toLowerCase().includes(qLc);
+  const showSec = (cat: Exclude<SettingsCategory, 'all'>, keywords: string) =>
+    qLc ? matchesQuery(keywords) : category === 'all' || category === cat;
+
+  const CAT_TABS: { id: SettingsCategory; label: string }[] = [
+    { id: 'all', label: 'All' },
+    { id: 'theme', label: 'Theme' },
+    { id: 'modes', label: 'Modes' },
+    { id: 'security', label: 'Lock' },
+    { id: 'labs', label: 'Labs' },
+    { id: 'reminders', label: 'Alerts' },
+    { id: 'backup', label: 'Backup' },
+    { id: 'about', label: 'About' },
+  ];
+
   return (
-    <ModuleShell title="Settings" sub="Themes · access · data · reminders" onBack={onBack} icon={<SettingsIcon size={17} />}>
-      <Accordion title="Appearance & themes" defaultOpen={target === 'theme'}>
-        {(() => {
-          const darkThemes = THEMES.filter(t => t.mode === 'dark');
-          const lightThemes = THEMES.filter(t => t.mode === 'light');
-          const curTheme = THEMES.find(t => t.id === settings.theme);
-          return (
-            <>
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="micro">Theme mode · {curTheme?.mode === 'light' ? 'Light' : 'Dark'}</span>
-                <div className="flex gap-1">
-                  <button
-                    onClick={() => update({ theme: 'nebula' })}
-                    className={cn('rounded-lg border px-2 py-1 text-[9px] font-bold', curTheme?.mode !== 'light' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-white/10 text-[var(--muted)]')}
-                  >
-                    Dark ({darkThemes.length})
-                  </button>
-                  <button
-                    onClick={() => update({ theme: 'daylight' })}
-                    className={cn('rounded-lg border px-2 py-1 text-[9px] font-bold', curTheme?.mode === 'light' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-white/10 text-[var(--muted)]')}
-                  >
-                    Light ({lightThemes.length})
-                  </button>
-                </div>
-              </div>
-              <p className="micro mb-1">Dark themes</p>
-              <div className="mb-2.5 grid grid-cols-5 gap-1.5">
-                {darkThemes.map(t => (
-                  <button key={t.id} onClick={() => update({ theme: t.id })} aria-label={`${t.name} theme`}
-                    className={cn('flex min-h-[48px] flex-col items-center justify-end gap-1 rounded-xl border-2 p-1.5', settings.theme === t.id ? 'border-[var(--accent)]' : 'border-white/10')}
-                    style={{ background: `linear-gradient(135deg, ${t.bg}, ${t.a}33)` }}>
-                    <span className="h-3.5 w-3.5 rounded-full" style={{ background: `linear-gradient(135deg, ${t.a}, ${t.b})` }} />
-                    <span className="truncate w-full text-center text-[7.5px] font-bold text-[#e8ebf4]">{t.name}</span>
-                  </button>
-                ))}
-              </div>
-              <p className="micro mb-1">Light themes</p>
-              <div className="mb-3 grid grid-cols-4 gap-1.5">
-                {lightThemes.map(t => (
-                  <button key={t.id} onClick={() => update({ theme: t.id })} aria-label={`${t.name} theme`}
-                    className={cn('flex min-h-[48px] flex-col items-center justify-end gap-1 rounded-xl border-2 p-1.5', settings.theme === t.id ? 'border-[var(--accent)]' : 'border-white/15')}
-                    style={{ background: `linear-gradient(135deg, ${t.surface}, ${t.a}22)` }}>
-                    <span className="h-3.5 w-3.5 rounded-full" style={{ background: `linear-gradient(135deg, ${t.a}, ${t.b})` }} />
-                    <span className="truncate w-full text-center text-[7.5px] font-bold text-[#0f172a]">{t.name}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[.03] px-2.5 py-2">
-                <span className="text-[10px] text-[var(--muted)]">See news, weather &amp; boot loader in your selected palette</span>
-                <Btn small variant="soft" onClick={() => setLoadingPreview(true)}>Preview Loading Screen</Btn>
-              </div>
-              {loadingPreview && <NovaLoadingScreen mode="overlay" onClose={() => setLoadingPreview(false)} />}
-            </>
-          );
-        })()}
-        <Slider label="Font scale" value={settings.fontScale} min={80} max={130} step={5} onChange={v => update({ fontScale: v })} fmt={v => `${v}%`} />
-        <div className="mt-2 space-y-2.5">
-          <div className="flex items-center justify-between"><span className="text-[11.5px]">High contrast</span><Toggle checked={settings.contrast === 'high'} onChange={v => update({ contrast: v ? 'high' : 'normal' })} label="High contrast" /></div>
-          <div className="flex items-center justify-between"><span className="text-[11.5px]">Reduce motion</span><Toggle checked={settings.motion === 'reduced'} onChange={v => update({ motion: v ? 'reduced' : 'full' })} label="Reduce motion" /></div>
-          <div className="flex items-center justify-between"><span className="text-[11.5px]">Haptic feedback</span><Toggle checked={settings.haptics} onChange={v => update({ haptics: v })} label="Haptics" /></div>
-          <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[.06]">
-            <div>
-              <span className="block text-[11.5px] font-semibold">Show player controls in Study mode</span>
-              <span className="text-[9.5px] text-[var(--muted)]">Keep floating mini-player visible during study sessions</span>
-            </div>
-            <Toggle checked={settings.showPlayerInStudy} onChange={v => update({ showPlayerInStudy: v })} label="Show player in Study mode" />
-          </div>
-          {!settings.purposeLock && (
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[.06]">
-              <div>
-                <span className="block text-[11.5px] font-semibold">Study only (Academic focus mode)</span>
-                <span className="text-[9.5px] text-[var(--muted)]">Synced with top bar: All · Study · Tools · Entertainment</span>
-              </div>
-              <Toggle checked={settings.contentMode === 'study'} onChange={v => update({ contentMode: v ? 'study' : 'all', focusMode: v })} label="Academic focus mode" />
-            </div>
-          )}
-        </div>
-      </Accordion>
-
-      {!settings.purposeLock && (
-      <Accordion title={<span className="flex items-center gap-1.5"><Sliders size={13} className="text-[var(--accent-2)]" /> Customize Modes &amp; Collect Modules</span>} defaultOpen={target === 'modes'}>
-        <p className="mb-2 text-[10px] leading-relaxed text-[var(--muted)]">
-          Collect the sections you want inside Study, Tools, Entertainment, or All mode. Toggle any section below to include or hide it in that mode.
-        </p>
-        <div className="mb-2 grid grid-cols-4 gap-1">
-          {([
-            ['study', 'Study'],
-            ['tools', 'Tools'],
-            ['entertainment', 'Fun'],
-            ['all', 'All'],
-          ] as [ContentMode, string][]).map(([m, label]) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setEditMode(m)}
-              className={cn('min-h-8 rounded-lg border text-[10px] font-bold', editMode === m ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {(() => {
-          const activeSet = resolvedModeSet(editMode, settings);
-          const customActive = Array.isArray(settings.customModes?.[editMode]);
-          const editableMods = MODULES.filter(m => m.id !== 'home' && m.id !== 'more' && m.id !== 'settings' && (!modeSearch.trim() || `${m.name} ${m.group}`.toLowerCase().includes(modeSearch.trim().toLowerCase())));
-          const toggleModule = (modId: string) => {
-            const nextSet = new Set(activeSet);
-            if (nextSet.has(modId)) nextSet.delete(modId);
-            else nextSet.add(modId);
-            update({ customModes: { ...(settings.customModes ?? {}), [editMode]: [...nextSet] } });
-          };
-          return (
-            <>
-              <div className="mb-2 flex items-center gap-1.5">
-                <input value={modeSearch} onChange={e => setModeSearch(e.target.value)} placeholder={`Filter modules for ${editMode}…`} aria-label="Filter mode modules" className="field flex-1 text-[11px]" />
-                {customActive && (
-                  <Btn small onClick={() => {
-                    const copy = { ...(settings.customModes ?? {}) };
-                    delete copy[editMode];
-                    update({ customModes: copy });
-                    toast(`${editMode} mode reset to defaults`);
-                  }}>Reset</Btn>
-                )}
-              </div>
-              <p className="mb-1.5 text-[9.5px] text-[var(--muted)]">{activeSet.size} sections active in <b>{editMode}</b> mode{customActive ? ' (customised)' : ' (default)'}</p>
-              <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
-                {editableMods.map(m => {
-                  const on = activeSet.has(m.id);
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => toggleModule(m.id)}
-                      className={cn('bento flex min-h-10 w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left', on ? 'border-[var(--accent)]/40' : 'opacity-65')}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <m.icon size={14} className="shrink-0 text-[var(--accent-2)]" />
-                        <span className="truncate text-[11px] font-semibold">{m.name}</span>
-                      </span>
-                      <Chip tone={on ? 'ok' : 'warn'}>{on ? 'Included' : 'Hidden'}</Chip>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          );
-        })()}
-      </Accordion>
-      )}
-
-      <Accordion title={<span className="flex items-center gap-1.5"><Lock size={13} className="text-[var(--accent-2)]" /> App Lock Barrier &amp; Privacy <Chip tone={lockCfg.enabled ? 'ok' : 'warn'}>{lockCfg.enabled ? lockCfg.kind : 'Off'}</Chip></span>} defaultOpen={target === 'applock'}>
-        <p className="mb-1.5 text-[10px] leading-relaxed text-[var(--muted)]">
-          Application access barrier using 4-digit PIN, 6-digit PIN, 3×3 pattern, mixed passcode, optional biometric gate, and single-question recovery.
-        </p>
-        <p className="mb-2 rounded-lg border border-[var(--warn)]/30 bg-[color-mix(in_srgb,var(--warn)_8%,transparent)] p-2 text-[9.5px] leading-relaxed text-[var(--warn)]">
-          {APP_LOCK_SECURITY_NOTE} {!isWebCryptoSubtleAvailable() && 'Note: WebCrypto subtle is unavailable in this insecure context; using 10,000-round JS HMAC-SHA256 fallback.'} Future upgrade path: Capacitor native Android Keystore + BiometricPrompt.
-        </p>
-        <div className="mb-2 grid grid-cols-4 gap-1">
-          {([
-            ['pattern', 'Pattern'],
-            ['pin4', '4 Digits'],
-            ['pin6', '6 Digits'],
-            ['mixed', 'Mixed'],
-          ] as [AppLockKind, string][]).map(([k, lbl]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => { setLockKind(k); setLockSecret(''); setLockMsg(null); }}
-              className={cn('min-h-8 rounded-lg border text-[10px] font-bold', lockKind === k ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
-            >
-              {lbl}
-            </button>
-          ))}
-        </div>
-        {lockKind === 'pattern' ? (
-          <div className="bento mb-2.5 p-2.5 text-center">
-            <PatternPad value={lockSecret} onChange={setLockSecret} />
-            <div className="mt-1 flex items-center justify-center gap-2">
-              <span className="text-[9.5px] text-[var(--muted)]">{lockSecret ? `${lockSecret.split('-').length} dots selected` : 'Connect 4+ dots'}</span>
-              {lockSecret && <button type="button" onClick={() => setLockSecret('')} className="text-[9.5px] font-bold text-[var(--accent-2)]">Clear</button>}
-            </div>
-          </div>
-        ) : (
-          <input
-            type="password"
-            inputMode={lockKind === 'mixed' ? 'text' : 'numeric'}
-            maxLength={lockKind === 'pin4' ? 4 : lockKind === 'pin6' ? 6 : 48}
-            value={lockSecret}
-            onChange={e => setLockSecret(lockKind === 'mixed' ? e.target.value : e.target.value.replace(/\D/g, ''))}
-            placeholder={lockKind === 'pin4' ? 'Enter 4-digit PIN' : lockKind === 'pin6' ? 'Enter 6-digit PIN' : 'Enter mixed passcode (letters, digits, symbols)'}
-            aria-label="New App Lock secret"
-            className="field mb-2"
-          />
-        )}
-        <label className="micro mb-1 block">Forgot-password single question</label>
-        <select value={LOCK_QUESTIONS.includes(lockQ) ? lockQ : '__custom'} onChange={e => setLockQ(e.target.value === '__custom' ? '' : e.target.value)} className="field mb-1.5" aria-label="Preset recovery question">
-          {LOCK_QUESTIONS.map(q => <option key={q} value={q}>{q}</option>)}
-          <option value="__custom">Write my own custom question…</option>
-        </select>
-        {!LOCK_QUESTIONS.includes(lockQ) && (
-          <input value={lockQ} onChange={e => setLockQ(e.target.value)} placeholder="Type your single recovery question…" aria-label="Custom recovery question" className="field mb-1.5" />
-        )}
-        <input value={lockA} onChange={e => setLockA(e.target.value)} placeholder="Single recovery answer (required if forgotten)" aria-label="Recovery question answer" className="field mb-2.5" />
-        <div className="mb-2.5 flex items-center justify-between gap-2">
-          <div>
-            <span className="flex items-center gap-1 text-[11px] font-semibold"><Fingerprint size={13} className="text-[var(--accent-2)]" /> Fingerprint / Biometric unlock</span>
-            <span className="text-[9px] text-[var(--muted)]">{bioAvail ? 'Hardware platform biometric supported on this device' : 'Unavailable in this WebView — PIN/Pattern stays primary'}</span>
-          </div>
-          <Btn
-            small
-            disabled={!bioAvail || !lockCfg.enabled}
-            onClick={async () => {
-              if (lockCfg.biometricEnabled) {
-                setLockCfg(updateAppLockOptions({ biometricEnabled: false, biometricCredId: undefined }));
-                toast('Fingerprint unlock disabled');
-                return;
-              }
-              const r = await registerBiometricCredential(settings.name);
-              if (r.ok && r.credId) {
-                setLockCfg(updateAppLockOptions({ biometricEnabled: true, biometricCredId: r.credId, biometricMethod: r.method }));
-                toast('Fingerprint enrolled');
-              } else {
-                setLockMsg(r.error ?? 'Could not enrol fingerprint.');
-              }
-            }}
-          >
-            {lockCfg.biometricEnabled ? 'Disable Bio' : 'Enrol'}
-          </Btn>
-        </div>
-        {lockCfg.enabled && (
-          <div className="mb-2.5 flex items-center justify-between">
-            <span className="text-[11px]">Auto-lock when hiding / switching apps</span>
-            <Toggle checked={lockCfg.autoLockOnHide} onChange={v => setLockCfg(updateAppLockOptions({ autoLockOnHide: v }))} label="Auto-lock on hide" />
-          </div>
-        )}
-        {lockMsg && <p className="mb-2 text-[10.5px] font-semibold text-[var(--warn)]">{lockMsg}</p>}
-        <div className="flex flex-wrap gap-2">
-          <Btn
-            variant="grad"
-            className="flex-1"
-            onClick={async () => {
-              const r = await saveAppLock({ kind: lockKind, secret: lockSecret, question: lockQ, answer: lockA, biometricEnabled: lockCfg.biometricEnabled, biometricCredId: lockCfg.biometricCredId, biometricMethod: lockCfg.biometricMethod, autoLockOnHide: lockCfg.autoLockOnHide });
-              if (!r.ok) { setLockMsg(r.error ?? 'Could not enable App Lock'); return; }
-              setLockSecret(''); setLockA(''); setLockMsg('App Lock saved cleanly on device.');
-              setLockCfg(getAppLock());
-              toast('App Lock active', { body: 'Single recovery question saved.' });
-            }}
-          >
-            {lockCfg.enabled ? 'Update Lock' : 'Enable App Lock'}
-          </Btn>
-          {lockCfg.enabled && (
-            <>
-              <Btn small onClick={() => window.dispatchEvent(new CustomEvent('nova:lock-now'))}>Lock now</Btn>
-              <Btn small variant="danger" onClick={() => { disableAppLock(); setLockCfg(getAppLock()); setLockMsg('App Lock turned off.'); }}>Turn off</Btn>
-            </>
-          )}
-        </div>
-      </Accordion>
-
-      <Accordion title="What’s new in v11.50">
-        <ul className="space-y-1.5 text-[11.5px] leading-relaxed">
-          <li>• <b>NOVA Team · Built by Sami · v11.50 Reliability &amp; Quality Upgrade:</b> IndexedDB lifecycle hardening (<code>onblocked</code> / <code>onversionchange</code> / quota recovery), automatic localStorage restoration on failed writes, persistent storage warning banners, and strict incomplete-backup blocking.</li>
-          <li>• <b>Backup &amp; Network Clarity:</b> Plain JSON backups clearly labeled as <b>Checksum JSON (integrity-checked)</b>; <b>AES-256-GCM</b> retained as the sole cryptographically authenticated &amp; encrypted format. External fetches centralized in <code>netClient.ts</code> with provider disclosures &amp; online/offline indicators.</li>
-          <li>• <b>Academic Provenance &amp; Modes:</b> Per-question FBISE chapter, syllabus SLO, formative/summative stage &amp; honest <code>verified / unverified / ambiguous</code> badges; written-answer SLO feedback loop; 4 content modes (All · Study · Tools · Entertainment) and 17 Dark/Light themes.</li>
-          <li>• <b>Media Controls, Live Earth Formatting &amp; Wave 7 Expansion:</b> Kept lock-screen/shade playback controls (<code>MediaSession</code> + native bridges) without popup Playing/Paused banner alerts, upgraded <code>fmtNum</code> + Live Earth card wrapping (<code>Qa / T / ×10ⁿ</code>) for extreme values in Climate &amp; Oceans, and added Wave 7 + Live Earth counters across domains.</li>
-          <li>• <b>Wave 11 Hardening &amp; Architecture:</b> Pre-read backup size enforcement, durable snapshot verification, Life OS audio backup sync, strict private-LAN bounds &amp; streamed download limits, How-To Mastery blueprints, and modular Settings sections.</li>
-        </ul>
-      </Accordion>
-
-      <SettingsExperimentsSection
-        defaultOpen={target === 'experimental'}
-        exp={exp}
-        updateExp={updateExp}
-        persistInfo={persistInfo}
-        setPersistInfo={setPersistInfo}
-        checkpoint={checkpoint}
-        setCheckpoint={setCheckpoint}
-        setSettingsState={setSettingsState}
-        setReminders={setReminders}
-      />
-
-      <SettingsNotificationsSection
-        defaultOpen={target === 'reminders'}
-        bridge={bridge}
-        setBridge={setBridge}
-        reminders={reminders}
-        setReminders={setReminders}
-        remTitle={remTitle}
-        setRemTitle={setRemTitle}
-        remMin={remMin}
-        setRemMin={setRemMin}
-        remUrg={remUrg}
-        setRemUrg={setRemUrg}
-        remModule={remModule}
-        setRemModule={setRemModule}
-        scheduleTest={scheduleTest}
-        nudgePrefs={nudgePrefs}
-        setNudgePrefs={setNudgePrefs}
-        eventTriggers={eventTriggers}
-        setEventTriggers={setEventTriggers}
-        batInfo={batInfo}
-        customBatPct={customBatPct}
-        setCustomBatPct={setCustomBatPct}
-        customBatMode={customBatMode}
-        setCustomBatMode={setCustomBatMode}
-        interestTick={interestTick}
-        setInterestTick={setInterestTick}
-      />
-
-      <SettingsBackupSection
-        defaultOpen={target === 'backup'}
+    <ModuleShell title="Settings" sub="Profile · themes · security · backup" onBack={onBack} icon={<SettingsIcon size={17} />}>
+      <SettingsProfileCard
         settings={settings}
         setSettingsState={setSettingsState}
-        setReminders={setReminders}
         avatarUrl={avatarUrl}
-        backupPass={backupPass}
-        setBackupPass={setBackupPass}
-        idbInfo={idbInfo}
-        setIdbInfo={setIdbInfo}
-        storageSafety={storageSafety}
-        setStorageSafety={setStorageSafety}
-        preRestore={preRestore}
-        setPreRestore={setPreRestore}
-        backupStatus={backupStatus}
-        setBackupStatus={setBackupStatus}
-        backupPreview={backupPreview}
-        setBackupPreview={setBackupPreview}
-        setConfirmClear={setConfirmClear}
+        lockEnabled={lockCfg.enabled}
+        lockKind={lockCfg.kind}
+        qs={qs}
+        onJumpCategory={cat => setCategory(cat)}
       />
 
-      <Accordion title="About NOVA ✦">
-        <div className="space-y-1.5 text-[10.5px] leading-relaxed text-[var(--muted)]">
-          <p><b className="text-[var(--ink)]">NOVA ✦</b> — Everything you need. Nothing you don’t. <span className="font-semibold text-[var(--accent-2)]">· NOVA Team · Built by Sami</span></p>
-          <p>v{(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')} · Maintained by the NOVA Team (Built by Sami) · Schema v{NOVA_SCHEMA_VERSION} · {MODULES.length} modules · single-file build · no NOVA account or cloud tracking, no cookies, no analytics, no ads. Optional online features route through our centralized client to disclosed third-party providers (Open-Meteo, Wikipedia, RSS2JSON, USGS, WhereTheISS, ipify, and Cloudflare DoH). Core study content and tools run locally.</p>
-          <p>Extending NOVA? See <code className="text-[var(--accent-2)]">APP-ARCHITECTURE.md</code> and <code className="text-[var(--accent-2)]">AGENT.md</code> in the repo for the module registry, storage keys, and additive data-pack patterns.</p>
-          <p>Storage: {storageBlocked() ? <span className="text-[var(--warn)]">A localStorage write failed in this session. New changes may be held in memory; older saved data may still exist on this device, so export any available backup before clearing app data.</span> : 'localStorage (nova_*) + IndexedDB (datasets, media & profile picture), stored on this device. Online providers process requests according to their own policies.'}</p>
+      <div className="mb-3 space-y-2">
+        <div className="relative">
+          <Search size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
+          <input
+            value={secQuery}
+            onChange={e => setSecQuery(e.target.value)}
+            placeholder="Find setting (theme, app lock, backup, alerts, swipe…)"
+            aria-label="Search settings"
+            className="field pl-8 text-[11px]"
+          />
         </div>
-      </Accordion>
-      <p className="pt-1 text-center text-[9.5px] font-semibold tracking-wider text-[var(--muted)]">NOVA ✦ v11.50 · NOVA Team · Built by Sami</p>
+        {!qLc && (
+          <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="Settings categories">
+            {CAT_TABS.map(c => (
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={category === c.id}
+                onClick={() => setCategory(c.id)}
+                className={cn(
+                  'min-h-8 shrink-0 rounded-xl border px-3 text-[10.5px] font-bold transition-colors',
+                  category === c.id ? 'grad border-transparent text-white shadow' : 'border-white/10 bg-white/[.02] text-[var(--muted)]',
+                )}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {showSec('theme', 'appearance themes dark light font scale high contrast reduce motion haptics academic focus player study') && (
+        <div className="mb-2">
+          <p className="micro mb-1.5 px-1 text-[var(--muted)]">Personalization</p>
+          <Accordion
+            title={
+              <span className="flex items-center gap-1.5">
+                <Palette size={13} className="text-[var(--accent-2)]" /> Appearance &amp; themes
+              </span>
+            }
+            defaultOpen={target === 'theme' || category === 'theme'}
+          >
+            {(() => {
+              const darkThemes = THEMES.filter(t => t.mode === 'dark');
+              const lightThemes = THEMES.filter(t => t.mode === 'light');
+              const curTheme = THEMES.find(t => t.id === settings.theme);
+              return (
+                <>
+                  <div className="bento mb-2.5 flex items-center justify-between gap-2 px-3 py-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className="h-6 w-6 shrink-0 rounded-lg border border-white/20 shadow-sm"
+                        style={{ background: curTheme ? `linear-gradient(135deg, ${curTheme.a}, ${curTheme.b})` : 'var(--accent)' }}
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-[11px] font-bold">{curTheme?.name ?? settings.theme}</p>
+                        <p className="text-[9px] text-[var(--muted)]">{curTheme?.mode === 'light' ? 'Light palette' : 'Dark palette'} · {THEMES.length} presets</p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => update({ theme: 'nebula' })}
+                        className={cn('rounded-lg border px-2 py-1 text-[9px] font-bold', curTheme?.mode !== 'light' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-white/10 text-[var(--muted)]')}
+                      >
+                        Dark ({darkThemes.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => update({ theme: 'daylight' })}
+                        className={cn('rounded-lg border px-2 py-1 text-[9px] font-bold', curTheme?.mode === 'light' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-white/10 text-[var(--muted)]')}
+                      >
+                        Light ({lightThemes.length})
+                      </button>
+                    </div>
+                  </div>
+                  <p className="micro mb-1">Dark themes</p>
+                  <div className="mb-2.5 grid grid-cols-5 gap-1.5">
+                    {darkThemes.map(t => {
+                      const active = settings.theme === t.id;
+                      return (
+                        <button key={t.id} onClick={() => update({ theme: t.id })} aria-label={`${t.name} theme`}
+                          className={cn('relative flex min-h-[50px] flex-col items-center justify-end gap-1 rounded-xl border-2 p-1.5 transition-transform active:scale-95', active ? 'border-[var(--accent)] shadow-md' : 'border-white/10')}
+                          style={{ background: `linear-gradient(135deg, ${t.bg}, ${t.a}33)` }}>
+                          {active && <Check size={9} className="absolute right-1 top-1 text-[var(--accent-2)]" />}
+                          <span className="h-3.5 w-3.5 rounded-full" style={{ background: `linear-gradient(135deg, ${t.a}, ${t.b})` }} />
+                          <span className="w-full truncate text-center text-[7.5px] font-bold text-[#e8ebf4]">{t.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="micro mb-1">Light themes</p>
+                  <div className="mb-3 grid grid-cols-4 gap-1.5">
+                    {lightThemes.map(t => {
+                      const active = settings.theme === t.id;
+                      return (
+                        <button key={t.id} onClick={() => update({ theme: t.id })} aria-label={`${t.name} theme`}
+                          className={cn('relative flex min-h-[50px] flex-col items-center justify-end gap-1 rounded-xl border-2 p-1.5 transition-transform active:scale-95', active ? 'border-[var(--accent)] shadow-md' : 'border-white/15')}
+                          style={{ background: `linear-gradient(135deg, ${t.surface}, ${t.a}22)` }}>
+                          {active && <Check size={9} className="absolute right-1 top-1 text-[var(--accent)]" />}
+                          <span className="h-3.5 w-3.5 rounded-full" style={{ background: `linear-gradient(135deg, ${t.a}, ${t.b})` }} />
+                          <span className="w-full truncate text-center text-[7.5px] font-bold text-[#0f172a]">{t.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="bento mb-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <span className="text-[10px] text-[var(--muted)]">See news, weather &amp; boot loader in your palette</span>
+                    <Btn small variant="soft" onClick={() => setLoadingPreview(true)}>Preview Loading Screen</Btn>
+                  </div>
+                  {loadingPreview && <NovaLoadingScreen mode="overlay" onClose={() => setLoadingPreview(false)} />}
+                </>
+              );
+            })()}
+            <div className="bento mb-2.5 p-2.5">
+              <Slider label="Font scale" value={settings.fontScale} min={80} max={130} step={5} onChange={v => update({ fontScale: v })} fmt={v => `${v}%`} />
+            </div>
+            <div className="bento divide-y divide-white/[.06] px-3 py-1">
+              <div className="flex items-center justify-between py-2"><span className="text-[11.5px] font-medium">High contrast</span><Toggle checked={settings.contrast === 'high'} onChange={v => update({ contrast: v ? 'high' : 'normal' })} label="High contrast" /></div>
+              <div className="flex items-center justify-between py-2"><span className="text-[11.5px] font-medium">Reduce motion</span><Toggle checked={settings.motion === 'reduced'} onChange={v => update({ motion: v ? 'reduced' : 'full' })} label="Reduce motion" /></div>
+              <div className="flex items-center justify-between py-2"><span className="text-[11.5px] font-medium">Haptic feedback</span><Toggle checked={settings.haptics} onChange={v => update({ haptics: v })} label="Haptics" /></div>
+              <div className="flex items-center justify-between gap-2 py-2">
+                <div>
+                  <span className="block text-[11.5px] font-semibold">Show player controls in Study mode</span>
+                  <span className="text-[9.5px] text-[var(--muted)]">Keep floating mini-player visible during study sessions</span>
+                </div>
+                <Toggle checked={settings.showPlayerInStudy} onChange={v => update({ showPlayerInStudy: v })} label="Show player in Study mode" />
+              </div>
+              {!settings.purposeLock && (
+                <div className="flex items-center justify-between gap-2 py-2">
+                  <div>
+                    <span className="block text-[11.5px] font-semibold">Study only (Academic focus mode)</span>
+                    <span className="text-[9.5px] text-[var(--muted)]">Synced with top bar: All · Study · Tools · Entertainment</span>
+                  </div>
+                  <Toggle checked={settings.contentMode === 'study'} onChange={v => update({ contentMode: v ? 'study' : 'all', focusMode: v })} label="Academic focus mode" />
+                </div>
+              )}
+            </div>
+          </Accordion>
+        </div>
+      )}
+
+      {!settings.purposeLock && showSec('modes', 'customize modes collect modules study tools entertainment all filter') && (
+        <div className="mb-2">
+          <Accordion
+            title={
+              <span className="flex items-center gap-1.5">
+                <Sliders size={13} className="text-[var(--accent-2)]" /> Customize Modes &amp; Collect Modules
+              </span>
+            }
+            defaultOpen={target === 'modes' || category === 'modes'}
+          >
+            <p className="mb-2 text-[10px] leading-relaxed text-[var(--muted)]">
+              Collect the sections you want inside Study, Tools, Entertainment, or All mode. Toggle any section below to include or hide it in that mode.
+            </p>
+            <div className="mb-2 grid grid-cols-4 gap-1">
+              {([
+                ['study', 'Study'],
+                ['tools', 'Tools'],
+                ['entertainment', 'Fun'],
+                ['all', 'All'],
+              ] as [ContentMode, string][]).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setEditMode(m)}
+                  className={cn('min-h-8 rounded-lg border text-[10px] font-bold', editMode === m ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {(() => {
+              const activeSet = resolvedModeSet(editMode, settings);
+              const customActive = Array.isArray(settings.customModes?.[editMode]);
+              const editableMods = MODULES.filter(m => m.id !== 'home' && m.id !== 'more' && m.id !== 'settings' && (!modeSearch.trim() || `${m.name} ${m.group}`.toLowerCase().includes(modeSearch.trim().toLowerCase())));
+              const toggleModule = (modId: string) => {
+                const nextSet = new Set(activeSet);
+                if (nextSet.has(modId)) nextSet.delete(modId);
+                else nextSet.add(modId);
+                update({ customModes: { ...(settings.customModes ?? {}), [editMode]: [...nextSet] } });
+              };
+              return (
+                <>
+                  <div className="mb-2 flex items-center gap-1.5">
+                    <input value={modeSearch} onChange={e => setModeSearch(e.target.value)} placeholder={`Filter modules for ${editMode}…`} aria-label="Filter mode modules" className="field flex-1 text-[11px]" />
+                    {customActive && (
+                      <Btn small onClick={() => {
+                        const copy = { ...(settings.customModes ?? {}) };
+                        delete copy[editMode];
+                        update({ customModes: copy });
+                        toast(`${editMode} mode reset to defaults`);
+                      }}>Reset</Btn>
+                    )}
+                  </div>
+                  <p className="mb-1.5 text-[9.5px] text-[var(--muted)]">{activeSet.size} sections active in <b>{editMode}</b> mode{customActive ? ' (customised)' : ' (default)'}</p>
+                  <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
+                    {editableMods.map(m => {
+                      const on = activeSet.has(m.id);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => toggleModule(m.id)}
+                          className={cn('bento flex min-h-10 w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left', on ? 'border-[var(--accent)]/40' : 'opacity-65')}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <m.icon size={14} className="shrink-0 text-[var(--accent-2)]" />
+                            <span className="truncate text-[11px] font-semibold">{m.name}</span>
+                          </span>
+                          <Chip tone={on ? 'ok' : 'warn'}>{on ? 'Included' : 'Hidden'}</Chip>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              );
+            })()}
+          </Accordion>
+        </div>
+      )}
+
+      {showSec('security', 'app lock barrier privacy pin pattern biometric fingerprint password lock auto hide') && (
+        <div className="mb-2">
+          <p className="micro mb-1.5 px-1 text-[var(--muted)]">Security &amp; Privacy</p>
+          <Accordion
+            title={
+              <span className="flex items-center gap-1.5">
+                <Lock size={13} className="text-[var(--accent-2)]" /> App Lock Barrier &amp; Privacy <Chip tone={lockCfg.enabled ? 'ok' : 'warn'}>{lockCfg.enabled ? lockCfg.kind : 'Off'}</Chip>
+              </span>
+            }
+            defaultOpen={target === 'applock' || category === 'security'}
+          >
+            <p className="mb-1.5 text-[10px] leading-relaxed text-[var(--muted)]">
+              Application access barrier using 4-digit PIN, 6-digit PIN, 3×3 pattern, mixed passcode, optional biometric gate, and single-question recovery.
+            </p>
+            <p className="mb-2 rounded-lg border border-[var(--warn)]/30 bg-[color-mix(in_srgb,var(--warn)_8%,transparent)] p-2 text-[9.5px] leading-relaxed text-[var(--warn)]">
+              {APP_LOCK_SECURITY_NOTE} {!isWebCryptoSubtleAvailable() && 'Note: WebCrypto subtle is unavailable in this insecure context; using 10,000-round JS HMAC-SHA256 fallback.'} Future upgrade path: Capacitor native Android Keystore + BiometricPrompt.
+            </p>
+            <div className="mb-2 grid grid-cols-4 gap-1">
+              {([
+                ['pattern', 'Pattern'],
+                ['pin4', '4 Digits'],
+                ['pin6', '6 Digits'],
+                ['mixed', 'Mixed'],
+              ] as [AppLockKind, string][]).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => { setLockKind(k); setLockSecret(''); setLockMsg(null); }}
+                  className={cn('min-h-8 rounded-lg border text-[10px] font-bold', lockKind === k ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            {lockKind === 'pattern' ? (
+              <div className="bento mb-2.5 p-2.5 text-center">
+                <PatternPad value={lockSecret} onChange={setLockSecret} />
+                <div className="mt-1 flex items-center justify-center gap-2">
+                  <span className="text-[9.5px] text-[var(--muted)]">{lockSecret ? `${lockSecret.split('-').length} dots selected` : 'Connect 4+ dots'}</span>
+                  {lockSecret && <button type="button" onClick={() => setLockSecret('')} className="text-[9.5px] font-bold text-[var(--accent-2)]">Clear</button>}
+                </div>
+              </div>
+            ) : (
+              <input
+                type="password"
+                inputMode={lockKind === 'mixed' ? 'text' : 'numeric'}
+                maxLength={lockKind === 'pin4' ? 4 : lockKind === 'pin6' ? 6 : 48}
+                value={lockSecret}
+                onChange={e => setLockSecret(lockKind === 'mixed' ? e.target.value : e.target.value.replace(/\D/g, ''))}
+                placeholder={lockKind === 'pin4' ? 'Enter 4-digit PIN' : lockKind === 'pin6' ? 'Enter 6-digit PIN' : 'Enter mixed passcode (letters, digits, symbols)'}
+                aria-label="New App Lock secret"
+                className="field mb-2"
+              />
+            )}
+            <label className="micro mb-1 block">Forgot-password single question</label>
+            <select value={LOCK_QUESTIONS.includes(lockQ) ? lockQ : '__custom'} onChange={e => setLockQ(e.target.value === '__custom' ? '' : e.target.value)} className="field mb-1.5" aria-label="Preset recovery question">
+              {LOCK_QUESTIONS.map(q => <option key={q} value={q}>{q}</option>)}
+              <option value="__custom">Write my own custom question…</option>
+            </select>
+            {!LOCK_QUESTIONS.includes(lockQ) && (
+              <input value={lockQ} onChange={e => setLockQ(e.target.value)} placeholder="Type your single recovery question…" aria-label="Custom recovery question" className="field mb-1.5" />
+            )}
+            <input value={lockA} onChange={e => setLockA(e.target.value)} placeholder="Single recovery answer (required if forgotten)" aria-label="Recovery question answer" className="field mb-2.5" />
+            <div className="bento mb-2.5 divide-y divide-white/[.06] px-3 py-1">
+              <div className="flex items-center justify-between gap-2 py-2">
+                <div>
+                  <span className="flex items-center gap-1 text-[11px] font-semibold"><Fingerprint size={13} className="text-[var(--accent-2)]" /> Fingerprint / Biometric unlock</span>
+                  <span className="text-[9px] text-[var(--muted)]">{bioAvail ? 'Hardware platform biometric supported on this device' : 'Unavailable in this WebView — PIN/Pattern stays primary'}</span>
+                </div>
+                <Btn
+                  small
+                  disabled={!bioAvail || !lockCfg.enabled}
+                  onClick={async () => {
+                    if (lockCfg.biometricEnabled) {
+                      setLockCfg(updateAppLockOptions({ biometricEnabled: false, biometricCredId: undefined }));
+                      toast('Fingerprint unlock disabled');
+                      return;
+                    }
+                    const r = await registerBiometricCredential(settings.name);
+                    if (r.ok && r.credId) {
+                      setLockCfg(updateAppLockOptions({ biometricEnabled: true, biometricCredId: r.credId, biometricMethod: r.method }));
+                      toast('Fingerprint enrolled');
+                    } else {
+                      setLockMsg(r.error ?? 'Could not enrol fingerprint.');
+                    }
+                  }}
+                >
+                  {lockCfg.biometricEnabled ? 'Disable Bio' : 'Enrol'}
+                </Btn>
+              </div>
+              {lockCfg.enabled && (
+                <div className="flex items-center justify-between py-2">
+                  <span className="text-[11px]">Auto-lock when hiding / switching apps</span>
+                  <Toggle checked={lockCfg.autoLockOnHide} onChange={v => setLockCfg(updateAppLockOptions({ autoLockOnHide: v }))} label="Auto-lock on hide" />
+                </div>
+              )}
+            </div>
+            {lockMsg && <p className="mb-2 text-[10.5px] font-semibold text-[var(--warn)]">{lockMsg}</p>}
+            <div className="flex flex-wrap gap-2">
+              <Btn
+                variant="grad"
+                className="flex-1"
+                onClick={async () => {
+                  const r = await saveAppLock({ kind: lockKind, secret: lockSecret, question: lockQ, answer: lockA, biometricEnabled: lockCfg.biometricEnabled, biometricCredId: lockCfg.biometricCredId, biometricMethod: lockCfg.biometricMethod, autoLockOnHide: lockCfg.autoLockOnHide });
+                  if (!r.ok) { setLockMsg(r.error ?? 'Could not enable App Lock'); return; }
+                  setLockSecret(''); setLockA(''); setLockMsg('App Lock saved cleanly on device.');
+                  setLockCfg(getAppLock());
+                  toast('App Lock active', { body: 'Single recovery question saved.' });
+                }}
+              >
+                {lockCfg.enabled ? 'Update Lock' : 'Enable App Lock'}
+              </Btn>
+              {lockCfg.enabled && (
+                <>
+                  <Btn small onClick={() => window.dispatchEvent(new CustomEvent('nova:lock-now'))}>Lock now</Btn>
+                  <Btn small variant="danger" onClick={() => { disableAppLock(); setLockCfg(getAppLock()); setLockMsg('App Lock turned off.'); }}>Turn off</Btn>
+                </>
+              )}
+            </div>
+          </Accordion>
+        </div>
+      )}
+
+      {showSec('labs', 'experimental lab swipe wake lock radar battery lite ruler zen dyslexia compact scratchpad sound') && (
+        <div className="mb-2">
+          <p className="micro mb-1.5 px-1 text-[var(--muted)]">Smart Engine &amp; Labs</p>
+          <SettingsExperimentsSection
+            defaultOpen={target === 'experimental' || category === 'labs'}
+            exp={exp}
+            updateExp={updateExp}
+            persistInfo={persistInfo}
+            setPersistInfo={setPersistInfo}
+            checkpoint={checkpoint}
+            setCheckpoint={setCheckpoint}
+            setSettingsState={setSettingsState}
+            setReminders={setReminders}
+          />
+        </div>
+      )}
+
+      {showSec('reminders', 'reminder engine notifications smart nudges ics calendar interests battery trigger exam season') && (
+        <div className="mb-2">
+          <SettingsNotificationsSection
+            defaultOpen={target === 'reminders' || category === 'reminders'}
+            bridge={bridge}
+            setBridge={setBridge}
+            reminders={reminders}
+            setReminders={setReminders}
+            remTitle={remTitle}
+            setRemTitle={setRemTitle}
+            remMin={remMin}
+            setRemMin={setRemMin}
+            remUrg={remUrg}
+            setRemUrg={setRemUrg}
+            remModule={remModule}
+            setRemModule={setRemModule}
+            scheduleTest={scheduleTest}
+            nudgePrefs={nudgePrefs}
+            setNudgePrefs={setNudgePrefs}
+            eventTriggers={eventTriggers}
+            setEventTriggers={setEventTriggers}
+            batInfo={batInfo}
+            customBatPct={customBatPct}
+            setCustomBatPct={setCustomBatPct}
+            customBatMode={customBatMode}
+            setCustomBatMode={setCustomBatMode}
+            interestTick={interestTick}
+            setInterestTick={setInterestTick}
+          />
+        </div>
+      )}
+
+      {showSec('backup', 'backup restore export import passphrase aes checksum storage quota indexeddb overwrite clear data') && (
+        <div className="mb-2">
+          <p className="micro mb-1.5 px-1 text-[var(--muted)]">Data, Backups &amp; Recovery</p>
+          <SettingsBackupSection
+            defaultOpen={target === 'backup' || category === 'backup'}
+            settings={settings}
+            setSettingsState={setSettingsState}
+            setReminders={setReminders}
+            avatarUrl={avatarUrl}
+            backupPass={backupPass}
+            setBackupPass={setBackupPass}
+            idbInfo={idbInfo}
+            setIdbInfo={setIdbInfo}
+            storageSafety={storageSafety}
+            setStorageSafety={setStorageSafety}
+            preRestore={preRestore}
+            setPreRestore={setPreRestore}
+            backupStatus={backupStatus}
+            setBackupStatus={setBackupStatus}
+            backupPreview={backupPreview}
+            setBackupPreview={setBackupPreview}
+            setConfirmClear={setConfirmClear}
+          />
+        </div>
+      )}
+
+      {showSec('about', 'about nova whats new v11.50 built by sami architecture release notes') && (
+        <div className="mb-2">
+          <p className="micro mb-1.5 px-1 text-[var(--muted)]">System Info &amp; Release Notes</p>
+          <div className="space-y-2">
+            <Accordion
+              title={
+                <span className="flex items-center gap-1.5">
+                  <Sparkles size={13} className="text-[var(--accent-2)]" /> What’s new in v11.50
+                </span>
+              }
+              defaultOpen={category === 'about'}
+            >
+              <ul className="space-y-1.5 text-[11px] leading-relaxed">
+                <li>• <b>NOVA Team · Built by Sami · v11.50 Reliability &amp; Speed:</b> Batched IndexedDB hydration, instant Settings/Search caching, SW timeout fallback, background YouTube Audio Keepalive (MediaSession + auto-resume when minimized), and backup file overwrite controls.</li>
+                <li>• <b>Academic Provenance &amp; HSSC-II Focus:</b> Complete Class 12 ICS curriculum with FBISE blueprints, SLO mastery, KaTeX math formulas, and Urdu (`اردو`) support inside Quran &amp; Islamic Studies.</li>
+                <li>• <b>Backup &amp; Network Clarity:</b> Complete offline state backup (user profile, custom YT playlists, study progress, notes, attachments &amp; AES-256-GCM encryption).</li>
+              </ul>
+            </Accordion>
+
+            <Accordion
+              title={
+                <span className="flex items-center gap-1.5">
+                  <Info size={13} className="text-[var(--accent-2)]" /> About NOVA ✦
+                </span>
+              }
+              defaultOpen={category === 'about'}
+            >
+              <div className="space-y-1.5 text-[10.5px] leading-relaxed text-[var(--muted)]">
+                <p><b className="text-[var(--ink)]">NOVA ✦</b> — Everything you need. Nothing you don’t. <span className="font-semibold text-[var(--accent-2)]">· NOVA Team · Built by Sami</span></p>
+                <p>v{(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')} · Maintained by the NOVA Team (Built by Sami) · Schema v{NOVA_SCHEMA_VERSION} · {MODULES.length} modules · single-file build · no NOVA account or cloud tracking, no cookies, no analytics, no ads. Optional online features route through our centralized client to disclosed third-party providers (Open-Meteo, Wikipedia, RSS2JSON, USGS, WhereTheISS, ipify, and Cloudflare DoH). Core study content and tools run locally.</p>
+                <p>Extending NOVA? See <code className="text-[var(--accent-2)]">APP-ARCHITECTURE.md</code> and <code className="text-[var(--accent-2)]">AGENT.md</code> in the repo for the module registry, storage keys, and additive data-pack patterns.</p>
+                <p>Storage: {storageBlocked() ? <span className="text-[var(--warn)]">A localStorage write failed in this session. New changes may be held in memory; older saved data may still exist on this device, so export any available backup before clearing app data.</span> : 'localStorage (nova_*) + IndexedDB (datasets, media & profile picture), stored on this device. Online providers process requests according to their own policies.'}</p>
+              </div>
+            </Accordion>
+          </div>
+        </div>
+      )}
+
+      <p className="pt-2 text-center text-[9.5px] font-semibold tracking-wider text-[var(--muted)]">NOVA ✦ v11.50 · NOVA Team · Built by Sami</p>
 
       <Modal open={confirmClear} onClose={() => setConfirmClear(false)} title="Clear all NOVA data?">
         <p className="mb-3 text-[11.5px] leading-relaxed text-[var(--muted)]">This deletes every nova_* key and all stored media on this device. XP, cards, notes, results — everything. Export a backup first if there is anything you love.</p>

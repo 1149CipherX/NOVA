@@ -425,4 +425,25 @@ if (!subRestoreRes.ok || subRestoreRes.filesRestored !== 1 || importedSubjectFil
   throw new Error(`Expanded subject/reader backup restore failed: ${JSON.stringify(subRestoreRes)}`);
 }
 
+// Profile user name, YouTube custom playlists, date sheet, stickies, reminders, and VFS backup round-trip
+storage.saveSettings({ ...storage.getSettings(), name: 'Sami Khan', bio: 'HSSC-II ICS · Topper', theme: 'aurora' });
+storage.lsSet('nova_yt_playlists', [{ id: 'PLcustomFocus01', title: 'Sami Focus Mix', vibe: 'Custom', url: 'https://music.youtube.com/playlist?list=PLcustomFocus01', custom: true }]);
+storage.lsSet('nova_datesheet', [{ id: 'ds1', subject: 'Physics', date: '2027-05-18' }]);
+storage.lsSet('nova_stickies', [{ id: 'st1', text: 'Revise integration' }]);
+storage.lsSet('nova_vfs', { '/home/student/goals.txt': { type: 'file', content: 'Study well' } });
+const fullUserRaw = await storage.exportSecureBackup();
+const fullUserInsp = await storage.inspectBackup(fullUserRaw);
+if (!fullUserInsp.ok || fullUserInsp.ownerName !== 'Sami Khan' || fullUserInsp.themeId !== 'aurora' || fullUserInsp.quantitative?.ytPlaylists !== 1 || !fullUserInsp.ytPlaylistsPreview?.includes('Sami Focus Mix')) {
+  throw new Error(`User profile or YT playlists missing from backup inspection: ${JSON.stringify(fullUserInsp)}`);
+}
+storage.saveSettings({ ...storage.getSettings(), name: 'Changed Name', theme: 'nebula' });
+storage.lsSet('nova_yt_playlists', []);
+const restoredFullUser = await storage.importSecureBackup(fullUserRaw);
+if (!restoredFullUser.ok || storage.getSettings().name !== 'Sami Khan' || storage.lsGet('nova_yt_playlists', [])[0]?.title !== 'Sami Focus Mix' || storage.lsGet('nova_datesheet', []).length !== 1) {
+  throw new Error(`Profile user name / YT playlist restore failed: ${JSON.stringify(restoredFullUser)}`);
+}
+if (storage.importBackup(signBackup(4, { nova_yt_playlists: [{ id: 'ok', title: 'bad url', url: 'javascript:alert(1)' }] })).ok) {
+  throw new Error('Unsafe URL inside nova_yt_playlists was accepted');
+}
+
 console.log(`Storage smoke tests passed (${events.length} change events, including pre-read file limit, durable snapshot verification, Life OS audio & Subject file backup sync, IDB failure recovery, quota-safe restore, backup inspect, schema v1-v4 migration, and oversized/corrupted rejection).`);

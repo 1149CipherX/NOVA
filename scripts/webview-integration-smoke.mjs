@@ -50,12 +50,14 @@ try {
     };
   });
 
-  // 1. Fresh user -> First-run Onboarding + 2.5s Startup Loading Screen + Cold-Start Telemetry + Graphical Quick Dock
+  // 1. Fresh user -> First-run Onboarding + Startup Loading Screen + Cold-Start Telemetry + Graphical Quick Dock
   const navStart = Date.now();
-  await page.goto('http://127.0.0.1:4599/');
-  await page.waitForSelector('#boot', { state: 'detached', timeout: 8000 });
+  await page.goto('http://127.0.0.1:4599/', { waitUntil: 'domcontentloaded' });
+  await Promise.all([
+    page.waitForSelector('#boot', { state: 'detached', timeout: 8000 }),
+    page.getByText(/NOVA ✦ Starting Up/i).waitFor({ timeout: 5000 }),
+  ]);
   const bootMs = Date.now() - navStart;
-  await page.getByText(/NOVA ✦ Starting Up/i).waitFor({ timeout: 2000 });
   await page.getByText(/NOVA ✦ Starting Up/i).waitFor({ state: 'detached', timeout: 5000 });
   const heapMb = await page.evaluate(() => {
     const used = performance?.memory?.usedJSHeapSize;
@@ -636,6 +638,12 @@ try {
   await page.evaluate(() => { location.hash = 'browser'; });
   await page.getByRole('button', { name: 'DuckDuckGo' }).click();
   await page.getByRole('button', { name: /Custom Tab/i }).click();
+  await page.evaluate(() => { location.hash = 'settings'; });
+  await page.getByRole('button', { name: 'Edit profile', exact: true }).click();
+  await page.getByLabel('Settings user name').fill('Sami Test');
+  await page.getByRole('button', { name: /Save profile/i }).click();
+  await page.waitForTimeout(100);
+  assert.ok(/Sami Test/.test(await page.evaluate(() => document.body.innerText)), 'Settings inline profile editor did not update user name');
   await page.evaluate(() => { location.hash = 'settings/backup'; });
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await page.getByRole('button', { name: /Save On Device \(Documents \/ NOVA\)/i }).click();
@@ -645,6 +653,9 @@ try {
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await page.getByRole('button', { name: /Save On Device \(Documents \/ NOVA\)/i }).click();
   await page.waitForTimeout(200);
+  // Verify Backup inventory card shows user name and YT Custom Playlists summary
+  const backupInventoryText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Sami Test/.test(backupInventoryText) && /YT Custom Playlists/i.test(backupInventoryText), 'Backup summary card missing User Name or YT Custom Playlists breakdown');
   const capRes = await page.evaluate(() => window.__capCalls);
   assert.ok(capRes.privacy.includes(true), 'PrivacyScreen.enable did not fire on toggle');
   assert.ok(capRes.statusBg.length > 0, 'StatusBar.setBackgroundColor did not sync theme');
