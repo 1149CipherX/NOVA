@@ -1619,7 +1619,22 @@ export function resetStudioPrefs(): StudioPrefs {
   return DEFAULT_STUDIO_PREFS;
 }
 
+let lastSettingsRaw: string | null | undefined = undefined;
+let cachedSettingsObj: NovaSettings | null = null;
+
 export function getSettings(): NovaSettings {
+  let rawStr: string | null = null;
+  if (lsBroken || offloadedKeys.has('nova_settings')) {
+    rawStr = mem.get('nova_settings') ?? null;
+  } else {
+    try { rawStr = localStorage.getItem('nova_settings'); } catch { rawStr = mem.get('nova_settings') ?? null; }
+  }
+  if (rawStr != null && rawStr === lastSettingsRaw && cachedSettingsObj) {
+    return {
+      ...cachedSettingsObj,
+      experimental: { ...cachedSettingsObj.experimental },
+    };
+  }
   const raw = lsGet<Partial<NovaSettings>>('nova_settings', {});
   const merged = {
     ...DEFAULT_SETTINGS,
@@ -1627,7 +1642,13 @@ export function getSettings(): NovaSettings {
     experimental: { ...DEFAULT_EXPERIMENTAL, ...(raw.experimental ?? {}) },
   };
   const mode = effectiveContentMode(merged);
-  return { ...merged, contentMode: mode, focusMode: mode === 'study' };
+  const resolved: NovaSettings = { ...merged, contentMode: mode, focusMode: mode === 'study' };
+  lastSettingsRaw = rawStr;
+  cachedSettingsObj = resolved;
+  return {
+    ...resolved,
+    experimental: { ...resolved.experimental },
+  };
 }
 export function saveSettings(s: NovaSettings) {
   const prev = getSettings();

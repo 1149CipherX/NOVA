@@ -31,6 +31,9 @@ export interface SearchDocument {
   kind: SearchKind;
   module: string;
   target?: string;
+  _titleLc?: string;
+  _detailLc?: string;
+  _bodyLc?: string;
 }
 export interface SearchResult extends SearchDocument { score: number }
 export interface SearchAction { id: string; title: string; detail: string; module: string; target?: string }
@@ -55,18 +58,27 @@ function recordTitle(record: unknown, fallback: string): string {
   }
   return fallback;
 }
+function withLc(doc: SearchDocument): SearchDocument {
+  doc._titleLc = doc.title.toLowerCase();
+  doc._detailLc = doc.detail.toLowerCase();
+  doc._bodyLc = doc.body.toLowerCase();
+  return doc;
+}
+
 function addRecords(out: SearchDocument[], module: string, kind: string, records: unknown[], limit = 250) {
   records.slice(0, limit).forEach((record, index) => {
     const title = recordTitle(record, `${kind} ${index + 1}`);
     const body = strings(record).join(' ');
     if (!body.trim()) return;
-    out.push({ id: `${module}:${kind}:${index}`, title, detail: `${kind} · ${module}`, body, kind: 'content', module });
+    out.push(withLc({ id: `${module}:${kind}:${index}`, title, detail: `${kind} · ${module}`, body, kind: 'content', module }));
   });
 }
 
-/** Build a fresh, local-only index. No content is uploaded or sent anywhere. */
-export function buildSearchIndex(): SearchDocument[] {
-  const docs: SearchDocument[] = MODULES.map(m => ({
+let cachedStaticDocs: SearchDocument[] | null = null;
+
+function getStaticCatalogDocs(): SearchDocument[] {
+  if (cachedStaticDocs) return cachedStaticDocs;
+  const docs: SearchDocument[] = MODULES.map(m => withLc({
     id: `module:${m.id}`, title: m.name, detail: `${m.group} · ${m.desc}`, body: `${m.name} ${m.group} ${m.desc}`, kind: 'module', module: m.id,
   }));
   addRecords(docs, 'books', 'Book', BOOKS as unknown[], 250);
@@ -84,7 +96,7 @@ export function buildSearchIndex(): SearchDocument[] {
   addRecords(docs, 'pythonlab', 'Python exercise', PY_EXERCISES as unknown[], 300);
   addRecords(docs, 'subjects', 'Study subject', SUBJECTS as unknown[], 100);
   for (const [subId, items] of Object.entries(SOLVED_ANSWERS)) {
-    items.forEach((it, i) => docs.push({
+    items.forEach((it, i) => docs.push(withLc({
       id: `solved:${subId}:${i}`,
       title: it.title,
       detail: `Solved Answer · ${subId.toUpperCase()}`,
@@ -92,7 +104,7 @@ export function buildSearchIndex(): SearchDocument[] {
       kind: 'content',
       module: 'subjects',
       target: subId,
-    }));
+    })));
   }
   addRecords(docs, 'gk', 'General Knowledge', GK_ITEMS as unknown[], 200);
   addRecords(docs, 'gk', 'Capital & Currency', GK_CAPITALS as unknown[], 150);
@@ -109,17 +121,24 @@ export function buildSearchIndex(): SearchDocument[] {
   addRecords(docs, 'learningpaths', 'Learning Path', LEARNING_PATHS as unknown[], 50);
   addRecords(docs, 'skills', 'Skill Track', SKILL_TRACKS as unknown[], 50);
   addRecords(docs, 'lingua', 'Language', LINGUA_LANGUAGES as unknown[], 50);
+  cachedStaticDocs = docs;
+  return docs;
+}
+
+/** Build a fresh, local-only index using cached static records + live user notes. */
+export function buildSearchIndex(): SearchDocument[] {
+  const docs: SearchDocument[] = [...getStaticCatalogDocs()];
 
   const notes = lsGet<Array<{ id?: string; kind?: string; text?: string; items?: Array<{ t?: string; done?: boolean }>; pinned?: boolean }>>('nova_stickies', []);
   notes.forEach((note, index) => {
     const body = [note.text ?? '', ...(note.items ?? []).map(item => item.t ?? '')].join(' ');
     if (!body.trim()) return;
-    docs.push({ id: `note:${note.id ?? index}`, title: body.trim().split(/\s+/).slice(0, 8).join(' '), detail: `${note.kind === 'todo' ? 'Checklist' : 'Sticky note'}${note.pinned ? ' · Pinned' : ''}`, body, kind: 'note', module: 'notes', target: note.id ? `search-note:${note.id}` : undefined });
+    docs.push(withLc({ id: `note:${note.id ?? index}`, title: body.trim().split(/\s+/).slice(0, 8).join(' '), detail: `${note.kind === 'todo' ? 'Checklist' : 'Sticky note'}${note.pinned ? ' · Pinned' : ''}`, body, kind: 'note', module: 'notes', target: note.id ? `search-note:${note.id}` : undefined }));
   });
 
   const subFiles = lsGet<Array<{ id: string; subjectId: string; heading: string; note?: string; fileName: string }>>('nova_subject_files', []);
   subFiles.forEach((f) => {
-    docs.push({
+    docs.push(withLc({
       id: `subfile:${f.id}`,
       title: f.heading,
       detail: `Subject File (${f.subjectId.toUpperCase()}) · ${f.fileName}`,
@@ -127,28 +146,28 @@ export function buildSearchIndex(): SearchDocument[] {
       kind: 'note',
       module: 'subjects',
       target: f.subjectId,
-    });
+    }));
   });
 
   const lifeOs = lsGet<{ notes?: Array<{ id?: string; title?: string; body?: string; category?: string }> }>('nova_life_os_v1', {});
   (lifeOs.notes ?? []).forEach((n, i) => {
     if (!n.title && !n.body) return;
-    docs.push({
+    docs.push(withLc({
       id: `lifenote:${n.id ?? i}`,
       title: n.title || 'Milestone note',
       detail: `Life OS · ${n.category ?? 'Milestone'}`,
       body: `${n.title ?? ''} ${n.body ?? ''} ${n.category ?? ''}`,
       kind: 'note',
       module: 'lifeos',
-    });
+    }));
   });
   return docs;
 }
 
 function scoreDocument(doc: SearchDocument, terms: string[]): number {
-  const title = doc.title.toLocaleLowerCase();
-  const detail = doc.detail.toLocaleLowerCase();
-  const body = doc.body.toLocaleLowerCase();
+  const title = doc._titleLc ?? doc.title.toLowerCase();
+  const detail = doc._detailLc ?? doc.detail.toLowerCase();
+  const body = doc._bodyLc ?? doc.body.toLowerCase();
   let score = 0;
   let matchedTerms = 0;
   for (const term of terms) {
@@ -167,13 +186,16 @@ function scoreDocument(doc: SearchDocument, terms: string[]): number {
   return score;
 }
 export function searchIndex(index: SearchDocument[], query: string, kind?: SearchKind | 'all', limit = 40): SearchResult[] {
-  const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
-  return index.filter(doc => kind === undefined || kind === 'all' || doc.kind === kind)
-    .map(doc => ({ ...doc, score: scoreDocument(doc, terms) }))
-    .filter(doc => doc.score > 0)
-    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
-    .slice(0, limit);
+  const results: SearchResult[] = [];
+  for (const doc of index) {
+    if (kind !== undefined && kind !== 'all' && doc.kind !== kind) continue;
+    const score = scoreDocument(doc, terms);
+    if (score > 0) results.push({ ...doc, score });
+  }
+  results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+  return results.slice(0, limit);
 }
 export function getRecentSearches(): string[] { return lsGet<string[]>(RECENT_KEY, []).slice(0, MAX_RECENT); }
 export function rememberSearch(query: string): void {

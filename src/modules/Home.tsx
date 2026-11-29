@@ -93,6 +93,29 @@ export default function Home({ onNavigate }: ModuleProps) {
   const due = useMemo(() => dueCards(cards).length, [cards]);
   const examDays = daysUntil(settings.examDate);
   const todayQuest = questHistory[dayKey()];
+  const smartPrescription = useMemo(
+    () => (settings.experimental?.smartWeakRadar !== false ? computeSmartStudyPrescription() : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [examResults, examMistakes, cards, settings.examDate, settings.experimental?.smartWeakRadar],
+  );
+  const usageAndInterest = useMemo(() => {
+    if (settings.experimental?.adaptiveHomeFeed === false) return null;
+    const insights = computeUsageInsights(settings.contentMode, settings);
+    const savedIds = lsGet<string[]>(SAVED_KEY, []);
+    const savedThemes = [
+      ...QUOTES.filter(q => savedIds.includes(q.id)).map(q => q.theme),
+      ...FACTS.filter(f => savedIds.includes(f.id)).map(f => f.topic),
+    ];
+    return { insights, iSnap: getInterestSnapshot(savedThemes) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings, last]);
+  const challengeData = useMemo(() => {
+    if (settings.experimental?.novaChallenges === false) return null;
+    return {
+      guard: runStreakGuardianCheck(false),
+      candidates: Array.from({ length: 14 }, (_, offset) => pickNovaChallenge(challengeShift + offset)),
+    };
+  }, [challengeShift, settings.experimental?.novaChallenges]);
   const nextPath = useMemo(() => LEARNING_PATHS.find(path => !pathProgress[path.id]?.passed), [pathProgress]);
   const nextPathProgress = nextPath ? pathProgress[nextPath.id] : undefined;
   const nextStepIndex = nextPath ? nextPath.steps.findIndex((_, index) => !(nextPathProgress?.completedSteps ?? []).includes(index)) : -1;
@@ -412,9 +435,8 @@ export default function Home({ onNavigate }: ModuleProps) {
 
       {mode !== 'entertainment' && mode !== 'tools' && (isVisible('planner') || isVisible('lifeos') || isVisible('system')) && <DailyBriefing onNavigate={onNavigate} />}
 
-      {settings.experimental?.novaChallenges !== false && (() => {
-        const guard = runStreakGuardianCheck(false);
-        const challengeCandidates = Array.from({ length: 14 }, (_, offset) => pickNovaChallenge(challengeShift + offset));
+      {settings.experimental?.novaChallenges !== false && challengeData && (() => {
+        const { guard, candidates: challengeCandidates } = challengeData;
         const visibleChallenges = challengeCandidates.filter(c => isVisible(c.moduleId));
         const uniqueVisible = visibleChallenges.filter((c, idx, arr) => arr.findIndex(x => x.id === c.id) === idx);
         const challenge = uniqueVisible[0] ?? (!settings.purposeLock ? challengeCandidates[0] : null);
@@ -555,15 +577,9 @@ export default function Home({ onNavigate }: ModuleProps) {
       {/* Quote · fact · term of the day (shown in Study & All modes) */}
       {(mode === 'study' || mode === 'all') && isVisible('inspire') && <DailyInspire onOpen={() => onNavigate('inspire')} onNavigate={onNavigate} />}
 
-      {settings.experimental?.adaptiveHomeFeed !== false && (() => {
-        const insights = computeUsageInsights(mode, settings);
+      {settings.experimental?.adaptiveHomeFeed !== false && usageAndInterest && (() => {
+        const { insights, iSnap } = usageAndInterest;
         const visibleSuggestions = insights.suggestions.filter(s => isVisible(s.id));
-        const savedIds = lsGet<string[]>(SAVED_KEY, []);
-        const savedThemes = [
-          ...QUOTES.filter(q => savedIds.includes(q.id)).map(q => q.theme),
-          ...FACTS.filter(f => savedIds.includes(f.id)).map(f => f.topic),
-        ];
-        const iSnap = getInterestSnapshot(savedThemes);
         const topInterests = iSnap.ranked.filter(r => r.score > 0 && isVisible(r.moduleId)).slice(0, 3);
         if (visibleSuggestions.length === 0 && topInterests.length === 0) return null;
         return (
@@ -615,8 +631,8 @@ export default function Home({ onNavigate }: ModuleProps) {
         );
       })()}
 
-      {mode !== 'entertainment' && mode !== 'tools' && (isVisible('examprep') || isVisible('subjects')) && settings.experimental?.smartWeakRadar !== false && (() => {
-        const rx = computeSmartStudyPrescription();
+      {mode !== 'entertainment' && mode !== 'tools' && (isVisible('examprep') || isVisible('subjects')) && settings.experimental?.smartWeakRadar !== false && smartPrescription && (() => {
+        const rx = smartPrescription;
         const visibleRecs = rx.recommendations.filter(rec => isVisible(rec.module)).slice(0, 2);
         const showTopAction = isVisible(rx.topAction.module);
         const showWeak = isVisible('subjects') && weakRadar.length > 0;

@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react';
 import { Shell } from '@/components/Shell';
+import HomeModule from '@/modules/Home';
 import { AppLockGate } from '@/components/AppLockGate';
 import { NovaLoadingScreen } from '@/components/LoadingScreen';
 import type { ModuleProps } from '@/components/ui';
@@ -19,69 +20,73 @@ import { applySettings, getSettings, lsGet, lsSet, runMigrations, saveSettings, 
 import { uid } from '@/lib/utils';
 
 type Lazy = LazyExoticComponent<ComponentType<ModuleProps>>;
-const L = (p: Promise<Record<string, unknown>>, name?: string): Lazy =>
-  lazy(() => p.then(m => ({ default: (name ? m[name] : m.default) as ComponentType<ModuleProps> })));
+const retryImport = <T,>(loader: () => Promise<T>): Promise<T> =>
+  loader().catch(() => new Promise<T>((resolve, reject) => {
+    window.setTimeout(() => { loader().then(resolve, reject); }, 120);
+  }));
+const L = (loader: () => Promise<Record<string, unknown>>, name?: string): Lazy =>
+  lazy(() => retryImport(loader).then(m => ({ default: (name ? m[name] : m.default) as ComponentType<ModuleProps> })));
 
 const REGISTRY: Record<string, Lazy> = {
-  home: L(import('@/modules/Home')),
-  customize: L(import('@/modules/Customize'), 'Customize'),
-  planner: L(import('@/modules/Planner')),
-  examprep: L(import('@/modules/ExamPrep')),
-  skills: L(import('@/modules/SkillsLab')),
-  graphexplainer: L(import('@/modules/GraphExplainer')),
-  typing: L(import('@/modules/TypingTutor')),
-  review: L(import('@/modules/Review')),
-  subjects: L(import('@/modules/Subjects')),
-  studylibrary: L(import('@/modules/StudyLibrary')),
-  exam: L(import('@/modules/Exam')),
-  english: L(import('@/modules/EnglishLab'), 'EnglishLab'),
-  lingua: L(import('@/modules/Lingua')),
-  studyhub: L(import('@/modules/StudyExtra'), 'StudyHub'),
-  mathlab: L(import('@/modules/StudyExtra'), 'MathLab'),
-  physicslab: L(import('@/modules/PhysicsLab'), 'PhysicsLab'),
-  speedcalc: L(import('@/modules/StudyExtra'), 'SpeedCalc'),
-  formulas: L(import('@/modules/StudyExtra'), 'FormulaVault'),
-  cyber: L(import('@/modules/Reference'), 'CyberHub'),
-  ethics: L(import('@/modules/Reference'), 'EthicsLegal'),
-  psych: L(import('@/modules/Reference'), 'PsychLab'),
-  chess: L(import('@/modules/Chess')),
-  ludo: L(import('@/modules/BoardGames'), 'Ludo'),
-  arcade: L(import('@/modules/BoardGames'), 'Arcade'),
-  arroxy: L(import('@/modules/ToolsA'), 'Arroxy'),
-  terminal: L(import('@/modules/ToolsA'), 'Terminal'),
-  notes: L(import('@/modules/ToolsA'), 'StickyNotes'),
-  qr: L(import('@/modules/ToolsA'), 'QRStudio'),
-  image: L(import('@/modules/ToolsA'), 'ImageInspector'),
-  docs: L(import('@/modules/ToolsB'), 'DocStudio'),
-  network: L(import('@/modules/ToolsB'), 'NetworkTools'),
-  pythonlab: L(import('@/modules/ToolsB'), 'PythonLab'),
-  toolbox: L(import('@/modules/ToolsC'), 'Toolbox'),
-  media: L(import('@/modules/SystemA'), 'MediaPlayer'),
-  browser: L(import('@/modules/Browser')),
-  worlddesk: L(import('@/modules/WorldDesk')),
-  future: L(import('@/modules/SystemA'), 'FuturePath'),
-  health: L(import('@/modules/SystemA'), 'Health'),
-  system: L(import('@/modules/SystemB'), 'SystemHabits'),
-  earth: L(import('@/modules/LiveEarth'), 'LiveEarth'),
-  links: L(import('@/modules/SystemB'), 'UsefulLinks'),
-  settings: L(import('@/modules/SystemB'), 'SettingsModule'),
-  quran: L(import('@/modules/Faith')),
-  mapvault: L(import('@/modules/MapVault'), 'MapVault'),
-  books: L(import('@/modules/Books'), 'Books'),
-  quickquiz: L(import('@/modules/QuickQuiz'), 'QuickQuiz'),
-  dailyquest: L(import('@/modules/DailyQuest')),
-  learningpaths: L(import('@/modules/LearningPaths')),
-  lifeos: L(import('@/modules/LifeOS')),
-  inspire: L(import('@/modules/FactsQuotes')),
-  brainteasers: L(import('@/modules/BrainTeasers')),
-  achievements: L(import('@/modules/Achievements')),
-  glossary: L(import('@/modules/Glossary'), 'Glossary'),
-  timelines: L(import('@/modules/Timelines'), 'Timelines'),
-  writinglab: L(import('@/modules/WritingLab'), 'WritingLab'),
-  careers: L(import('@/modules/Careers'), 'Careers'),
-  gk: L(import('@/modules/GeneralKnowledge')),
-  worldmap: L(import('@/modules/WorldMap')),
-  more: L(import('@/modules/More')),
+  home: L(() => Promise.resolve({ default: HomeModule } as unknown as Record<string, unknown>)),
+  customize: L(() => import('@/modules/Customize'), 'Customize'),
+  planner: L(() => import('@/modules/Planner')),
+  examprep: L(() => import('@/modules/ExamPrep')),
+  skills: L(() => import('@/modules/SkillsLab')),
+  graphexplainer: L(() => import('@/modules/GraphExplainer')),
+  typing: L(() => import('@/modules/TypingTutor')),
+  review: L(() => import('@/modules/Review')),
+  subjects: L(() => import('@/modules/Subjects')),
+  studylibrary: L(() => import('@/modules/StudyLibrary')),
+  exam: L(() => import('@/modules/Exam')),
+  english: L(() => import('@/modules/EnglishLab'), 'EnglishLab'),
+  lingua: L(() => import('@/modules/Lingua')),
+  studyhub: L(() => import('@/modules/StudyExtra'), 'StudyHub'),
+  mathlab: L(() => import('@/modules/StudyExtra'), 'MathLab'),
+  physicslab: L(() => import('@/modules/PhysicsLab'), 'PhysicsLab'),
+  speedcalc: L(() => import('@/modules/StudyExtra'), 'SpeedCalc'),
+  formulas: L(() => import('@/modules/StudyExtra'), 'FormulaVault'),
+  cyber: L(() => import('@/modules/Reference'), 'CyberHub'),
+  ethics: L(() => import('@/modules/Reference'), 'EthicsLegal'),
+  psych: L(() => import('@/modules/Reference'), 'PsychLab'),
+  chess: L(() => import('@/modules/Chess')),
+  ludo: L(() => import('@/modules/BoardGames'), 'Ludo'),
+  arcade: L(() => import('@/modules/BoardGames'), 'Arcade'),
+  arroxy: L(() => import('@/modules/ToolsA'), 'Arroxy'),
+  terminal: L(() => import('@/modules/ToolsA'), 'Terminal'),
+  notes: L(() => import('@/modules/ToolsA'), 'StickyNotes'),
+  qr: L(() => import('@/modules/ToolsA'), 'QRStudio'),
+  image: L(() => import('@/modules/ToolsA'), 'ImageInspector'),
+  docs: L(() => import('@/modules/ToolsB'), 'DocStudio'),
+  network: L(() => import('@/modules/ToolsB'), 'NetworkTools'),
+  pythonlab: L(() => import('@/modules/ToolsB'), 'PythonLab'),
+  toolbox: L(() => import('@/modules/ToolsC'), 'Toolbox'),
+  media: L(() => import('@/modules/SystemA'), 'MediaPlayer'),
+  browser: L(() => import('@/modules/Browser')),
+  worlddesk: L(() => import('@/modules/WorldDesk')),
+  future: L(() => import('@/modules/SystemA'), 'FuturePath'),
+  health: L(() => import('@/modules/SystemA'), 'Health'),
+  system: L(() => import('@/modules/SystemB'), 'SystemHabits'),
+  earth: L(() => import('@/modules/LiveEarth'), 'LiveEarth'),
+  links: L(() => import('@/modules/SystemB'), 'UsefulLinks'),
+  settings: L(() => import('@/modules/SystemB'), 'SettingsModule'),
+  quran: L(() => import('@/modules/Faith')),
+  mapvault: L(() => import('@/modules/MapVault'), 'MapVault'),
+  books: L(() => import('@/modules/Books'), 'Books'),
+  quickquiz: L(() => import('@/modules/QuickQuiz'), 'QuickQuiz'),
+  dailyquest: L(() => import('@/modules/DailyQuest')),
+  learningpaths: L(() => import('@/modules/LearningPaths')),
+  lifeos: L(() => import('@/modules/LifeOS')),
+  inspire: L(() => import('@/modules/FactsQuotes')),
+  brainteasers: L(() => import('@/modules/BrainTeasers')),
+  achievements: L(() => import('@/modules/Achievements')),
+  glossary: L(() => import('@/modules/Glossary'), 'Glossary'),
+  timelines: L(() => import('@/modules/Timelines'), 'Timelines'),
+  writinglab: L(() => import('@/modules/WritingLab'), 'WritingLab'),
+  careers: L(() => import('@/modules/Careers'), 'Careers'),
+  gk: L(() => import('@/modules/GeneralKnowledge')),
+  worldmap: L(() => import('@/modules/WorldMap')),
+  more: L(() => import('@/modules/More')),
 };
 
 class ErrorBoundary extends Component<
@@ -297,21 +302,30 @@ export default function App() {
     if ('scrollRestoration' in history) {
       try { history.scrollRestoration = 'manual'; } catch { /* ignore */ }
     }
-    // remove boot splash
+    // remove boot splash swiftly and clear pre-React timer
+    const win = window as unknown as { __novaBootTimer?: number };
+    if (win.__novaBootTimer !== undefined) {
+      window.clearInterval(win.__novaBootTimer);
+      win.__novaBootTimer = undefined;
+    }
     const boot = document.getElementById('boot');
     if (boot) {
       boot.classList.add('boot-out');
-      setTimeout(() => boot.remove(), 400);
+      setTimeout(() => boot.remove(), 160);
     }
-    try { hydrateReminderEngine(); } catch { /* engine optional */ }
-    try { checkExamLifecycleAlerts(true); } catch { /* optional */ }
     setProfileBackupHooks({ exportAvatar: exportAvatarDataUrl, importAvatar: importAvatarDataUrl, restoreExactAvatar: restoreExactAvatarDataUrl });
     setLifeAudioBackupHooks({ exportClips: exportLifeAudioClips, importClips: importLifeAudioClips });
     setSubjectFileBackupHooks({ exportFiles: exportSubjectFileBlobs, importFiles: importSubjectFileBlobs });
     void initIdbDatasetLayer();
-    if (getSettings().experimental?.autoPersistStorage !== false) {
-      void requestPersistentStorage();
-    }
+    // Defer non-critical background startup work until after initial paint
+    const deferBg = () => {
+      try { hydrateReminderEngine(); } catch { /* engine optional */ }
+      try { checkExamLifecycleAlerts(true); } catch { /* optional */ }
+      if (getSettings().experimental?.autoPersistStorage !== false) {
+        void requestPersistentStorage();
+      }
+    };
+    window.setTimeout(deferBg, 80);
     if (pendingInvalidDeepLink) {
       const broken = pendingInvalidDeepLink;
       pendingInvalidDeepLink = null;
@@ -407,7 +421,7 @@ export default function App() {
   });
   useEffect(() => {
     if (!startupSplash) return;
-    const t = window.setTimeout(() => setStartupSplash(false), 2500);
+    const t = window.setTimeout(() => setStartupSplash(false), 450);
     return () => window.clearTimeout(t);
   }, [startupSplash]);
   useEffect(() => {
@@ -427,11 +441,13 @@ export default function App() {
     const offAppState = registerNativeLifecycleBridge(handleBackground);
     window.addEventListener('nova:settings', sync);
     window.addEventListener('nova:lock-now', onLockNow);
+    window.addEventListener('pagehide', handleBackground);
     document.addEventListener('visibilitychange', onVisLock);
     return () => {
       offAppState();
       window.removeEventListener('nova:settings', sync);
       window.removeEventListener('nova:lock-now', onLockNow);
+      window.removeEventListener('pagehide', handleBackground);
       document.removeEventListener('visibilitychange', onVisLock);
     };
   }, []);
@@ -449,7 +465,7 @@ export default function App() {
   const mode = settingsState.contentMode;
   const routeAllowed = isModuleAllowedInMode(route.id, mode, settingsState);
   const modeTitle = mode === 'study' ? 'Study' : mode === 'tools' ? 'Tools' : 'Entertainment';
-  const Comp = REGISTRY[route.id] ?? REGISTRY.home;
+  const Comp = route.id === 'home' ? HomeModule : (REGISTRY[route.id] ?? HomeModule);
   const slideAnim =
     settingsState.motion === 'reduced' || settingsState.experimental?.slideTransitions === false
       ? 'anim-fade'

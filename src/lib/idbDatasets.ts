@@ -486,51 +486,68 @@ export async function initIdbDatasetLayer(): Promise<void> {
   }
 
   bootPromise = (async () => {
-    for (const key of LARGE_DATASET_KEYS) {
-      try {
-        let rawStored: string | null = null;
-        try { rawStored = localStorage.getItem(key); } catch { /* restricted */ }
-        const localIsStub = isIdbOffloadStub(rawStored);
-        const localVal = lsGet<unknown>(key, null);
-        const idbEnv = await withTimeout(get<StoredDatasetEnvelope | undefined>(key, datasetStore), `boot:${key}`);
-        const hasLocal = !localIsStub && isUsefulDatasetValue(localVal);
-        const hasIdb = !!idbEnv && 'value' in idbEnv && isUsefulDatasetValue(idbEnv.value);
-
-        if (wasTouchedBeforeIdb(key) && hasIdb && hasLocal) {
-          const merged = mergeBootDataset(localVal, idbEnv.value);
-          hydrateDatasetFromIdb(key, merged);
-          await persistLargeDatasetToIdb(key, merged);
-        } else if (hasIdb && (!hasLocal || localIsStub)) {
-          hydrateDatasetFromIdb(key, idbEnv.value);
-          markIdbWriteVerified(key);
-        } else if (hasLocal && !hasIdb) {
-          await persistLargeDatasetToIdb(key, localVal);
-        } else if (hasLocal && hasIdb) {
-          const localRecords = recordCountOf(localVal);
-          const idbRecords = idbEnv.recordCount ?? recordCountOf(idbEnv.value);
-          const localLen = JSON.stringify(localVal)?.length ?? 0;
-          const idbLen = JSON.stringify(idbEnv.value)?.length ?? 0;
-          if (idbRecords > localRecords || (idbRecords === localRecords && idbLen > localLen)) {
-            hydrateDatasetFromIdb(key, idbEnv.value);
-          } else if (localRecords > idbRecords || localLen > idbLen) {
-            await persistLargeDatasetToIdb(key, localVal);
-          }
-        } else if (localIsStub && !hasIdb && !BACKUP_EXCLUDED_KEYS.has(key)) {
-          // Offload stub present on disk but IDB record is missing!
-          markIdbHydrationFailed(key, 'Offloaded record missing from IndexedDB');
-        }
-        if (!(localIsStub && !hasIdb)) {
-          clearIdbHydrationFailed(key);
-        }
-      } catch (err) {
-        const info = classifyIdbError(err);
-        setLifecycle(info.state, info.msg);
-        if (!BACKUP_EXCLUDED_KEYS.has(key)) {
-          markIdbHydrationFailed(key, info.msg);
+    try {
+      // Single-transaction batch read across all persisted datasets (much faster than sequential per-key gets)
+      const allEntries = await withTimeout(entries<IDBValidKey, StoredDatasetEnvelope>(datasetStore), 'boot:entries')
+        .catch(() => null);
+      const envByKey = new Map<string, StoredDatasetEnvelope>();
+      if (allEntries) {
+        for (const [k, v] of allEntries) {
+          if (typeof k === 'string' && v && typeof v === 'object') envByKey.set(k, v);
         }
       }
+
+      for (const key of LARGE_DATASET_KEYS) {
+        try {
+          let rawStored: string | null = null;
+          try { rawStored = localStorage.getItem(key); } catch { /* restricted */ }
+          const localIsStub = isIdbOffloadStub(rawStored);
+          const localVal = lsGet<unknown>(key, null);
+          const idbEnv = envByKey.has(key)
+            ? envByKey.get(key)
+            : (allEntries === null ? await withTimeout(get<StoredDatasetEnvelope | undefined>(key, datasetStore), `boot:${key}`) : undefined);
+          const hasLocal = !localIsStub && isUsefulDatasetValue(localVal);
+          const hasIdb = !!idbEnv && 'value' in idbEnv && isUsefulDatasetValue(idbEnv.value);
+
+          if (wasTouchedBeforeIdb(key) && hasIdb && hasLocal) {
+            const merged = mergeBootDataset(localVal, idbEnv.value);
+            hydrateDatasetFromIdb(key, merged);
+            await persistLargeDatasetToIdb(key, merged);
+          } else if (hasIdb && (!hasLocal || localIsStub)) {
+            hydrateDatasetFromIdb(key, idbEnv.value);
+            markIdbWriteVerified(key);
+          } else if (hasLocal && !hasIdb) {
+            await persistLargeDatasetToIdb(key, localVal);
+          } else if (hasLocal && hasIdb) {
+            const localRecords = recordCountOf(localVal);
+            const idbRecords = idbEnv.recordCount ?? recordCountOf(idbEnv.value);
+            const localLen = JSON.stringify(localVal)?.length ?? 0;
+            const idbLen = JSON.stringify(idbEnv.value)?.length ?? 0;
+            if (idbRecords > localRecords || (idbRecords === localRecords && idbLen > localLen)) {
+              hydrateDatasetFromIdb(key, idbEnv.value);
+            } else if (localRecords > idbRecords || localLen > idbLen) {
+              await persistLargeDatasetToIdb(key, localVal);
+            }
+          } else if (localIsStub && !hasIdb && !BACKUP_EXCLUDED_KEYS.has(key)) {
+            // Offload stub present on disk but IDB record is missing!
+            markIdbHydrationFailed(key, 'Offloaded record missing from IndexedDB');
+          }
+          if (!(localIsStub && !hasIdb)) {
+            clearIdbHydrationFailed(key);
+          }
+        } catch (err) {
+          const info = classifyIdbError(err);
+          setLifecycle(info.state, info.msg);
+          if (!BACKUP_EXCLUDED_KEYS.has(key)) {
+            markIdbHydrationFailed(key, info.msg);
+          }
+        }
+      }
+      hydrated = true;
+    } catch (err) {
+      bootPromise = null;
+      throw err;
     }
-    hydrated = true;
   })();
 
   return bootPromise;

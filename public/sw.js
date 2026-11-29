@@ -50,24 +50,32 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.endsWith('/sw.js') || url.pathname === '/sw.js') return;
 
-  // Navigation requests (reopening NOVA offline): network-first with cached app-shell fallback
+  // Navigation requests (reopening NOVA offline or on slow lie-fi):
+  // Network-first with a fast 2.2s timeout race falling back to cached app-shell
   if (request.mode === 'navigate' || (request.headers.get('accept') || '').includes('text/html')) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME).catch(() => null);
-      try {
-        const netRes = await fetch(request);
+      const cachedShell = async () => {
+        if (cache) {
+          const hit = (await cache.match(request)) || (await cache.match('./index.html')) || (await cache.match('./'));
+          if (hit) return hit;
+        }
+        return (await caches.match('./index.html')) || (await caches.match('./')) || Response.error();
+      };
+      const netPromise = fetch(request).then(netRes => {
         if (netRes && netRes.ok && netRes.type === 'basic' && cache) {
           void cache.put('./index.html', netRes.clone()).catch(() => undefined);
           void cache.put(request, netRes.clone()).catch(() => undefined);
         }
         return netRes;
+      });
+      try {
+        const raceTimeout = new Promise((_, reject) => setTimeout(() => reject(new Error('nav-timeout')), 2200));
+        return await Promise.race([netPromise, raceTimeout]);
       } catch {
-        if (cache) {
-          const cached = (await cache.match(request)) || (await cache.match('./index.html')) || (await cache.match('./'));
-          if (cached) return cached;
-        }
-        const anyMatch = await caches.match('./index.html') || await caches.match('./');
-        return anyMatch || Response.error();
+        // Keep background cache update running if network finishes later
+        void netPromise.catch(() => undefined);
+        return cachedShell();
       }
     })());
     return;
