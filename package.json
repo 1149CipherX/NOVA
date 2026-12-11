@@ -12,6 +12,7 @@
     "appmint:build": "npm run build && node scripts/verify-appmint-output.mjs",
     "appmint:zip": "npm run appmint:build && node scripts/package-appmint-zip.mjs",
     "typecheck": "tsc --noEmit",
+    "test:chess": "node scripts/chess-smoke.mjs",
     "test:storage": "node scripts/storage-smoke.mjs",
     "test:study": "node scripts/study-content-smoke.mjs",
     "test:study-f": "node scripts/study-bank-f-smoke.mjs",
@@ -53,7 +54,6 @@
     "verify": "node -e \"import('node:fs').then(async fs=>{const {execSync}=await import('node:child_process');execSync('npm run appmint:build',{stdio:'inherit'});const p=JSON.parse(fs.readFileSync('package.json','utf8'));for(const s of Object.keys(p.scripts).filter(k=>/^(audit:|test:)/.test(k))){console.log('=== '+s+' ===');execSync('npm run '+s,{stdio:'inherit'});}});\""
   },
   "dependencies": {
-    "@types/katex": "^0.16.8",
     "clsx": "2.1.1",
     "idb-keyval": "^6.3.0",
     "jsqr": "^1.4.0",
@@ -67,16 +67,21 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.1.17",
+    "@types/katex": "^0.16.8",
     "@types/node": "22.19.17",
     "@types/qrcode": "^1.5.6",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "5.1.1",
+    "esbuild": "^0.27.7",
     "playwright": "^1.65.0",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
     "vite": "7.3.2",
     "vite-plugin-singlefile": "2.3.0"
+  },
+  "engines": {
+    "node": ">=20.19.0"
   },
   "packageManager": "npm@10.9.9"
 }

@@ -4,10 +4,10 @@
 
 ## Features Highlights
 
-- **All 7 HSSC-II ICS Subjects Chapter-Wise:** Computer Science, Physics, Mathematics, Pakistan Studies, English, Urdu, and Tarjuma-tul-Quran organized canonically across **83** chapters/sections with MCQs, Short Questions, Long Questions, Worked Solved Answers, and **87** interactive Concept Graphs.
+- **All 7 HSSC-II ICS Subjects Chapter-Wise:** Computer Science, Physics, Mathematics, Pakistan Studies, English, Urdu, and Tarjuma-tul-Quran organized canonically across **81** chapters/sections with MCQs, Short Questions, Long Questions, Worked Solved Answers, and **85** interactive Concept Graphs.
 - **Federal Board (FBISE) SLO Focus:** Dedicated **`SLO Concept Challenges`** exposing common rote traps vs core concepts, per-subject SLO mastery trackers, and 2026–27 subject blueprints.
 - **Daily Spotlight & NOVA Engine:** Interactive Quotes, Facts, 3 Exam Terms, FBISE SLO Concept, Formula, Word, and Riddle of the day, plus 14 multi-module `"Can you beat NOVA?"` challenges and weekly Streak Shields.
-- **Offline Study & Utility Toolkit (58 Modules):** FSRS-inspired Spaced Repetition (`Review`), Timed Exam Hall (`Exam`), Offline Python IDE, Math & Physics Labs, Offline In-App PDF Vault (`pdfjs-dist`), Media Player (`Songs` vs `Movies & Other`), Chess, Ludo, 13 Arcade games, AES-256-GCM Backups, and Android WebView bridges.
+- **Offline Study & Utility Toolkit (59 Modules):** FSRS-inspired Spaced Repetition (`Review`), Timed Exam Hall (`Exam`), Offline Python IDE, Math & Physics Labs, Offline In-App PDF Vault (`pdfjs-dist`), Media Player (`Songs` vs `Movies & Other`), Chess, Ludo, 13 Arcade games, AES-256-GCM Backups, and Android WebView bridges.
 
 ## Repository Structure
 

@@ -422,7 +422,8 @@ const MORE_TXT_FORMULAS: Formula[] = [
 ];
 pushFormulasUnique(MORE_TXT_FORMULAS);
 import { X16_FORMULAS } from '../expansions/expansionV1151RichData';
-pushFormulasUnique(X16_FORMULAS);
+import { X18_FORMULAS } from '../expansions/expansionV1153RichData';
+pushFormulasUnique([...X16_FORMULAS, ...X18_FORMULAS]);
 
 // Enforce strict Class 12 ICS (HSSC-II NBF New Syllabus) formula scope:
 // removes Class 6–11 mensuration/vectors/probability/mechanics and old-course optics/solids/electronics.

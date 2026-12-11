@@ -49,8 +49,8 @@ export function useLocalState<T>(key: string, fallback: T): [T, (v: T | ((p: T) 
   return [state, set];
 }
 
-export function ModuleShell({ title, sub, onBack, right, children, icon }: {
-  title: string; sub?: string; onBack: () => void; right?: ReactNode; children: ReactNode; icon?: ReactNode;
+export function ModuleShell({ title, sub, onBack, right, children, icon, backLabel = 'Back to home' }: {
+  title: string; sub?: string; onBack: () => void; right?: ReactNode; children: ReactNode; icon?: ReactNode; backLabel?: string;
 }) {
   const modId = (() => { try { return decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/')[0] || 'home'; } catch { return 'home'; } })();
   const [favs, setFavs] = useLocalState<string[]>('nova_favs', []);
@@ -66,7 +66,7 @@ export function ModuleShell({ title, sub, onBack, right, children, icon }: {
   return (
     <div className="anim-fade px-3 pb-6 pt-2">
       <div className="mb-3 flex items-center gap-2">
-        <button onClick={onBack} aria-label="Back to home" className="bento bento-tile grid h-10 w-10 shrink-0 place-items-center">
+        <button onClick={onBack} aria-label={backLabel} className="bento bento-tile grid h-10 w-10 shrink-0 place-items-center">
           <ChevronLeft size={18} />
         </button>
         {icon && <div className="grad grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white shadow-lg">{icon}</div>}

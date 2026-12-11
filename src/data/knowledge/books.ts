@@ -329,6 +329,7 @@ import { X13_BOOKS } from '../expansions/expansionAllSections8';
 import { X14_BOOKS } from '../expansions/expansionAllSections9';
 import { X15_BOOKS } from '../expansions/expansionAllSections10';
 import { X16_BOOKS } from '../expansions/expansionV1151RichData';
-for (const x of [...X6_BOOKS, ...X7_BOOKS, ...X8_BOOKS, ...X9_BOOKS, ...X10_BOOKS, ...X11_BOOKS, ...X12_BOOKS, ...X13_BOOKS, ...X14_BOOKS, ...X15_BOOKS, ...X16_BOOKS]) {
+import { X18_BOOKS } from '../expansions/expansionV1153RichData';
+for (const x of [...X6_BOOKS, ...X7_BOOKS, ...X8_BOOKS, ...X9_BOOKS, ...X10_BOOKS, ...X11_BOOKS, ...X12_BOOKS, ...X13_BOOKS, ...X14_BOOKS, ...X15_BOOKS, ...X16_BOOKS, ...X18_BOOKS]) {
   if (!BOOKS.some(y => y.id === x.id || y.title.toLowerCase() === x.title.toLowerCase())) BOOKS.push(x);
 }

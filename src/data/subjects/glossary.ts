@@ -227,6 +227,7 @@ import { X13_GLOSSARY } from '../expansions/expansionAllSections8';
 import { X14_GLOSSARY } from '../expansions/expansionAllSections9';
 import { X15_GLOSSARY } from '../expansions/expansionAllSections10';
 import { X16_GLOSSARY } from '../expansions/expansionV1151RichData';
+import { X18_GLOSSARY } from '../expansions/expansionV1153RichData';
 
 GLOSSARY.push(...LATER_TERMS.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() === x.t.toLowerCase() && y.s === x.s)));
 GLOSSARY.push(...X5_GLOSSARY.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() === x.t.toLowerCase() && y.s === x.s)));
@@ -241,6 +242,7 @@ GLOSSARY.push(...X13_GLOSSARY.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() 
 GLOSSARY.push(...X14_GLOSSARY.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() === x.t.toLowerCase() && y.s === x.s)));
 GLOSSARY.push(...X15_GLOSSARY.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() === x.t.toLowerCase() && y.s === x.s)));
 GLOSSARY.push(...X16_GLOSSARY.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() === x.t.toLowerCase() && y.s === x.s)));
+GLOSSARY.push(...X18_GLOSSARY.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() === x.t.toLowerCase() && y.s === x.s)));
 
 // Remove legacy/Class 6-11 glossary entries outside the Class 12 ICS NBF syllabus.
 {

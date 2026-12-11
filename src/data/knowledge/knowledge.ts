@@ -424,6 +424,7 @@ import { X14_CYBER, X14_PSYCH, X14_VIRTUES, X14_VICES, X14_LEGAL_MYTHS, X14_ETHI
 import { CYBER_EMPOWER_ITEMS, PSYCH_EMPOWER_ITEMS } from './moduleEmpowerPack';
 import { X15_CYBER, X15_PSYCH, X15_LEGAL_MYTHS, X15_ETHIC_SCENARIOS } from '../expansions/expansionAllSections10';
 import { X16_CYBER, X16_PSYCH, X16_VIRTUES, X16_VICES, X16_LEGAL_MYTHS, X16_ETHIC_SCENARIOS } from '../expansions/expansionV1151RichData';
+import { X18_CYBER, X18_PSYCH } from '../expansions/expansionV1153RichData';
 const appendUnique = <T>(target: T[], items: T[], keyFn: (item: T) => string) => {
   const seen = new Set(target.map(keyFn));
   for (const item of items) {
@@ -434,8 +435,8 @@ const appendUnique = <T>(target: T[], items: T[], keyFn: (item: T) => string) =>
     }
   }
 };
-appendUnique(CYBER, [...X6_CYBER, ...X7_CYBER, ...X8_CYBER, ...X9_CYBER, ...X10_CYBER, ...X11_CYBER, ...X12_CYBER, ...X13_CYBER, ...X14_CYBER, ...CYBER_EMPOWER_ITEMS, ...X15_CYBER, ...X16_CYBER], x => normPsych(x.t));
-appendUnique(PSYCH, [...X6_PSYCH, ...X7_PSYCH, ...X8_PSYCH, ...X9_PSYCH, ...X10_PSYCH, ...X11_PSYCH, ...X12_PSYCH, ...X13_PSYCH, ...X14_PSYCH, ...PSYCH_EMPOWER_ITEMS, ...X15_PSYCH, ...X16_PSYCH], x => normPsych(x.t));
+appendUnique(CYBER, [...X6_CYBER, ...X7_CYBER, ...X8_CYBER, ...X9_CYBER, ...X10_CYBER, ...X11_CYBER, ...X12_CYBER, ...X13_CYBER, ...X14_CYBER, ...CYBER_EMPOWER_ITEMS, ...X15_CYBER, ...X16_CYBER, ...X18_CYBER], x => normPsych(x.t));
+appendUnique(PSYCH, [...X6_PSYCH, ...X7_PSYCH, ...X8_PSYCH, ...X9_PSYCH, ...X10_PSYCH, ...X11_PSYCH, ...X12_PSYCH, ...X13_PSYCH, ...X14_PSYCH, ...PSYCH_EMPOWER_ITEMS, ...X15_PSYCH, ...X16_PSYCH, ...X18_PSYCH], x => normPsych(x.t));
 appendUnique(VIRTUES, [...X6_VIRTUES, ...X7_VIRTUES, ...X8_VIRTUES, ...X9_VIRTUES, ...X10_VIRTUES, ...X11_VIRTUES, ...X12_VIRTUES, ...X13_VIRTUES, ...X14_VIRTUES, ...X16_VIRTUES], x => normPsych(x.t));
 appendUnique(VICES, [...X6_VICES, ...X7_VICES, ...X8_VICES, ...X9_VICES, ...X10_VICES, ...X11_VICES, ...X12_VICES, ...X13_VICES, ...X14_VICES, ...X16_VICES], x => normPsych(x.t));
 appendUnique(LEGAL_MYTHS, [...X6_LEGAL_MYTHS, ...X7_LEGAL_MYTHS, ...X8_LEGAL_MYTHS, ...X9_LEGAL_MYTHS, ...X10_LEGAL_MYTHS, ...X11_LEGAL_MYTHS, ...X12_LEGAL_MYTHS, ...X13_LEGAL_MYTHS, ...X14_LEGAL_MYTHS, ...X15_LEGAL_MYTHS, ...X16_LEGAL_MYTHS], x => normPsych(x.myth));

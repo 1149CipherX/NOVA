@@ -1,6 +1,6 @@
 import { Wrench, Copy, Search } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { copyText, sha256Hex, toast } from '@/lib/utils';
+import { copyText, sha256Hex, toast, uuidV4 } from '@/lib/utils';
 import { Btn, ModuleShell, Slider, Toggle, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
 
@@ -19,8 +19,8 @@ const Field = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 
 function ToolUuid() {
-  const [v, setV] = useState(() => crypto.randomUUID());
-  return <div><Btn variant="grad" onClick={() => setV(crypto.randomUUID())}>Generate UUID v4</Btn><Out value={v} /></div>;
+  const [v, setV] = useState(() => uuidV4());
+  return <div><Btn variant="grad" onClick={() => setV(uuidV4())}>Generate UUID v4</Btn><Out value={v} /></div>;
 }
 function ToolPassword() {
   const [len, setLen] = useState(18);

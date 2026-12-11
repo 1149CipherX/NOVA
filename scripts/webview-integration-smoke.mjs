@@ -483,10 +483,10 @@ try {
   await page.getByRole('button', { name: 'Back to Chess menu' }).click();
   await page.getByRole('button', { name: /Settings\s+Auto-Queen/i }).click();
   await page.getByRole('switch', { name: 'Always promote to Queen' }).click();
-  await page.getByRole('button', { name: 'Back to home' }).click();
+  await page.getByRole('button', { name: 'Back to Chess menu' }).click();
   await page.getByRole('button', { name: /Themes\s+8 boards/i }).click();
   await page.getByRole('button', { name: /Royal Walnut/i }).click();
-  await page.getByRole('button', { name: 'Back to home' }).click();
+  await page.getByRole('button', { name: 'Back to Chess menu' }).click();
   await page.getByRole('button', { name: /All Puzzles & Import/i }).click();
   await page.getByRole('button', { name: /Import FEN \/ JSON/i }).click();
   await page.getByRole('button', { name: /Sample pack/i }).click();
