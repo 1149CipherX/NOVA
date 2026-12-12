@@ -48,7 +48,7 @@ for (const file of files) {
   const source = readFileSync(file, 'utf8');
   for (const match of source.matchAll(/["'](nova_[a-z0-9_]+)["']/gi)) used.add(match[1]);
 }
-const indexedDbNames = new Set(['nova_media_db', 'nova_profile_db', 'nova_datasets_db', 'nova_subject_files_db', 'nova_lifeos_audio_db', 'nova_linked_backup_file_handle', 'nova_backup_handles_db']);
+const indexedDbNames = new Set(['nova_media_db', 'nova_media_thumbs', 'nova_profile_db', 'nova_datasets_db', 'nova_subject_files_db', 'nova_lifeos_audio_db', 'nova_linked_backup_file_handle', 'nova_backup_handles_db']);
 const missing = [...used].filter(key => !registered.has(key) && !indexedDbNames.has(key)).sort();
 
 console.log(`Parsed ${files.length} TypeScript/TSX files.`);

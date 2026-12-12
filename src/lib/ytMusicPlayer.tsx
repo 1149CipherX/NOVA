@@ -12,7 +12,7 @@ import { Pause, Play, Radio, SkipBack, SkipForward, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { registerNativeLifecycleBridge } from './androidBridge';
 import { isOnlineNow, netJson } from './netClient';
-import { clearMediaSessionControls, engine as localMediaEngine, syncMediaSessionControls } from './mediaPlayer';
+import { clearMediaSessionControls, engine as localMediaEngine, getDefaultPngArtworkUrl, syncMediaSessionControls } from './mediaPlayer';
 import { lsGet, lsSet } from './storage';
 import { fmtClock, toast } from './utils';
 
@@ -49,6 +49,7 @@ function createSilentKeepAliveWavUrl(): string | null {
 
 export interface YtPlaylistItem {
   id: string;
+  kind?: 'playlist' | 'video';
   title: string;
   vibe: string;
   author?: string;
@@ -110,22 +111,37 @@ export const YT_DEFAULT_PLAYLISTS: YtPlaylistItem[] = [
   },
 ];
 
-export function parseYtPlaylistInput(raw: string): string | null {
+export function parseYtInput(raw: string): { kind: 'playlist' | 'video'; id: string } | null {
   const input = raw.trim();
   if (!input) return null;
-  if (/^(?:PL|OLAK5uy_|RDCLAK|RD|UU|LL|FL)[A-Za-z0-9_-]{4,}$/.test(input)) return input;
+  if (/^(?:PL|OLAK5uy_|RDCLAK|RD|UU|LL|FL)[A-Za-z0-9_-]{4,}$/.test(input)) return { kind: 'playlist', id: input };
+  if (/^[A-Za-z0-9_-]{11}$/.test(input)) return { kind: 'video', id: input };
   try {
     const withProto = /^https?:\/\//i.test(input) ? input : `https://${input}`;
     const u = new URL(withProto);
     const list = u.searchParams.get('list');
-    if (list && /^[A-Za-z0-9_-]{4,}$/.test(list)) return list;
+    if (list && /^[A-Za-z0-9_-]{4,}$/.test(list)) return { kind: 'playlist', id: list };
     const browseMatch = /\/browse\/VL([A-Za-z0-9_-]{6,})/i.exec(u.pathname);
-    if (browseMatch) return browseMatch[1];
+    if (browseMatch) return { kind: 'playlist', id: browseMatch[1] };
+    const vParam = u.searchParams.get('v');
+    if (vParam && /^[A-Za-z0-9_-]{11}$/.test(vParam)) return { kind: 'video', id: vParam };
+    if (/youtu\.be$/i.test(u.hostname)) {
+      const seg = u.pathname.replace(/^\/+/, '').split('/')[0];
+      if (seg && /^[A-Za-z0-9_-]{11}$/.test(seg)) return { kind: 'video', id: seg };
+    }
+    const shortMatch = /\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})/i.exec(u.pathname);
+    if (shortMatch) return { kind: 'video', id: shortMatch[1] };
   } catch { /* fallback regex */ }
   const m = /[?&]list=([A-Za-z0-9_-]{4,})/.exec(input);
-  if (m) return m[1];
+  if (m) return { kind: 'playlist', id: m[1] };
   const vl = /\/browse\/VL([A-Za-z0-9_-]{6,})/i.exec(input);
-  return vl ? vl[1] : null;
+  if (vl) return { kind: 'playlist', id: vl[1] };
+  const vm = /(?:[?&]v=|youtu\.be\/|\/(?:shorts|embed|live)\/)([A-Za-z0-9_-]{11})/.exec(input);
+  return vm ? { kind: 'video', id: vm[1] } : null;
+}
+
+export function parseYtPlaylistInput(raw: string): string | null {
+  return parseYtInput(raw)?.id ?? null;
 }
 
 export function getSavedYtPlaylists(): YtPlaylistItem[] {
@@ -146,8 +162,10 @@ export function removeCustomYtPlaylist(id: string): YtPlaylistItem[] {
   return next;
 }
 
-export async function lookupYtPlaylistMeta(playlistId: string): Promise<{ title?: string; author?: string }> {
-  const targetUrl = `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`;
+export async function lookupYtPlaylistMeta(playlistId: string, kind: 'playlist' | 'video' = 'playlist'): Promise<{ title?: string; author?: string }> {
+  const targetUrl = kind === 'video'
+    ? `https://www.youtube.com/watch?v=${encodeURIComponent(playlistId)}`
+    : `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`;
   const res = await netJson<{ title?: string; author_name?: string }>({
     providerId: 'youtube-oembed',
     url: `https://www.youtube.com/oembed?url=${encodeURIComponent(targetUrl)}&format=json`,
@@ -165,10 +183,13 @@ export interface YtPlayerState {
   useRelay: boolean;
   fallbackRelay: boolean;
   embedListId: string;
+  embedKind: 'playlist' | 'video';
   shuffle: boolean;
+  repeat: 'all' | 'one';
   volume: number;
   trackTitle: string;
   trackAuthor: string;
+  currentVideoId: string;
   playlistIndex: number;
   trackCount: number;
   currentTime: number;
@@ -187,10 +208,13 @@ class YtAudioController {
   useRelay = needsYtWebviewRelay();
   fallbackRelay = false;
   embedListId = YT_DEFAULT_PLAYLISTS[0].id;
+  embedKind: 'playlist' | 'video' = 'playlist';
   shuffle = false;
+  repeat: 'all' | 'one' = 'all';
   volume = 85;
   trackTitle = '';
   trackAuthor = '';
+  currentVideoId = '';
   playlistIndex = 0;
   trackCount = 0;
   currentTime = 0;
@@ -260,10 +284,13 @@ class YtAudioController {
       useRelay: this.useRelay,
       fallbackRelay: this.fallbackRelay,
       embedListId: this.embedListId,
+      embedKind: this.embedKind,
       shuffle: this.shuffle,
+      repeat: this.repeat,
       volume: this.volume,
       trackTitle: this.trackTitle,
       trackAuthor: this.trackAuthor,
+      currentVideoId: this.currentVideoId,
       playlistIndex: this.playlistIndex,
       trackCount: this.trackCount,
       currentTime: this.currentTime,
@@ -504,7 +531,7 @@ class YtAudioController {
           playlist?: unknown[];
           currentTime?: number;
           duration?: number;
-          videoData?: { title?: string; author?: string; errorCode?: string | null };
+          videoData?: { title?: string; author?: string; video_id?: string; errorCode?: string | null };
         };
       };
 
@@ -569,8 +596,13 @@ class YtAudioController {
             }
           } else if (info.playerState === 0) {
             if (this.wantPlaying && !this.userPaused && this.online) {
-              this.postCmd('nextVideo');
-              this.postCmd('playVideo');
+              if (this.repeat === 'one' || this.embedKind === 'video') {
+                this.postCmd('seekTo', [0, true]);
+                this.postCmd('playVideo');
+              } else {
+                this.postCmd('nextVideo');
+                this.postCmd('playVideo');
+              }
             } else if (this.playing) {
               this.playing = false;
               this.stopBgAudio();
@@ -597,6 +629,11 @@ class YtAudioController {
         if (vt && vt !== this.trackTitle) {
           this.trackTitle = vt;
           this.trackAuthor = info.videoData?.author ?? '';
+          changed = true;
+        }
+        const vid = info.videoData?.video_id;
+        if (vid && vid !== this.currentVideoId) {
+          this.currentVideoId = vid;
           changed = true;
         }
         if (changed) this.emit();
@@ -626,7 +663,8 @@ class YtAudioController {
     this.prewarmed = true;
     this.useRelay = needsYtWebviewRelay() || this.useRelay;
     this.fallbackRelay = false;
-    const sameLoaded = this.embedListId === item.id && this.ready;
+    const itemKind: 'playlist' | 'video' = item.kind === 'video' ? 'video' : 'playlist';
+    const sameLoaded = this.embedListId === item.id && this.embedKind === itemKind && this.ready;
     this.playlist = item;
     this.online = true;
     this.error = null;
@@ -639,8 +677,9 @@ class YtAudioController {
     this.startKeepAlive();
 
     if (sameLoaded) {
-      // Same playlist already cued/ready inside iframe -> trigger synchronously within click gesture
+      // Same item already cued/ready inside iframe -> trigger synchronously within click gesture
       this.postCmd('setVolume', [this.volume]);
+      if (this.shuffle && itemKind === 'playlist') this.postCmd('setShuffle', [true]);
       this.postCmd('playVideo');
       this.emit();
       return;
@@ -648,16 +687,19 @@ class YtAudioController {
 
     this.trackTitle = item.title;
     this.trackAuthor = item.author || 'YouTube Audio Stream';
+    this.currentVideoId = itemKind === 'video' ? item.id : '';
     this.playlistIndex = 0;
-    this.trackCount = 0;
+    this.trackCount = itemKind === 'video' ? 1 : 0;
     this.currentTime = 0;
     this.duration = 0;
     this.embedListId = item.id;
+    this.embedKind = itemKind;
 
-    if (this.useRelay && this.ready && this.iframeEl) {
+    if (itemKind === 'playlist' && this.useRelay && this.ready && this.iframeEl) {
       // Reuse prewarmed WebView relay iframe so playback preserves click gesture
       this.postRaw({ novaRelayCmd: 'switchList', list: item.id });
       this.postCmd('setVolume', [this.volume]);
+      if (this.shuffle) this.postCmd('setShuffle', [true]);
       this.postCmd('playVideo');
       this.emit();
       return;
@@ -766,6 +808,11 @@ class YtAudioController {
     this.emit();
   }
 
+  cycleRepeat() {
+    this.repeat = this.repeat === 'all' ? 'one' : 'all';
+    this.emit();
+  }
+
   setVolume(vol: number) {
     this.volume = Math.max(0, Math.min(100, Math.round(vol)));
     this.postCmd('setVolume', [this.volume]);
@@ -809,6 +856,7 @@ class YtAudioController {
     this.errorRetries = 0;
     this.trackTitle = '';
     this.trackAuthor = '';
+    this.currentVideoId = '';
     this.playlistIndex = 0;
     this.trackCount = 0;
     this.currentTime = 0;
@@ -819,11 +867,14 @@ class YtAudioController {
 
   private syncMediaSession() {
     if (!this.playlist) return;
+    const vid = this.currentVideoId || (this.embedKind === 'video' ? this.embedListId : '');
+    const artworkUrl = vid ? `https://i.ytimg.com/vi/${encodeURIComponent(vid)}/hqdefault.jpg` : getDefaultPngArtworkUrl();
     syncMediaSessionControls({
       playing: this.playing,
       title: this.trackTitle || this.playlist.title,
       subtitle: `${this.trackAuthor || this.playlist.vibe} · Background Audio`,
       kind: 'audio',
+      artworkUrl,
       position: this.currentTime,
       duration: this.duration,
       onPlay: () => this.play(),
@@ -844,12 +895,20 @@ export function useYtMusicState(): YtPlayerState {
   return snap;
 }
 
-export function buildYtAudioEmbedUrl(playlistId: string, useRelay = false, autoplay = true, fallbackRelay = false): string {
-  if (useRelay) {
+export function buildYtAudioEmbedUrl(
+  playlistId: string,
+  useRelay = false,
+  autoplay = true,
+  fallbackRelay = false,
+  kind: 'playlist' | 'video' = 'playlist',
+): string {
+  if (useRelay && kind === 'playlist') {
     const relayBase = fallbackRelay ? YT_WEBVIEW_RELAY_FALLBACK_URL : YT_WEBVIEW_RELAY_URL;
     return `${relayBase}?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}`;
   }
-  const base = `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}&mute=0&enablejsapi=1&playsinline=1&rel=0&loop=1`;
+  const base = kind === 'video'
+    ? `https://www.youtube.com/embed/${encodeURIComponent(playlistId)}?autoplay=${autoplay ? '1' : '0'}&mute=0&enablejsapi=1&playsinline=1&rel=0&loop=1&playlist=${encodeURIComponent(playlistId)}`
+    : `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}&mute=0&enablejsapi=1&playsinline=1&rel=0&loop=1`;
   try {
     if (typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)) {
       return `${base}&origin=${encodeURIComponent(window.location.origin)}`;
@@ -873,12 +932,14 @@ export function YtMusicBackgroundHost() {
   useEffect(() => {
     ytMusic.iframeEl = ref.current;
     return () => { ytMusic.iframeEl = null; };
-  }, [active, s.useRelay, s.fallbackRelay, s.embedListId, s.loadNonce]);
+  }, [active, s.useRelay, s.fallbackRelay, s.embedListId, s.embedKind, s.loadNonce]);
 
   if (!active) return null;
 
   const autoplay = Boolean(s.playlist && s.playing);
-  const frameKey = s.useRelay ? `relay-${s.fallbackRelay ? 'fb' : 'pri'}-${s.loadNonce}` : `yt-${s.embedListId}-${s.loadNonce}`;
+  const frameKey = s.useRelay && s.embedKind === 'playlist'
+    ? `relay-${s.fallbackRelay ? 'fb' : 'pri'}-${s.loadNonce}`
+    : `yt-${s.embedKind}-${s.embedListId}-${s.loadNonce}`;
 
   return (
     <div
@@ -889,7 +950,7 @@ export function YtMusicBackgroundHost() {
         ref={ref}
         key={frameKey}
         title={`Background YouTube audio: ${s.playlist?.title || 'Prewarmed'}`}
-        src={buildYtAudioEmbedUrl(s.embedListId, s.useRelay, autoplay, s.fallbackRelay)}
+        src={buildYtAudioEmbedUrl(s.embedListId, s.useRelay, autoplay, s.fallbackRelay, s.embedKind)}
         width={240}
         height={160}
         allow="autoplay; encrypted-media; picture-in-picture"
@@ -905,31 +966,41 @@ export function YtMusicMiniBar({ onOpen, hidden }: { onOpen: () => void; hidden:
   const s = useYtMusicState();
   if (!s.playlist || hidden) return null;
   const isLive = s.duration > 36000;
+  const pct = !isLive && s.duration > 0 ? Math.min(100, (s.currentTime / s.duration) * 100) : 0;
+  const vid = s.currentVideoId || (s.embedKind === 'video' ? s.embedListId : '');
   const subText = s.error
     ? 'Embed blocked · tap to open'
     : !s.online
       ? 'Offline · reconnect for stream'
-      : `Audio-only${isLive ? ' · Live stream' : s.duration > 0 ? ` · ${fmtClock(s.currentTime)}` : ''} · ${s.playlist.title}${s.trackCount > 0 ? ` (${s.playlistIndex + 1}/${s.trackCount})` : ''}`;
+      : `Audio-only${isLive ? ' · Live' : s.duration > 0 ? ` · ${fmtClock(s.currentTime)}/${fmtClock(s.duration)}` : ''} · ${s.playlist.title}${s.trackCount > 1 ? ` (${s.playlistIndex + 1}/${s.trackCount})` : ''}`;
 
   return (
     <div className="fixed bottom-[72px] left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 px-3 pb-1" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       <div className="bento anim-pop overflow-hidden border-[var(--accent-2)]/40 shadow-2xl">
-        <div className="flex items-center gap-1 px-2.5 py-1.5">
+        {pct > 0 && <div className="h-[2.5px] w-full bg-white/5"><div className="grad h-full transition-[width]" style={{ width: `${pct}%` }} /></div>}
+        <div className="flex items-center gap-1.5 px-2 py-1.5">
+          <button onClick={onOpen} aria-label="Show stream artwork" className="relative h-9 w-11 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#0b1024]">
+            {vid ? (
+              <img src={`https://i.ytimg.com/vi/${encodeURIComponent(vid)}/mqdefault.jpg`} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <div className="grad grid h-full w-full place-items-center text-white"><Radio size={14} /></div>
+            )}
+          </button>
           <button onClick={onOpen} className="min-w-0 flex-1 text-left" aria-label="Open YouTube Music playlists">
             <div className="flex items-center gap-1.5 truncate text-[11px] font-semibold">
-              <Radio size={11} className="shrink-0 text-[var(--accent-2)]" />
+              <Radio size={10} className="shrink-0 text-[var(--accent-2)]" />
               <span className="truncate">{s.trackTitle || s.playlist.title}</span>
             </div>
             <div className={s.error ? 'truncate text-[9px] text-[var(--warn)]' : 'truncate text-[9px] text-[var(--muted)]'}>
               {subText}
             </div>
           </button>
-          <button onClick={() => ytMusic.prev()} aria-label="Previous YouTube track" className="grid h-9 w-8 place-items-center"><SkipBack size={14} /></button>
-          <button onClick={() => ytMusic.toggle()} aria-label={s.playing ? 'Pause YouTube audio' : 'Play YouTube audio'} className="grad grid h-9 w-9 place-items-center rounded-full text-white">
+          <button onClick={() => ytMusic.prev()} aria-label="Previous YouTube track" className="grid h-9 w-7 place-items-center"><SkipBack size={14} /></button>
+          <button onClick={() => ytMusic.toggle()} aria-label={s.playing ? 'Pause YouTube audio' : 'Play YouTube audio'} className="grad grid h-9 w-9 shrink-0 place-items-center rounded-full text-white">
             {s.playing ? <Pause size={14} /> : <Play size={14} className="ml-0.5" />}
           </button>
-          <button onClick={() => ytMusic.next()} aria-label="Next YouTube track" className="grid h-9 w-8 place-items-center"><SkipForward size={14} /></button>
-          <button onClick={() => ytMusic.stop()} aria-label="Stop YouTube audio" className="grid h-9 w-8 place-items-center text-[var(--muted)]"><X size={14} /></button>
+          <button onClick={() => ytMusic.next()} aria-label="Next YouTube track" className="grid h-9 w-7 place-items-center"><SkipForward size={14} /></button>
+          <button onClick={() => ytMusic.stop()} aria-label="Stop YouTube audio" className="grid h-9 w-7 place-items-center text-[var(--muted)]"><X size={14} /></button>
         </div>
       </div>
     </div>

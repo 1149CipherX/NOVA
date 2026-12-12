@@ -1,12 +1,281 @@
 import { createStore, get, set, del, clear } from 'idb-keyval';
-import { Pause, Play, RotateCcw, SkipBack, SkipForward, X, Video } from 'lucide-react';
+import { Pause, Play, RotateCcw, SkipBack, SkipForward, X, Video, Music2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { lsGet, lsRemove, lsSet } from './storage';
 import { uid, fmtClock, toast } from './utils';
 
 export type TrackCategory = 'song' | 'other';
-export interface TrackMeta { id: string; name: string; kind: 'audio' | 'video'; category?: TrackCategory; mime: string; size: number; added: string }
+export interface TrackMeta {
+  id: string;
+  name: string;
+  kind: 'audio' | 'video';
+  category?: TrackCategory;
+  playlist?: string;
+  duration?: number;
+  thumbFailed?: boolean;
+  mime: string;
+  size: number;
+  added: string;
+}
 const store = createStore('nova_media_db', 'files');
+const thumbStore = createStore('nova_media_thumbs', 'thumbs');
+
+const thumbMemCache = new Map<string, string>();
+const thumbPending = new Set<string>();
+let cachedDefaultPngArtwork: string | null = null;
+
+/** Generates a 192x192 PNG DataURL emblem once for Android/Chrome MediaSession lock-screen notifications. */
+export function getDefaultPngArtworkUrl(): string {
+  if (cachedDefaultPngArtwork) return cachedDefaultPngArtwork;
+  try {
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = 192;
+      c.height = 192;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        const bg = ctx.createLinearGradient(0, 0, 192, 192);
+        bg.addColorStop(0, '#090d1f');
+        bg.addColorStop(0.55, '#191339');
+        bg.addColorStop(1, '#092434');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, 192, 192);
+
+        const glow = ctx.createRadialGradient(96, 96, 8, 96, 96, 84);
+        glow.addColorStop(0, 'rgba(34, 211, 238, 0.48)');
+        glow.addColorStop(0.6, 'rgba(139, 92, 246, 0.28)');
+        glow.addColorStop(1, 'rgba(9, 13, 31, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, 192, 192);
+
+        ctx.fillStyle = '#e0f2fe';
+        ctx.font = 'bold 72px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('✦', 96, 98);
+        cachedDefaultPngArtwork = c.toDataURL('image/png');
+        return cachedDefaultPngArtwork;
+      }
+    }
+  } catch { /* fallback to SVG below */ }
+  return NOVA_ARTWORK_URL;
+}
+
+/** Creates an offline luxury SVG poster fallback for videos whose codec cannot be seek-captured cleanly. */
+export function createVideoFallbackPoster(title: string): string {
+  const safe = (title || 'Offline Video').slice(0, 34).replace(/[<>&"']/g, ' ');
+  return `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1024"/><stop offset="0.55" stop-color="#1b1540"/><stop offset="1" stop-color="#0b2838"/></linearGradient></defs><rect width="320" height="180" fill="url(#bg)"/><circle cx="160" cy="78" r="30" fill="#8b5cf6" fill-opacity="0.28" stroke="#22d3ee" stroke-opacity="0.7" stroke-width="2"/><polygon points="152,65 152,91 175,78" fill="#ffffff"/><text x="160" y="138" text-anchor="middle" font-size="13" font-weight="700" font-family="system-ui,sans-serif" fill="#e2e8f0">${safe}</text><text x="160" y="156" text-anchor="middle" font-size="10" font-family="system-ui,sans-serif" fill="#22d3ee">NOVA OFFLINE VIDEO</text></svg>`,
+  )}`;
+}
+
+/** Extracts a video frame thumbnail + duration from a video Blob using an offscreen <video> + <canvas>. */
+export async function extractVideoThumbFromBlob(blob: Blob): Promise<{ thumbDataUrl?: string; duration?: number }> {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return {};
+  return new Promise(resolve => {
+    const objUrl = URL.createObjectURL(blob);
+    const vid = document.createElement('video');
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.preload = 'auto';
+    vid.crossOrigin = 'anonymous';
+    vid.style.position = 'fixed';
+    vid.style.left = '-9999px';
+    vid.style.top = '-9999px';
+    vid.style.width = '1px';
+    vid.style.height = '1px';
+    vid.style.opacity = '0';
+
+    let settled = false;
+    let tryIndex = 0;
+    let duration = 0;
+
+    const cleanup = (result: { thumbDataUrl?: string; duration?: number }) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      try {
+        vid.pause();
+        vid.removeAttribute('src');
+        vid.load();
+        vid.remove();
+      } catch { /* ignore */ }
+      URL.revokeObjectURL(objUrl);
+      resolve(result);
+    };
+
+    const timer = window.setTimeout(() => cleanup({ duration: duration || undefined }), 4500);
+
+    const drawCurrentFrame = (): { dataUrl?: string; luma: number } => {
+      try {
+        const vw = vid.videoWidth || 320;
+        const vh = vid.videoHeight || 180;
+        if (vw < 8 || vh < 8) return { luma: 0 };
+        const scale = Math.min(320 / vw, 180 / vh, 1);
+        const w = Math.max(64, Math.round(vw * scale));
+        const h = Math.max(36, Math.round(vh * scale));
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        if (!ctx) return { luma: 0 };
+        ctx.drawImage(vid, 0, 0, w, h);
+        let luma = 50;
+        try {
+          const sample = ctx.getImageData(0, 0, Math.min(w, 48), Math.min(h, 48)).data;
+          let sum = 0;
+          const pixels = sample.length / 4;
+          for (let i = 0; i < sample.length; i += 4) {
+            sum += 0.299 * sample[i] + 0.587 * sample[i + 1] + 0.114 * sample[i + 2];
+          }
+          luma = pixels > 0 ? sum / pixels : 50;
+        } catch { /* ignore */ }
+        return { dataUrl: c.toDataURL('image/jpeg', 0.72), luma };
+      } catch {
+        return { luma: 0 };
+      }
+    };
+
+    vid.addEventListener('loadedmetadata', () => {
+      duration = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 0;
+      const target = duration > 1.5 ? Math.min(3.5, Math.max(0.6, duration * 0.14)) : Math.max(0.05, duration * 0.2);
+      try {
+        vid.currentTime = target;
+      } catch {
+        const cap = drawCurrentFrame();
+        cleanup({ thumbDataUrl: cap.dataUrl, duration: duration || undefined });
+      }
+    });
+
+    vid.addEventListener('seeked', () => {
+      const cap = drawCurrentFrame();
+      // If frame is nearly pitch black (fade-in intro), retry once deeper into the video
+      if (cap.luma < 8 && tryIndex === 0 && duration > 4) {
+        tryIndex += 1;
+        try {
+          vid.currentTime = Math.min(duration - 0.5, Math.max(4, duration * 0.4));
+          return;
+        } catch { /* fall through */ }
+      }
+      cleanup({ thumbDataUrl: cap.dataUrl, duration: duration || undefined });
+    });
+
+    vid.addEventListener('error', () => cleanup({ duration: duration || undefined }));
+    vid.src = objUrl;
+    document.body?.appendChild(vid);
+  });
+}
+
+function updateTrackFields(id: string, patch: Partial<TrackMeta>): void {
+  const meta = getTracks();
+  let changed = false;
+  const next = meta.map(t => {
+    if (t.id !== id) return t;
+    changed = true;
+    return { ...t, ...patch };
+  });
+  if (changed) {
+    lsSet('nova_media_meta', next);
+  }
+}
+
+export async function getCachedTrackThumb(id: string): Promise<string | null> {
+  if (thumbMemCache.has(id)) return thumbMemCache.get(id)!;
+  try {
+    const stored = await get<string>(id, thumbStore);
+    if (typeof stored === 'string' && stored.startsWith('data:')) {
+      thumbMemCache.set(id, stored);
+      return stored;
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
+export async function ensureVideoThumbnail(track: TrackMeta): Promise<string | null> {
+  if (track.kind !== 'video') return null;
+  if (thumbMemCache.has(track.id)) return thumbMemCache.get(track.id)!;
+  const fromIdb = await getCachedTrackThumb(track.id);
+  if (fromIdb) return fromIdb;
+  if (track.thumbFailed || thumbPending.has(track.id)) return null;
+  thumbPending.add(track.id);
+  try {
+    const blob = await get<Blob>(track.id, store);
+    if (!blob) return null;
+    const { thumbDataUrl, duration } = await extractVideoThumbFromBlob(blob);
+    if (duration && (!track.duration || Math.abs(track.duration - duration) > 1)) {
+      updateTrackFields(track.id, { duration: Math.round(duration) });
+    }
+    if (thumbDataUrl) {
+      thumbMemCache.set(track.id, thumbDataUrl);
+      await set(track.id, thumbDataUrl, thumbStore).catch(() => undefined);
+      window.dispatchEvent(new CustomEvent('nova:media-thumb', { detail: { id: track.id, thumbUrl: thumbDataUrl } }));
+      if (engine.currentId === track.id) engine.refreshNotification();
+      return thumbDataUrl;
+    }
+    updateTrackFields(track.id, { thumbFailed: true });
+    return null;
+  } finally {
+    thumbPending.delete(track.id);
+  }
+}
+
+export function useTrackThumb(track: TrackMeta | null | undefined): string | null {
+  const [url, setUrl] = useState<string | null>(() => (track?.id ? thumbMemCache.get(track.id) ?? null : null));
+  useEffect(() => {
+    if (!track || track.kind !== 'video') {
+      setUrl(null);
+      return;
+    }
+    let alive = true;
+    const immediate = thumbMemCache.get(track.id) ?? null;
+    setUrl(immediate);
+    if (!immediate) {
+      void ensureVideoThumbnail(track).then(res => {
+        if (alive && res) setUrl(res);
+      });
+    }
+    const onThumb = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ id: string; thumbUrl: string }>).detail;
+      if (detail?.id === track.id) setUrl(detail.thumbUrl);
+    };
+    window.addEventListener('nova:media-thumb', onThumb);
+    return () => {
+      alive = false;
+      window.removeEventListener('nova:media-thumb', onThumb);
+    };
+  }, [track?.id, track?.kind]);
+  return url;
+}
+
+export function getOfflinePlaylists(): string[] {
+  const custom = lsGet<string[]>('nova_media_playlists', []);
+  const fromTracks = getTracks().map(t => t.playlist?.trim()).filter((x): x is string => Boolean(x));
+  return Array.from(new Set([...custom, ...fromTracks]));
+}
+
+export function saveOfflinePlaylist(name: string): string[] {
+  const clean = name.trim();
+  if (!clean) return getOfflinePlaylists();
+  const cur = getOfflinePlaylists().filter(p => p.toLowerCase() !== clean.toLowerCase());
+  const next = [clean, ...cur].slice(0, 24);
+  lsSet('nova_media_playlists', next);
+  emit();
+  return next;
+}
+
+export function deleteOfflinePlaylist(name: string): void {
+  const nextLists = lsGet<string[]>('nova_media_playlists', []).filter(p => p !== name);
+  lsSet('nova_media_playlists', nextLists);
+  const nextTracks = getTracks().map(t => (t.playlist === name ? { ...t, playlist: undefined } : t));
+  lsSet('nova_media_meta', nextTracks);
+  if (engine.activeQueue === name) engine.setActiveQueue('__all__');
+  emit();
+}
+
+export function assignTrackPlaylist(id: string, playlist: string | undefined): void {
+  updateTrackFields(id, { playlist: playlist?.trim() || undefined });
+  emit();
+}
 
 const OTHER_MEDIA_PATTERN = /\b(movie|film|cinema|series|season|episode|ep\s*\d+|lecture|class|lesson|chapter|podcast|audiobook|course|sermon|khutbah|tilawat|quran|surah|naat|documentary|webinar|tutorial|seminar|part\s*\d+|speech|interview|trailer)\b/i;
 
@@ -47,9 +316,16 @@ export function matchesMediaExtension(file: File, extFilter: string): boolean {
   return file.name.toLowerCase().endsWith(normalized);
 }
 
-export async function addMediaFiles(files: FileList | File[], extFilter = 'all-media', categoryChoice: 'auto' | TrackCategory = 'auto'): Promise<{ added: number; scanned: number }> {
+export async function addMediaFiles(
+  files: FileList | File[],
+  extFilter = 'all-media',
+  categoryChoice: 'auto' | TrackCategory = 'auto',
+  playlistName?: string,
+): Promise<{ added: number; scanned: number }> {
   const arr = Array.from(files);
+  const cleanPl = playlistName?.trim() || undefined;
   let added = 0;
+  const importedVideos: { track: TrackMeta; file: File }[] = [];
   for (const f of arr) {
     if (!matchesMediaExtension(f, extFilter)) continue;
     const kind = inferMediaKind(f);
@@ -57,17 +333,42 @@ export async function addMediaFiles(files: FileList | File[], extFilter = 'all-m
     const category: TrackCategory = categoryChoice === 'auto' ? inferTrackCategory(f, kind) : categoryChoice;
     const id = uid();
     await set(id, f, store);
+    const track: TrackMeta = {
+      id,
+      name: f.name.replace(/\.[^.]+$/, ''),
+      kind,
+      category,
+      playlist: cleanPl,
+      mime: f.type || (kind === 'video' ? 'video/mp4' : 'audio/mpeg'),
+      size: f.size,
+      added: new Date().toISOString(),
+    };
     const meta = getTracks();
-    meta.push({ id, name: f.name.replace(/\.[^.]+$/, ''), kind, category, mime: f.type || (kind === 'video' ? 'video/mp4' : 'audio/mpeg'), size: f.size, added: new Date().toISOString() });
+    meta.push(track);
     lsSet('nova_media_meta', meta);
+    if (kind === 'video') importedVideos.push({ track, file: f });
     added++;
   }
   if (added) emit();
+  if (importedVideos.length > 0) {
+    // Generate lightweight video frame posters sequentially in background so WebView memory stays low
+    void (async () => {
+      for (const { track } of importedVideos) {
+        await ensureVideoThumbnail(track).catch(() => null);
+      }
+    })();
+  }
   return { added, scanned: arr.length };
 }
 
 /** Saves an in-app downloaded Blob directly into IndexedDB and adds it to Media Player library. */
-export async function addMediaBlobToLibrary(blob: Blob, filename: string, forceKind?: 'audio' | 'video', categoryChoice: 'auto' | TrackCategory = 'auto'): Promise<TrackMeta> {
+export async function addMediaBlobToLibrary(
+  blob: Blob,
+  filename: string,
+  forceKind?: 'audio' | 'video',
+  categoryChoice: 'auto' | TrackCategory = 'auto',
+  playlistName?: string,
+): Promise<TrackMeta> {
   const cleanName = filename.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'NOVA Downloaded Media';
   const kind: 'audio' | 'video' = forceKind ?? (blob.type.startsWith('video/') || /\.(mp4|webm|mkv|mov)$/i.test(cleanName) ? 'video' : 'audio');
   const category: TrackCategory = categoryChoice === 'auto' ? inferTrackCategory(cleanName, kind) : categoryChoice;
@@ -79,6 +380,7 @@ export async function addMediaBlobToLibrary(blob: Blob, filename: string, forceK
     name: cleanName.replace(/\.[^.]+$/, ''),
     kind,
     category,
+    playlist: playlistName?.trim() || undefined,
     mime: file.type,
     size: file.size,
     added: new Date().toISOString(),
@@ -87,6 +389,9 @@ export async function addMediaBlobToLibrary(blob: Blob, filename: string, forceK
   meta.unshift(track);
   lsSet('nova_media_meta', meta);
   emit();
+  if (kind === 'video') {
+    void ensureVideoThumbnail(track).catch(() => null);
+  }
   return track;
 }
 
@@ -168,9 +473,12 @@ export async function scanApkMediaDirectory(extFilter: string): Promise<{ suppor
 export async function wipeMedia() {
   engine.stop();
   await clear(store).catch(() => undefined);
+  await clear(thumbStore).catch(() => undefined);
+  thumbMemCache.clear();
   lsSet('nova_media_meta', []);
   lsSet('nova_media_positions', {});
   lsRemove('nova_media_last_track');
+  emit();
 }
 
 interface LastPlayedTrack { id: string; time: number; duration: number; rate: number }
@@ -223,7 +531,9 @@ export async function removeTrack(id: string) {
   if (engine.currentId === id) engine.stop();
   const savedLast = lsGet<LastPlayedTrack | null>('nova_media_last_track', null);
   if (savedLast?.id === id) saveLastTrack(null);
+  thumbMemCache.delete(id);
   await del(id, store).catch(() => undefined);
+  await del(id, thumbStore).catch(() => undefined);
   lsSet('nova_media_meta', getTracks().filter(t => t.id !== id));
   emit();
 }
@@ -260,7 +570,7 @@ export function sortTracks(by: 'name' | 'newest' | 'oldest'): void {
 export interface MediaSnapshot {
   track: TrackMeta | null; playing: boolean; time: number; duration: number;
   rate: number; shuffle: boolean; repeat: 'off' | 'all' | 'one'; sleepAt: number | null;
-  loopA: number | null; loopB: number | null;
+  loopA: number | null; loopB: number | null; activeQueue: string; error: string | null;
 }
 
 type Repeat = 'off' | 'all' | 'one';
@@ -275,6 +585,7 @@ export interface NotificationMediaOptions {
   title: string;
   subtitle?: string;
   kind: 'audio' | 'video';
+  artworkUrl?: string;
   position?: number;
   duration?: number;
   rate?: number;
@@ -288,16 +599,27 @@ export interface NotificationMediaOptions {
 
 /** Registers MediaSession hardware/notification-shade playback controls and native bridge hooks for active audio or video. */
 export function syncMediaSessionControls(opts: NotificationMediaOptions): void {
-  const { playing, title, subtitle = 'NOVA Offline Player', kind, position = 0, duration = 0, rate = 1 } = opts;
+  const { playing, title, subtitle = 'NOVA Offline Player', kind, artworkUrl, position = 0, duration = 0, rate = 1 } = opts;
   try {
     if ('mediaSession' in navigator) {
       const ms = navigator.mediaSession;
       if (typeof MediaMetadata !== 'undefined') {
+        const artSrc = artworkUrl || getDefaultPngArtworkUrl();
+        const artType = artSrc.startsWith('data:image/jpeg')
+          ? 'image/jpeg'
+          : artSrc.startsWith('data:image/svg')
+            ? 'image/svg+xml'
+            : artSrc.startsWith('http')
+              ? 'image/jpeg'
+              : 'image/png';
         ms.metadata = new MediaMetadata({
           title,
           artist: subtitle,
           album: kind === 'video' ? 'NOVA Video Player' : 'NOVA Audio Player',
-          artwork: [{ src: NOVA_ARTWORK_URL, sizes: '128x128', type: 'image/svg+xml' }],
+          artwork: [
+            { src: artSrc, sizes: '320x180', type: artType },
+            { src: artSrc, sizes: '192x192', type: artType },
+          ],
         });
       }
       ms.playbackState = playing ? 'playing' : 'paused';
@@ -368,10 +690,12 @@ class MediaEngine {
   playing = false;
   rate = 1;
   shuffle = false;
-  repeat: Repeat = 'off';
+  repeat: Repeat = 'all';
   sleepAt: number | null = null;
   loopA: number | null = null;
   loopB: number | null = null;
+  activeQueue = '__all__';
+  error: string | null = null;
   videoHost: HTMLElement | null = null;
   time = 0; duration = 0;
   private sleepTimer: number | null = null;
@@ -384,7 +708,31 @@ class MediaEngine {
       window.addEventListener('nova:yt-audio-play', () => {
         if (this.el && !this.el.paused) this.el.pause();
       });
+      document.addEventListener('visibilitychange', () => {
+        if (this.currentId && this.playing) {
+          this.syncNotification(true);
+        }
+      });
     }
+  }
+
+  setActiveQueue(queue: string) {
+    this.activeQueue = queue || '__all__';
+    emit();
+  }
+
+  getQueueTracks(): TrackMeta[] {
+    const all = getTracks();
+    const q = this.activeQueue;
+    if (!q || q === '__all__') return all;
+    if (q === 'song' || q === 'other') return all.filter(t => resolveTrackCategory(t) === q);
+    if (q === 'audio' || q === 'video') return all.filter(t => t.kind === q);
+    const matching = all.filter(t => t.playlist === q);
+    return matching.length > 0 ? matching : all;
+  }
+
+  refreshNotification() {
+    this.syncNotification(true);
   }
 
   /** Restores the previously active track metadata into paused floating controls across reloads. */
@@ -417,15 +765,17 @@ class MediaEngine {
     const now = Date.now();
     if (!force && now - this.lastPositionSync < 900) return;
     this.lastPositionSync = now;
+    const thumb = meta.kind === 'video' ? (thumbMemCache.get(meta.id) || undefined) : undefined;
     syncMediaSessionControls({
       playing: this.playing,
       title: meta.name,
-      subtitle: `${meta.kind === 'video' ? 'Video' : 'Audio'} · NOVA Media Player`,
+      subtitle: `${meta.playlist ? `${meta.playlist} · ` : ''}${meta.kind === 'video' ? 'Video' : 'Audio'} · NOVA Media Player`,
       kind: meta.kind,
+      artworkUrl: thumb,
       position: this.time,
       duration: this.duration,
       rate: this.rate,
-      onPlay: () => { if (this.el?.paused) void this.el.play(); },
+      onPlay: () => { if (this.el) void this.el.play(); else this.toggle(); },
       onPause: () => { this.el?.pause(); },
       onPrev: () => this.prev(),
       onNext: () => this.next(),
@@ -448,12 +798,28 @@ class MediaEngine {
     if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
   }
 
-  async play(id: string) {
+  async play(id: string, queueOverride?: string) {
     const meta = getTracks().find(t => t.id === id);
     if (!meta) return;
+    if (queueOverride !== undefined) this.activeQueue = queueOverride || '__all__';
+    this.error = null;
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nova:local-media-play'));
     const blob = await get<Blob>(id, store);
-    if (!blob) { toast('File missing', { body: 'This track’s media could not be found in local storage.' }); return; }
+    if (!blob) {
+      this.error = 'Media file missing from offline storage.';
+      this.playing = false;
+      toast('File missing', { body: 'This track’s media could not be found in local storage.' });
+      emit();
+      return;
+    }
+    const thumb = meta.kind === 'video' ? await getCachedTrackThumb(id) : null;
+    if (meta.kind === 'video' && !thumb) {
+      void ensureVideoThumbnail(meta).then(gen => {
+        if (gen && this.el instanceof HTMLVideoElement && this.currentId === id) {
+          this.el.poster = gen;
+        }
+      });
+    }
     this.unload();
     this.currentId = id;
     this.loopA = null;
@@ -461,12 +827,22 @@ class MediaEngine {
     this.persistLastTrack(true);
     this.url = URL.createObjectURL(blob);
     const el = meta.kind === 'video' ? document.createElement('video') : new Audio();
+    el.preload = 'metadata';
     el.src = this.url;
     el.playbackRate = this.rate;
-    (el as HTMLVideoElement).playsInline = true;
+    if (el instanceof HTMLVideoElement) {
+      el.playsInline = true;
+      el.controls = true;
+      el.poster = thumb || createVideoFallbackPoster(meta.name);
+      el.style.width = '100%';
+      el.style.borderRadius = '12px';
+      el.style.maxHeight = '260px';
+      el.style.background = '#050814';
+      el.style.objectFit = 'contain';
+    }
     el.addEventListener('timeupdate', () => {
       this.time = el.currentTime;
-      this.duration = el.duration || 0;
+      this.duration = Number.isFinite(el.duration) ? el.duration : 0;
       if (this.loopA !== null && this.loopB !== null && this.loopB > this.loopA + 0.5 && el.currentTime >= this.loopB) {
         el.currentTime = this.loopA;
         this.time = this.loopA;
@@ -483,7 +859,7 @@ class MediaEngine {
       savePosition(id, 0, this.duration);
       this.onEnded();
     });
-    el.addEventListener('play', () => { this.playing = true; this.persistLastTrack(true); this.syncNotification(true); emit(); });
+    el.addEventListener('play', () => { this.playing = true; this.error = null; this.persistLastTrack(true); this.syncNotification(true); emit(); });
     el.addEventListener('pause', () => {
       this.playing = false;
       savePosition(id, el.currentTime, el.duration || 0);
@@ -491,8 +867,19 @@ class MediaEngine {
       this.syncNotification(true);
       emit();
     });
+    el.addEventListener('error', () => {
+      this.playing = false;
+      this.error = meta.kind === 'video'
+        ? 'Video codec/container could not be decoded in this WebView (try MP4/WebM H.264).'
+        : 'Audio track failed to decode.';
+      toast('Playback error', { body: this.error });
+      emit();
+    });
     el.addEventListener('loadedmetadata', () => {
-      this.duration = el.duration || 0;
+      this.duration = Number.isFinite(el.duration) ? el.duration : 0;
+      if (this.duration > 0 && (!meta.duration || Math.abs(meta.duration - this.duration) > 1)) {
+        updateTrackFields(id, { duration: Math.round(this.duration) });
+      }
       const savedPos = getSavedPosition(id);
       if (savedPos > 3 && savedPos < this.duration - 4) {
         el.currentTime = savedPos;
@@ -501,11 +888,10 @@ class MediaEngine {
       this.syncNotification(true);
       emit();
     });
+    this.el = el;
     if (meta.kind === 'video') {
-      el.style.width = '100%'; el.style.borderRadius = '12px'; el.style.maxHeight = '240px'; el.style.background = '#000';
       this.attachVideo();
     }
-    this.el = el;
     try { await el.play(); } catch { this.playing = false; }
     this.syncNotification(true);
     emit();
@@ -521,7 +907,7 @@ class MediaEngine {
     this.next(true);
   }
   next(auto = false) {
-    const list = getTracks();
+    const list = this.getQueueTracks();
     if (!list.length) return;
     const idx = list.findIndex(t => t.id === this.currentId);
     let nextIdx: number;
@@ -535,16 +921,17 @@ class MediaEngine {
     void this.play(list[nextIdx].id);
   }
   prev() {
-    const list = getTracks();
+    const list = this.getQueueTracks();
     if (!list.length) return;
     if (this.el && this.el.currentTime > 3) { this.el.currentTime = 0; return; }
     const idx = list.findIndex(t => t.id === this.currentId);
-    void this.play(list[(idx - 1 + list.length) % list.length].id);
+    const safeIdx = idx < 0 ? 0 : idx;
+    void this.play(list[(safeIdx - 1 + list.length) % list.length].id);
   }
   toggle() {
     if (!this.el) {
-      const list = getTracks();
-      const targetId = this.currentId && list.some(t => t.id === this.currentId) ? this.currentId : list[0]?.id;
+      const list = this.getQueueTracks();
+      const targetId = this.currentId && getTracks().some(t => t.id === this.currentId) ? this.currentId : list[0]?.id;
       if (targetId) void this.play(targetId);
       return;
     }
@@ -597,7 +984,7 @@ class MediaEngine {
   }
   stop() {
     this.unload();
-    this.currentId = null; this.playing = false; this.time = 0; this.duration = 0;
+    this.currentId = null; this.playing = false; this.time = 0; this.duration = 0; this.error = null;
     saveLastTrack(null);
     clearMediaSessionControls();
     emit();
@@ -607,7 +994,7 @@ class MediaEngine {
       track: getTracks().find(t => t.id === this.currentId) ?? null,
       playing: this.playing, time: this.time, duration: this.duration,
       rate: this.rate, shuffle: this.shuffle, repeat: this.repeat, sleepAt: this.sleepAt,
-      loopA: this.loopA, loopB: this.loopB,
+      loopA: this.loopA, loopB: this.loopB, activeQueue: this.activeQueue, error: this.error,
     };
   }
 }
@@ -629,30 +1016,38 @@ export function useMediaState(): MediaSnapshot {
 /** Floating mini-player rendered above the bottom nav — remembers what was playing across restarts. */
 export function MiniPlayer({ onOpen, hidden }: { onOpen: () => void; hidden: boolean }) {
   const s = useMediaState();
+  const thumb = useTrackThumb(s.track);
   if (!s.track || hidden) return null;
   const pct = s.duration ? (s.time / s.duration) * 100 : 0;
   return (
     <div className="fixed bottom-[72px] left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 px-3 pb-1" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
-      <div className="bento anim-pop overflow-hidden shadow-2xl">
-        <div className="h-[2px] w-full bg-white/5"><div className="grad h-full transition-[width]" style={{ width: `${pct}%` }} /></div>
-        <div className="flex items-center gap-1 px-2.5 py-1.5">
+      <div className="bento anim-pop overflow-hidden border-[var(--accent)]/35 shadow-2xl">
+        <div className="h-[2.5px] w-full bg-white/5"><div className="grad h-full transition-[width]" style={{ width: `${pct}%` }} /></div>
+        <div className="flex items-center gap-1.5 px-2 py-1.5">
+          <button onClick={onOpen} aria-label="Show track preview" className="relative h-9 w-11 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#0b1024]">
+            {s.track.kind === 'video' ? (
+              <img src={thumb || createVideoFallbackPoster(s.track.name)} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <div className="grad grid h-full w-full place-items-center text-white opacity-85"><Music2 size={14} /></div>
+            )}
+          </button>
           <button onClick={onOpen} className="min-w-0 flex-1 text-left" aria-label="Open media player">
             <div className="truncate text-[11px] font-semibold">{s.track.name}</div>
-            <div className="text-[9px] text-[var(--muted)] tabular">
-              {!s.playing && !engine.el ? (resolveTrackCategory(s.track) === 'other' && s.time > 0 ? 'Resume · ' : 'Saved · ') : ''}{fmtClock(s.time)}{s.duration ? ` / ${fmtClock(s.duration)}` : ''}{s.rate !== 1 ? ` · ${s.rate}×` : ''}
+            <div className="truncate text-[9px] text-[var(--muted)] tabular">
+              {!s.playing && !engine.el ? (resolveTrackCategory(s.track) === 'other' && s.time > 0 ? 'Resume · ' : 'Saved · ') : ''}{fmtClock(s.time)}{s.duration ? ` / ${fmtClock(s.duration)}` : ''}{s.track.playlist ? ` · ${s.track.playlist}` : ''}{s.rate !== 1 ? ` · ${s.rate}×` : ''}
             </div>
           </button>
-          <button onClick={() => engine.skipBy(-10)} aria-label="Rewind 10 seconds" className="grid h-9 w-8 place-items-center rounded-lg text-[var(--muted)] hover:text-white"><RotateCcw size={14} /></button>
-          <button onClick={() => engine.prev()} aria-label="Previous track" className="grid h-9 w-8 place-items-center rounded-lg text-[var(--muted)] hover:text-white"><SkipBack size={15} /></button>
-          <button onClick={() => engine.toggle()} aria-label={s.playing ? 'Pause' : 'Play'} className="grad grid h-10 w-10 place-items-center rounded-full text-white shadow-lg">
-            {s.playing ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
+          <button onClick={() => engine.skipBy(-10)} aria-label="Rewind 10 seconds" className="grid h-9 w-7 place-items-center rounded-lg text-[var(--muted)] hover:text-white"><RotateCcw size={13} /></button>
+          <button onClick={() => engine.prev()} aria-label="Previous track" className="grid h-9 w-7 place-items-center rounded-lg text-[var(--muted)] hover:text-white"><SkipBack size={14} /></button>
+          <button onClick={() => engine.toggle()} aria-label={s.playing ? 'Pause' : 'Play'} className="grad grid h-9 w-9 shrink-0 place-items-center rounded-full text-white shadow-lg">
+            {s.playing ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}
           </button>
-          <button onClick={() => engine.next()} aria-label="Next track" className="grid h-9 w-8 place-items-center rounded-lg text-[var(--muted)] hover:text-white"><SkipForward size={15} /></button>
+          <button onClick={() => engine.next()} aria-label="Next track" className="grid h-9 w-7 place-items-center rounded-lg text-[var(--muted)] hover:text-white"><SkipForward size={14} /></button>
           <button onClick={() => engine.cycleRate()} aria-label="Playback speed" className="h-9 min-w-7 rounded-lg px-1 text-[10px] font-bold text-[var(--accent-2)]">{s.rate}×</button>
           {s.track.kind === 'video' && (
-            <button onClick={onOpen} aria-label="Show video" className="grid h-9 w-7 place-items-center text-[var(--muted)]"><Video size={14} /></button>
+            <button onClick={onOpen} aria-label="Show video" className="grid h-9 w-6 place-items-center text-[var(--accent-2)]"><Video size={13} /></button>
           )}
-          <button onClick={() => engine.stop()} aria-label="Close player" className="grid h-9 w-7 place-items-center text-[var(--muted)] hover:text-[var(--bad)]"><X size={15} /></button>
+          <button onClick={() => engine.stop()} aria-label="Close player" className="grid h-9 w-7 place-items-center text-[var(--muted)] hover:text-[var(--bad)]"><X size={14} /></button>
         </div>
       </div>
     </div>

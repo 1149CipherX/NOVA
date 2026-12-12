@@ -1,8 +1,14 @@
-import { ArrowDown, ArrowUp, FolderSearch, Maximize2, Music, GraduationCap, HeartPulse, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, FolderSearch, FolderPlus, Maximize2, Music, GraduationCap, HeartPulse, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2, Video, AlertTriangle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { addMediaFiles, engine, getSavedPosition, getTracks, moveTrack, removeTrack, reorderTrack, resolveTrackCategory, scanApkMediaDirectory, scanDirectoryHandle, setTrackCategory, sortTracks, useMediaState, wipeMedia, type TrackCategory } from '@/lib/mediaPlayer';
 import {
-  getSavedYtPlaylists, lookupYtPlaylistMeta, parseYtPlaylistInput, removeCustomYtPlaylist,
+  addMediaFiles, assignTrackPlaylist, createVideoFallbackPoster, deleteOfflinePlaylist,
+  engine, getOfflinePlaylists, getSavedPosition, getTracks, moveTrack, removeTrack,
+  reorderTrack, resolveTrackCategory, saveOfflinePlaylist, scanApkMediaDirectory,
+  scanDirectoryHandle, setTrackCategory, sortTracks, useMediaState, useTrackThumb,
+  wipeMedia, type TrackCategory, type TrackMeta,
+} from '@/lib/mediaPlayer';
+import {
+  getSavedYtPlaylists, lookupYtPlaylistMeta, parseYtInput, removeCustomYtPlaylist,
   saveCustomYtPlaylist, useYtMusicState, YT_DEFAULT_PLAYLISTS, ytMusic, type YtPlaylistItem,
 } from '@/lib/ytMusicPlayer';
 import { detectAndroidCapabilities, lockOrientationNative, openExternalUrl } from '@/lib/androidBridge';
@@ -27,6 +33,80 @@ const SCAN_PRESETS: { id: string; label: string }[] = [
   { id: '.webm', label: '.webm' },
   { id: '.mkv', label: '.mkv' },
 ];
+
+function OfflineTrackThumb({ track, isCurrent, playing, onPlay }: { track: TrackMeta; isCurrent: boolean; playing: boolean; onPlay: () => void }) {
+  const thumb = useTrackThumb(track);
+  if (track.kind === 'video') {
+    return (
+      <button
+        type="button"
+        onClick={onPlay}
+        aria-label={`Play ${track.name}`}
+        className={cn(
+          'relative h-11 w-16 shrink-0 overflow-hidden rounded-lg border bg-[#060916] transition',
+          isCurrent ? 'border-[var(--accent-2)] ring-2 ring-[var(--accent-2)]/35' : 'border-white/15',
+        )}
+      >
+        <img
+          src={thumb || createVideoFallbackPoster(track.name)}
+          alt={track.name}
+          className="h-full w-full object-cover"
+        />
+        <span className={cn('absolute inset-0 grid place-items-center transition', isCurrent && playing ? 'bg-black/35' : 'bg-black/25 hover:bg-black/45')}>
+          <span className={cn('grid h-6 w-6 place-items-center rounded-full shadow', isCurrent && playing ? 'grad text-white' : 'bg-black/70 text-white')}>
+            {isCurrent && playing ? <Pause size={11} /> : <Play size={11} className="ml-0.5" />}
+          </span>
+        </span>
+        {track.duration ? (
+          <span className="absolute bottom-0.5 right-0.5 rounded bg-black/75 px-1 text-[8px] font-bold text-white tabular">
+            {fmtClock(track.duration)}
+          </span>
+        ) : (
+          <span className="absolute bottom-0.5 right-0.5 rounded bg-black/75 p-0.5 text-[var(--accent-2)]">
+            <Video size={8} />
+          </span>
+        )}
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onPlay}
+      aria-label={`Play ${track.name}`}
+      className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-white/10 transition', isCurrent ? 'grad text-white shadow' : 'bg-white/[.05] text-[var(--muted)] hover:text-white')}
+    >
+      {isCurrent && playing ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}
+    </button>
+  );
+}
+
+function ActiveVideoStage({ track, hostRef, hasElement }: { track: TrackMeta; hostRef: React.RefObject<HTMLDivElement | null>; hasElement: boolean }) {
+  const thumb = useTrackThumb(track);
+  return (
+    <div className="relative mb-3 overflow-hidden rounded-xl border border-white/15 bg-[#050814] shadow-xl">
+      <div ref={hostRef} className={hasElement ? 'w-full' : 'hidden'} />
+      {!hasElement && (
+        <button
+          type="button"
+          onClick={() => void engine.play(track.id)}
+          className="group relative block aspect-video max-h-[240px] w-full overflow-hidden text-left"
+          aria-label={`Play video ${track.name}`}
+        >
+          <img src={thumb || createVideoFallbackPoster(track.name)} alt={track.name} className="h-full w-full object-cover" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/40 transition group-hover:bg-black/30">
+            <div className="grad grid h-14 w-14 place-items-center rounded-full text-white shadow-2xl">
+              <Play size={22} className="ml-0.5" />
+            </div>
+            <span className="mt-2 rounded-full border border-white/20 bg-black/65 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+              Tap to resume video{track.duration ? ` · ${fmtClock(track.duration)}` : ''}
+            </span>
+          </div>
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function MediaPlayer({ onBack, target }: ModuleProps) {
   const [mediaTab, setMediaTab] = useState<'local' | 'yt'>(target === 'yt' ? 'yt' : 'local');
@@ -66,22 +146,27 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   const [scanStatus, setScanStatus] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [listKind, setListKind] = useState<'all' | 'song' | 'other' | 'audio' | 'video'>('all');
+  const [selectedPlaylist, setSelectedPlaylist] = useState<string>('__all__');
+  const [newPlaylistName, setNewPlaylistName] = useState('');
   const [importCategory, setImportCategory] = useState<'auto' | TrackCategory>('auto');
   const [listQuery, setListQuery] = useState('');
   const [settings, setSettings] = useState(getSettings);
   const [landscapeMode, setLandscapeMode] = useState(false);
   const caps = detectAndroidCapabilities();
+  const offlinePlaylists = getOfflinePlaylists();
   useEffect(() => () => { if (landscapeMode) void lockOrientationNative('unlock'); }, [landscapeMode]);
   const filteredTracks = tracks.filter(t => {
     const cat = resolveTrackCategory(t);
+    const playlistOk = selectedPlaylist === '__all__' || t.playlist === selectedPlaylist;
     const kindOk =
       listKind === 'all' ||
       (listKind === 'song' && cat === 'song') ||
       (listKind === 'other' && cat === 'other') ||
       (listKind === 'audio' && t.kind === 'audio') ||
       (listKind === 'video' && t.kind === 'video');
-    return kindOk && (!listQuery.trim() || t.name.toLowerCase().includes(listQuery.trim().toLowerCase()));
+    return playlistOk && kindOk && (!listQuery.trim() || t.name.toLowerCase().includes(listQuery.trim().toLowerCase()));
   });
+  const activePlayQueue = selectedPlaylist !== '__all__' ? selectedPlaylist : listKind === 'all' ? '__all__' : listKind;
   useEffect(() => {
     const sync = () => setSettings(getSettings());
     window.addEventListener('nova:settings', sync);
@@ -95,9 +180,10 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   const effectiveFilter = customExt.trim() || extFilter;
   const add = async (files: FileList | null) => {
     if (!files?.length) return;
-    const { added, scanned } = await addMediaFiles(files, effectiveFilter, importCategory);
+    const targetPl = selectedPlaylist !== '__all__' ? selectedPlaylist : undefined;
+    const { added, scanned } = await addMediaFiles(files, effectiveFilter, importCategory, targetPl);
     setScanStatus(`Scanned ${scanned} file${scanned === 1 ? '' : 's'} · imported ${added} matching (${effectiveFilter})`);
-    toast(added ? `${added} file${added > 1 ? 's' : ''} added` : 'No matching audio/video files found', { body: added ? 'Stored locally in IndexedDB.' : `No files matched ${effectiveFilter}.` });
+    toast(added ? `${added} file${added > 1 ? 's' : ''} added` : 'No matching audio/video files found', { body: added ? `Stored locally in IndexedDB${targetPl ? ` → ${targetPl}` : ''}.` : `No files matched ${effectiveFilter}.` });
   };
   const scanFolder = async () => {
     setScanning(true);
@@ -133,26 +219,31 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
     }
   };
   const handleAddYtPlaylist = async () => {
-    const id = parseYtPlaylistInput(ytUrl);
-    if (!id) {
-      toast('Invalid YouTube playlist URL or ID', { body: 'Paste a link like https://music.youtube.com/playlist?list=...' });
+    const parsed = parseYtInput(ytUrl);
+    if (!parsed) {
+      toast('Invalid YouTube URL or ID', { body: 'Paste a playlist link (?list=...) or video link (youtu.be/... or watch?v=...)' });
       return;
     }
     setAddingYt(true);
     try {
-      const meta = yt.online ? await lookupYtPlaylistMeta(id) : {};
+      const meta = yt.online ? await lookupYtPlaylistMeta(parsed.id, parsed.kind) : {};
       const item: YtPlaylistItem = {
-        id,
-        title: ytLabel.trim() || meta.title || `Playlist (${id.slice(0, 12)})`,
+        id: parsed.id,
+        kind: parsed.kind,
+        title: ytLabel.trim() || meta.title || `${parsed.kind === 'video' ? 'Track' : 'Playlist'} (${parsed.id.slice(0, 11)})`,
         author: meta.author,
-        vibe: meta.author ? `Custom · ${meta.author}` : 'Custom · YT Playlist',
-        url: ytUrl.trim().startsWith('http') ? ytUrl.trim() : `https://music.youtube.com/playlist?list=${id}`,
+        vibe: meta.author ? `Custom ${parsed.kind === 'video' ? 'Audio' : 'Playlist'} · ${meta.author}` : `Custom · YT ${parsed.kind === 'video' ? 'Track' : 'Playlist'}`,
+        url: ytUrl.trim().startsWith('http')
+          ? ytUrl.trim()
+          : parsed.kind === 'video'
+            ? `https://music.youtube.com/watch?v=${parsed.id}`
+            : `https://music.youtube.com/playlist?list=${parsed.id}`,
         custom: true,
       };
       setCustomYtLists(saveCustomYtPlaylist(item));
       setYtUrl('');
       setYtLabel('');
-      toast('Playlist saved', { body: item.title });
+      toast('Saved to YouTube Library', { body: item.title });
       ytMusic.playPlaylist(item);
     } finally {
       setAddingYt(false);
@@ -187,17 +278,32 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
             </p>
             {yt.playlist && (
               <div className="mt-3 rounded-xl border border-[var(--accent-2)]/35 bg-black/25 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-[13px] font-bold">{yt.trackTitle || yt.playlist.title}</p>
-                  {yt.playing && !yt.error && (
-                    <span className="shrink-0 rounded-full border border-[var(--ok)]/40 bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] px-2 py-0.5 text-[8.5px] font-bold text-[var(--ok)]">
-                      BG Keepalive Active
-                    </span>
-                  )}
+                <div className="flex items-center gap-2.5">
+                  <div className="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-[#080d1e]">
+                    {(yt.currentVideoId || yt.embedKind === 'video') ? (
+                      <img
+                        src={`https://i.ytimg.com/vi/${encodeURIComponent(yt.currentVideoId || yt.embedListId)}/hqdefault.jpg`}
+                        alt={yt.trackTitle || yt.playlist.title}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="grad grid h-full w-full place-items-center text-white"><Radio size={18} /></div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-[13px] font-bold">{yt.trackTitle || yt.playlist.title}</p>
+                      {yt.playing && !yt.error && (
+                        <span className="shrink-0 rounded-full border border-[var(--ok)]/40 bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] px-2 py-0.5 text-[8.5px] font-bold text-[var(--ok)]">
+                          BG Keepalive Active
+                        </span>
+                      )}
+                    </div>
+                    <p className="truncate text-[10px] text-[var(--muted)]">
+                      {yt.trackAuthor || yt.playlist.vibe}{yt.embedKind === 'video' ? ' · Single Track' : ` · Track #${yt.playlistIndex + 1}${yt.trackCount > 0 ? ` of ${yt.trackCount}` : ''}`}{!yt.ready && !yt.error ? ' · Connecting…' : ''}
+                    </p>
+                  </div>
                 </div>
-                <p className="text-[10px] text-[var(--muted)]">
-                  {yt.trackAuthor || yt.playlist.vibe} · Track #{yt.playlistIndex + 1}{yt.trackCount > 0 ? ` of ${yt.trackCount}` : ''}{!yt.ready && !yt.error ? ' · Connecting…' : ''}
-                </p>
                 {yt.error && (
                   <div role="alert" className="mt-2 rounded-lg border border-[var(--warn)]/40 bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] p-2 text-[10px] text-[var(--warn)]">
                     <p>{yt.error}</p>
@@ -234,6 +340,9 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
                     {yt.playing ? <Pause size={20} /> : <Play size={20} className="ml-0.5" />}
                   </button>
                   <button type="button" onClick={() => ytMusic.next()} aria-label="Next YouTube track" className="grid h-10 w-10 place-items-center rounded-lg bg-white/[.05]"><SkipForward size={17} /></button>
+                  <button type="button" onClick={() => ytMusic.cycleRepeat()} aria-label={`Repeat mode: ${yt.repeat}`} className={cn('grid h-9 w-9 place-items-center rounded-lg', yt.repeat === 'one' ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}>
+                    {yt.repeat === 'one' ? <Repeat1 size={15} /> : <Repeat size={15} />}
+                  </button>
                   <button type="button" onClick={() => ytMusic.stop()} aria-label="Stop YouTube audio" className="grid h-9 w-9 place-items-center rounded-lg text-[var(--muted)]"><Trash2 size={14} /></button>
                 </div>
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -274,12 +383,12 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
             )}
           </div>
 
-          <Section title="Add Any YouTube / YT Music Playlist">
+          <Section title="Add Any YouTube Playlist or Track">
             <div className="bento space-y-2 p-3">
               <input
                 value={ytUrl}
                 onChange={e => setYtUrl(e.target.value)}
-                placeholder="https://music.youtube.com/playlist?list=..."
+                placeholder="Playlist (?list=...) or Video URL (youtu.be/...)"
                 aria-label="YouTube playlist link or ID"
                 className="field w-full text-[11px]"
               />
@@ -441,7 +550,15 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
         </div>
         {scanStatus && <p className="mt-2 text-[10px] font-semibold text-[var(--accent-2)]">{scanStatus}</p>}
       </Accordion>
-      {s.track?.kind === 'video' && <div ref={hostRef} className="mb-3 overflow-hidden rounded-xl border border-white/10 bg-black" />}
+      {s.track?.kind === 'video' && (
+        <ActiveVideoStage track={s.track} hostRef={hostRef} hasElement={Boolean(engine.el)} />
+      )}
+      {s.error && (
+        <div role="alert" className="mb-3 flex items-center gap-2 rounded-xl border border-[var(--warn)]/40 bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] px-3 py-2 text-[10.5px] text-[var(--warn)]">
+          <AlertTriangle size={14} className="shrink-0" />
+          <span>{s.error}</span>
+        </div>
+      )}
       {s.track ? (
         <div className="bento-hero mb-3 p-4">
           <div className="mb-1 flex items-center justify-between gap-2">
@@ -527,7 +644,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
         tracks.length > 0 && <div className="bento mb-3 p-4 text-center"><p className="text-[12px] text-[var(--muted)]">Pick a track below — one plays at a time, guaranteed.</p></div>
       )}
       <Section
-        title={`Playlist (${filteredTracks.length}/${tracks.length})`}
+        title={`Playlists & Library (${filteredTracks.length}/${tracks.length})`}
         right={tracks.length > 0 ? (
           <div className="flex gap-1">
             {tracks.length > 1 && <button type="button" onClick={() => sortTracks('name')} className="rounded-md border border-white/10 px-2 py-0.5 text-[9px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]">A–Z</button>}
@@ -536,6 +653,65 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
           </div>
         ) : undefined}
       >
+        <div className="bento mb-2.5 space-y-2 p-2.5">
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => { setSelectedPlaylist('__all__'); engine.setActiveQueue('__all__'); }}
+              className={cn('h-7 rounded-lg border px-2 text-[9.5px] font-bold', selectedPlaylist === '__all__' ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+            >
+              All ({tracks.length})
+            </button>
+            {offlinePlaylists.map(plName => {
+              const count = tracks.filter(t => t.playlist === plName).length;
+              return (
+                <div key={plName} className="inline-flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => { setSelectedPlaylist(plName); engine.setActiveQueue(plName); }}
+                    className={cn('h-7 rounded-l-lg border px-2 text-[9.5px] font-bold', selectedPlaylist === plName ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+                  >
+                    {plName} ({count})
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete playlist ${plName}`}
+                    onClick={() => {
+                      deleteOfflinePlaylist(plName);
+                      if (selectedPlaylist === plName) setSelectedPlaylist('__all__');
+                    }}
+                    className="h-7 rounded-r-lg border border-l-0 border-white/10 px-1 text-[9px] text-[var(--muted)] hover:text-[var(--bad)]"
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex gap-1.5">
+            <input
+              value={newPlaylistName}
+              onChange={e => setNewPlaylistName(e.target.value)}
+              placeholder="Create offline playlist (e.g. Physics Lectures, Chill)..."
+              aria-label="New offline playlist name"
+              className="field h-8 flex-1 py-0 text-[10px]"
+            />
+            <Btn
+              small
+              disabled={!newPlaylistName.trim()}
+              onClick={() => {
+                const name = newPlaylistName.trim();
+                saveOfflinePlaylist(name);
+                setSelectedPlaylist(name);
+                engine.setActiveQueue(name);
+                setNewPlaylistName('');
+                toast(`Playlist "${name}" ready`);
+              }}
+            >
+              <FolderPlus size={12} /> Create
+            </Btn>
+          </div>
+        </div>
         {tracks.length > 0 && (
           <div className="mb-2 space-y-1.5">
             <div className="relative">
@@ -557,7 +733,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
         )}
         {tracks.length === 0 ? (
           <Empty icon={<Music size={20} />} title="No media yet — honestly empty"
-            body="Add songs, movies, lectures, or podcasts from your device. Movies & Other remember “Start where you left”; songs always start from 0:00."
+            body="Add songs, movies, lectures, or podcasts from your device. Videos auto-generate offline frame thumbnails & Movies/Other remember “Start where you left”."
             action={<label className="bento bento-tile mt-1 inline-flex min-h-10 cursor-pointer items-center gap-1.5 px-4 text-[12px] font-bold"><FileUp size={14} /> Add your first media<input type="file" accept="audio/*,video/*" multiple className="hidden" aria-label="Add first media file" onChange={e => { void add(e.target.files); e.target.value = ''; }} /></label>} />
         ) : filteredTracks.length === 0 ? (
           <p className="bento p-4 text-center text-[11px] text-[var(--muted)]">No matching tracks for this filter.</p>
@@ -567,7 +743,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
           return (
             <div
               key={t.id}
-              draggable={tracks.length > 1 && listKind === 'all' && !listQuery}
+              draggable={tracks.length > 1 && listKind === 'all' && selectedPlaylist === '__all__' && !listQuery}
               onDragStart={() => setDragIdx(idx)}
               onDragOver={e => { if (dragIdx !== null) { e.preventDefault(); setOverIdx(idx); } }}
               onDragLeave={() => setOverIdx(cur => cur === idx ? null : cur)}
@@ -584,17 +760,30 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
               )}
             >
               {tracks.length > 1 && <span className="cursor-grab text-[var(--muted)] active:cursor-grabbing" aria-hidden="true"><GripVertical size={13} /></span>}
-              <button onClick={() => s.track?.id === t.id ? engine.toggle() : void engine.play(t.id)} aria-label={`Play ${t.name}`}
-                className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-lg', s.track?.id === t.id ? 'grad text-white' : 'bg-white/[.05] text-[var(--muted)]')}>
-                {s.track?.id === t.id && s.playing ? <Pause size={15} /> : <Play size={15} />}
-              </button>
+              <OfflineTrackThumb
+                track={t}
+                isCurrent={s.track?.id === t.id}
+                playing={s.playing}
+                onPlay={() => s.track?.id === t.id ? engine.toggle() : void engine.play(t.id, activePlayQueue)}
+              />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[12px] font-semibold">{t.name}</p>
-                <p className="text-[9px] text-[var(--muted)]">
-                  {t.kind} · {cat === 'other' ? 'Other' : 'Song'} · {fmtBytes(t.size)} · {timeAgo(t.added)}
-                  {cat === 'other' && resumeSec > 3 ? ` · Start where you left: ${fmtClock(resumeSec)}` : cat === 'song' ? ' · starts 0:00' : ''}
+                <p className="truncate text-[9px] text-[var(--muted)]">
+                  {t.kind} · {cat === 'other' ? 'Other' : 'Song'} · {fmtBytes(t.size)}{t.playlist ? ` · ${t.playlist}` : ''} · {timeAgo(t.added)}
+                  {cat === 'other' && resumeSec > 3 ? ` · Resume ${fmtClock(resumeSec)}` : ''}
                 </p>
               </div>
+              {offlinePlaylists.length > 0 && (
+                <select
+                  aria-label={`Assign ${t.name} to playlist`}
+                  value={t.playlist || ''}
+                  onChange={e => assignTrackPlaylist(t.id, e.target.value || undefined)}
+                  className="field h-7 max-w-[78px] px-1 py-0 text-[9px]"
+                >
+                  <option value="">No list</option>
+                  {offlinePlaylists.map(pl => <option key={pl} value={pl}>{pl}</option>)}
+                </select>
+              )}
               <button
                 type="button"
                 onClick={() => {
