@@ -341,6 +341,15 @@
 - **Complete Backup test alignment (`scripts/storage-smoke.mjs`, `src/lib/storage.ts`):** The Power Backup export intentionally includes user-authored study material (`nova_custom_material`) and bounded offline media with only external web caches excluded. The smoke suite now asserts lossless custom-material export plus malformed/non-string/oversized field rejection instead of the retired exclusion policy, checks the real **80 MB** backup ceiling (112 MB pre-read file guard) rather than the old 10 MB figure, and `validateBackupDataset` requires string-typed, length-capped custom-material fields.
 - **WebView suite reality-alignment (`scripts/webview-integration-smoke.mjs`):** Replaced the 1 ms WAV (which ended before "Set A" and raced the automatic repeat) with a 2 s silent clip, updated the compact Media Player row assertions (`Resume 2:05`, no song resume, `Songs (0:00 start)`) and the consolidated Backup inventory label, and added assertion diagnostics.
 
+### 2.20 Chess Arena Resilience & Result Integrity (`v11.50` · `2026-12-12`)
+
+- **Zero-scroll arena no longer clips the board on short/landscape viewports (`src/modules/Chess.tsx`):** The fixed Play/Puzzle arena used `overflow-hidden` with a `41dvh` board cap while the two player strips and control row stayed at full height. On a 844×390 landscape window the board was clipped to a 66 px slit, and at 568×320 it collapsed to 0 px. The arena now scrolls vertically (`overflow-y-auto overscroll-contain`), and the board holder keeps a `min-height` equal to the board cap so the board is always laid out and reachable. Portrait layouts are unchanged.
+- **Single-result guard (`src/modules/Chess.tsx`):** `finishGame()` now short-circuits on a `gameOverRef`, and `applyMove()` refuses to move after a result is recorded. A mate/timeout race between the 1 s clock interval and the pending AI timer can no longer double-count ELO, W/L/D stats or XP.
+- **Hint survives a pending wrong-move toast (`src/modules/Chess.tsx`):** Clicking **Hint** while the 1.6 s "Not … find the mate" timer is still pending now cancels that timer, so the hint is not wiped a moment after it appears.
+- **Accurate 2P resign copy (`src/modules/Chess.tsx`):** Pass-and-play resignations now name the side that resigned (`White resigned.` / `Black resigned.`) instead of the solo-mode `You resigned.`
+- **Solved pill shows the move actually played (`src/modules/Chess.tsx`):** The success chip reports the SAN of the mating move the user found, not the canonical bank solution (they can differ when a puzzle has more than one mate).
+- **Partial puzzle imports are reported (`src/modules/Chess.tsx`):** When some lines import and others fail validation, NOVA now toasts `Imported N · M skipped` with the first error instead of silently discarding the warnings while navigating back to the arena.
+
 ---
 
 ## 3. Earlier Foundations Retained (from v4.2.0 Upgrade Cycle)

@@ -295,6 +295,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
   const [flipped, setFlipped] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [gameOver, setGameOver] = useState<string | null>(null);
+  const gameOverRef = useRef(false);
   const [clockW, setClockW] = useState(0);
   const [clockB, setClockB] = useState(0);
   const [matchClockMin, setMatchClockMin] = useState(0);
@@ -318,6 +319,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
   const [importDraft, setImportDraft] = useState('');
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [puzzleMsg, setPuzzleMsg] = useState<string | null>(null);
+  const [puzzleSolvedSan, setPuzzleSolvedSan] = useState<string | null>(null);
   const [puzzleLastMove, setPuzzleLastMove] = useState<Move | null>(null);
   const [puzzlePlayedState, setPuzzlePlayedState] = useState<ChessState | null>(null);
 
@@ -377,6 +379,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
       puzzleMsgTimerRef.current = null;
     }
     setPuzzleMsg(null);
+    setPuzzleSolvedSan(null);
     setPuzzleLastMove(null);
     setPuzzlePlayedState(null);
   };
@@ -394,6 +397,10 @@ export default function Chess({ onBack, target }: ModuleProps) {
   };
 
   const finishGame = (msg: string, result: 1 | 0 | 0.5) => {
+    // A mate/timeout race can fire twice in the same tick (AI timer vs. clock
+    // interval), which would double-count ELO, stats and XP. First result wins.
+    if (gameOverRef.current) return;
+    gameOverRef.current = true;
     setGameOver(msg);
     if (prefs.confirmSound && result === 1) playChime('win');
     if (unrated || twoPlayer) return;
@@ -410,6 +417,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
   };
 
   const applyMove = (m: Move, s: ChessState, h: ChessState[], f: string[], sanList: string[]) => {
+    if (gameOverRef.current) return;
     const san = toSan(s, m);
     const next = makeMove(s, m);
     const nf = [...f, toFen(next).split(' ').slice(0, 4).join(' ')];
@@ -498,6 +506,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
     setSans([]);
     setLastMove(null);
     setGameOver(null);
+    gameOverRef.current = false;
     setMatchClockMin(cm);
     setMatchClockInc(ci);
     const baseSec = cm * 60;
@@ -529,6 +538,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
     const matchesTarget = activePuzzle.solution && m.from === activePuzzle.solution.from && m.to === activePuzzle.solution.to && m.promo === activePuzzle.solution.promo;
     if (isMate || matchesTarget) {
       setPuzzleMsg('solved');
+      setPuzzleSolvedSan(toSan(pState, m));
       setPuzzleLastMove(m);
       setPuzzlePlayedState(next);
       setPuzzleStreak(s => s + 1);
@@ -573,7 +583,11 @@ export default function Chess({ onBack, target }: ModuleProps) {
     if (!errors.length) setImportOpen(false);
     resetPuzzleUi();
     playChime('ok');
-    toast(`Imported ${unique.length} puzzle${unique.length === 1 ? '' : 's'}`);
+    if (errors.length) {
+      toast(`Imported ${unique.length} · ${errors.length} skipped`, { body: errors[0] });
+    } else {
+      toast(`Imported ${unique.length} puzzle${unique.length === 1 ? '' : 's'}`);
+    }
     setScreen('puzzles');
   };
 
@@ -631,7 +645,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
     return (
       <div
         data-no-swipe="true"
-        className="fixed inset-x-0 z-20 mx-auto flex max-w-[430px] flex-col justify-between overflow-hidden bg-[var(--bg)] px-3 py-1"
+        className="fixed inset-x-0 z-20 mx-auto flex max-w-[430px] flex-col justify-between overflow-y-auto overscroll-contain bg-[var(--bg)] px-3 py-1"
         style={{ top: arenaBounds.top, bottom: arenaBounds.bottom }}
       >
         <PlayerStrip
@@ -647,7 +661,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
           pieceStyleId={prefs.pieceStyle}
         />
 
-        <div className="relative my-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+        <div className="relative my-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden" style={{ minHeight: 'min(88vw, 41dvh, 336px)' }}>
           {isPuzzle ? (
             <ChessBoard
               state={puzzlePlayedState ?? activePuzzle.state}
@@ -695,7 +709,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
                   : 'bg-black/85 text-[var(--warn)] border border-[var(--warn)]/40',
               )}
             >
-              {puzzleMsg === 'solved' ? `✓ Solved · ${activePuzzle.san}` : puzzleMsg}
+              {puzzleMsg === 'solved' ? `✓ Solved · ${puzzleSolvedSan ?? activePuzzle.san}` : puzzleMsg}
             </div>
           )}
         </div>
@@ -725,7 +739,10 @@ export default function Chess({ onBack, target }: ModuleProps) {
               onClick={() => {
                 if (!gameOver) {
                   if (history.length === 0) setScreen('menu');
-                  else finishGame('You resigned.', 0);
+                  else {
+                    const who = twoPlayer ? (state.turn === 'w' ? 'White' : 'Black') : 'You';
+                    finishGame(`${who} resigned.`, 0);
+                  }
                 } else {
                   startMatch(twoPlayer, matchCustomFen);
                 }
@@ -744,7 +761,14 @@ export default function Chess({ onBack, target }: ModuleProps) {
               variant="soft"
               onClick={() => {
                 if (puzzleMsg === 'solved') loadPuzzle(activePuzzle.idx);
-                else if (activePuzzle.solution) setPuzzleMsg(`Hint: ${sqName(activePuzzle.solution.from)} → ${sqName(activePuzzle.solution.to)}`);
+                else if (activePuzzle.solution) {
+                  // Cancel a pending wrong-move toast so it cannot wipe the hint.
+                  if (puzzleMsgTimerRef.current !== null) {
+                    window.clearTimeout(puzzleMsgTimerRef.current);
+                    puzzleMsgTimerRef.current = null;
+                  }
+                  setPuzzleMsg(`Hint: ${sqName(activePuzzle.solution.from)} → ${sqName(activePuzzle.solution.to)}`);
+                }
               }}
             >
               <Lightbulb size={12} /> {puzzleMsg === 'solved' ? 'Retry' : 'Hint'}
