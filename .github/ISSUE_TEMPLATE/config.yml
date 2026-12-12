@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: NOVA GitHub Wiki & Offline Guides
+    url: https://github.com/1149CipherX/NOVA/wiki
+    about: Read architecture, backup & recovery, and AppMint APK wrapping guides.
+  - name: Latest AppMint Build Release
+    url: https://github.com/1149CipherX/NOVA/releases/latest
+    about: Download the latest single-file AppMint ZIP build before reporting fixed bugs.

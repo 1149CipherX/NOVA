@@ -52,7 +52,7 @@ jobs:
           body: |
             Automatically packaged from `main` commit `${{ github.sha }}`.
             Direct AppMint ZIP (contains `index.html` + `sw.js` at root):
-            `https://github.com/1149CipherZ/NOVA/releases/download/latest/Nova_latest_AppMint_Upload.zip`
+            `https://github.com/1149CipherX/NOVA/releases/download/latest/Nova_latest_AppMint_Upload.zip`
           files: Nova_latest_AppMint_Upload.zip
           make_latest: true
       - name: Publish versioned Tag Release

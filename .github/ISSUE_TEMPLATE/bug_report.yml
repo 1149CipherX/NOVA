@@ -1,0 +1,39 @@
+name: Bug Report
+description: Report a bug in NOVA v11.50 (Web, Android WebView, or AppMint APK)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Runtime Environment
+      options:
+        - Android WebView / AppMint APK
+        - Android Chrome / Mobile Browser
+        - Desktop Browser (Chrome / Edge / Firefox)
+        - Capacitor Android Build
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App / Release Version
+      placeholder: "v11.50 (or rolling latest commit)"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the module, behavior, and any error shown.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Settings -> Backup & restore
+        2. Tap ...
+    validations:
+      required: true

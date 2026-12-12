@@ -2,7 +2,7 @@
 
 **Project:** NOVA (`nova-offline-hub`) — Private, offline-first HSSC-II (FBISE ICS) study & personal productivity super-app  
 **Current Version:** `v11.50` (`package.json`: `11.50.0`)  
-**Repository:** `https://github.com/1149CipherZ/NOVA` · Single-file build output: `dist/index.html`  
+**Repository:** `https://github.com/1149CipherX/NOVA` · Single-file build output: `dist/index.html`  
 **Updated:** 2026-11-28
 
 ---

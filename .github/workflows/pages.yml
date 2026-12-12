@@ -1,6 +1,11 @@
 name: Deploy YT Audio Relay
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'relay/**'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:

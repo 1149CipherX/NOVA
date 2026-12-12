@@ -1,0 +1,24 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+  categories:
+    - title: Features & Curriculum
+      labels:
+        - enhancement
+        - curriculum
+    - title: Fixes & Reliability
+      labels:
+        - bug
+        - webview
+    - title: Security & Backups
+      labels:
+        - security
+    - title: CI, Docs & Maintenance
+      labels:
+        - dependencies
+        - ci
+        - documentation
+    - title: Other Changes
+      labels:
+        - "*"

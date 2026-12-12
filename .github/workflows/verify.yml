@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
@@ -17,6 +22,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run appmint:build
+      - run: npm run test:study
+      - run: npm run test:chess
       - run: npm run test:chapters
       - run: npm run test:fbise-accuracy
       - run: npm run test:content-audit

@@ -1,0 +1,20 @@
+name: Feature / Study Content Request
+description: Suggest a new module improvement, curriculum card, or UI polish
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Describe the idea
+      description: Explain what you want added and which pillar (Core, Academy, or Universe) it fits.
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Area
+      options:
+        - NOVA Core (Offline, Backup, Settings, UI)
+        - NOVA Academy (FBISE HSSC-II Subjects / Exam / Review)
+        - NOVA Universe (Media, Games, World Desk, Tools)
