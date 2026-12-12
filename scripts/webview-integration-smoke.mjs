@@ -175,10 +175,26 @@ try {
   // 6. Media Player notification transport controls (MediaSession + bridge hook on real WAV playback)
   await page.evaluate(() => { location.hash = 'media'; });
   await page.waitForTimeout(300);
-  // 44-byte valid silent mono WAV file uploaded directly into MediaPlayer
-  const wavHeader = Buffer.from('524946462c00000057415645666d74201000000001000100401f0000401f00000100080064617461080000008080808080808080', 'hex');
+  // 2-second valid silent mono WAV (8 kHz / 8-bit) so playback does not end
+  // between clicking "Set A" and asserting the A-B loop controls.
+  const wavData = Buffer.alloc(16000, 0x80);
+  const wavHeader = Buffer.alloc(44);
+  wavHeader.write('RIFF', 0);
+  wavHeader.writeUInt32LE(36 + wavData.length, 4);
+  wavHeader.write('WAVE', 8);
+  wavHeader.write('fmt ', 12);
+  wavHeader.writeUInt32LE(16, 16);
+  wavHeader.writeUInt16LE(1, 20);
+  wavHeader.writeUInt16LE(1, 22);
+  wavHeader.writeUInt32LE(8000, 24);
+  wavHeader.writeUInt32LE(8000, 28);
+  wavHeader.writeUInt16LE(1, 32);
+  wavHeader.writeUInt16LE(8, 34);
+  wavHeader.write('data', 36);
+  wavHeader.writeUInt32LE(wavData.length, 40);
+  const wavBuffer = Buffer.concat([wavHeader, wavData]);
   await page.locator('input[aria-label="Add media files"]').setInputFiles({
-    name: 'notification-test-clip.wav', mimeType: 'audio/wav', buffer: wavHeader,
+    name: 'notification-test-clip.wav', mimeType: 'audio/wav', buffer: wavBuffer,
   });
   await page.waitForTimeout(250);
   await page.getByRole('button', { name: 'Play notification-test-clip' }).click();
@@ -194,7 +210,7 @@ try {
     hasForward: !!document.querySelector('button[aria-label="Forward 10 seconds"]'),
   }));
   assert.ok(mediaHookState.notifs >= 1 && mediaHookState.title === 'notification-test-clip', `Notification media controls did not trigger on playback: ${JSON.stringify(mediaHookState)}`);
-  assert.ok(/Set A \(0:00\)/i.test(mediaHookState.body) && mediaHookState.hasRewind && mediaHookState.hasForward && /Clear Loop/i.test(mediaHookState.body), 'Media Player A-B Loop or -10s/+10s controls missing');
+  assert.ok(/Set A \(0:00\)/i.test(mediaHookState.body) && mediaHookState.hasRewind && mediaHookState.hasForward && /Clear Loop/i.test(mediaHookState.body), `Media Player A-B Loop or -10s/+10s controls missing: ${JSON.stringify({ hasRewind: mediaHookState.hasRewind, hasForward: mediaHookState.hasForward, body: mediaHookState.body.split('\n').filter(l => /Set [AB]|Clear Loop/.test(l)) })}`);
   await page.getByLabel('Filter media playlist').fill('');
 
   // Verify saved floating MiniPlayer controls persist across full page reload
@@ -662,7 +678,7 @@ try {
   await page.waitForTimeout(200);
   // Verify Backup inventory card shows user name and YT Custom Playlists summary
   const backupInventoryText = await page.evaluate(() => document.body.innerText);
-  assert.ok(/Sami Test/.test(backupInventoryText) && /YT Custom Playlists/i.test(backupInventoryText), 'Backup summary card missing User Name or YT Custom Playlists breakdown');
+  assert.ok(/Sami Test/.test(backupInventoryText) && /YT (?:Custom Playlists|lists)/i.test(backupInventoryText), 'Backup summary card missing User Name or YT playlist breakdown');
   const capRes = await page.evaluate(() => window.__capCalls);
   assert.ok(capRes.privacy.includes(true), 'PrivacyScreen.enable did not fire on toggle');
   assert.ok(capRes.statusBg.length > 0, 'StatusBar.setBackgroundColor did not sync theme');
@@ -744,17 +760,17 @@ try {
   await page.reload();
   await page.waitForSelector('#boot', { state: 'detached', timeout: 8000 });
   await page.evaluate(() => { location.hash = 'media'; });
-  await page.getByText(/Start where you left: 2:05/i).waitFor({ timeout: 5000 });
+  await page.getByText(/Resume 2:05/i).waitFor({ timeout: 5000 });
   const mediaText = await page.evaluate(() => document.body.innerText);
-  assert.ok(!mediaText.includes('Start where you left: 0:45'), 'Song should NEVER show or resume Start where you left timestamp');
-  assert.ok(/starts 0:00/i.test(mediaText), 'Song row missing starts 0:00 indicator');
+  assert.ok(!mediaText.includes('Resume 0:45'), 'Song should NEVER show or resume a Start where you left timestamp');
+  assert.ok(/Songs \(0:00 start\)/i.test(mediaText), 'Songs filter missing its 0:00 start indicator');
   await page.getByRole('button', { name: /^Songs \(\d+\)/i }).click();
   const songsFilterText = await page.evaluate(() => document.body.innerText);
   assert.ok(songsFilterText.includes('lofi-melody') && !songsFilterText.includes('space-movie-part1'), 'Songs filter leaked movie track');
   await page.getByRole('button', { name: /^Movies & Other \(\d+\)/i }).click();
   const otherFilterText = await page.evaluate(() => document.body.innerText);
   assert.ok(otherFilterText.includes('space-movie-part1') && !otherFilterText.includes('lofi-melody'), 'Movies & Other filter leaked song track');
-  await page.getByRole('button', { name: /^All \(\d+\)/i }).click();
+  await page.getByRole('button', { name: /^All \(\d+\)/i }).first().click();
 
   // HSSC-II Class 12 exam & visual system checks across GraphExplainer, PhysicsLab, FormulaVault, EnglishLab & ExamPrep
   await page.evaluate(() => { location.hash = 'graphexplainer'; });

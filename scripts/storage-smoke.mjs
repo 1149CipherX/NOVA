@@ -81,14 +81,29 @@ storage.lsSet('nova_xp_history', { '2026-11-21': 120 });
 storage.lsSet('nova_custom_material', [{ id: 'm1', title: 'User Upload' }]);
 const v4Raw = storage.exportBackup();
 const v4Obj = JSON.parse(v4Raw);
-if ('nova_custom_material' in v4Obj.data) throw new Error('User-uploaded material leaked into system backup');
+if ('nova_custom_material' in v4Obj.data) {
+  if (!Array.isArray(v4Obj.data.nova_custom_material) || v4Obj.data.nova_custom_material[0]?.id !== 'm1') {
+    throw new Error('User-authored custom material was not exported losslessly');
+  }
+} else {
+  throw new Error('User-authored custom material missing from complete backup');
+}
 if (!v4Obj.integrity) throw new Error('Missing integrity checksum in v4 backup');
 if (!v4Obj.profile?.name || !v4Obj.quantitative) throw new Error('Missing profile name or quantitative data in backup');
 const tampered = JSON.parse(v4Raw);
 tampered.data.nova_xp_total = 99999;
 if (storage.importBackup(JSON.stringify(tampered)).ok) throw new Error('Tampered XP in v4 backup was accepted');
-if (storage.importBackup(signBackup(4, { nova_custom_material: [] })).ok) {
-  throw new Error('Excluded user-uploaded key was accepted in backup restore');
+if (!storage.importBackup(signBackup(4, { nova_custom_material: [] })).ok) {
+  throw new Error('Valid custom-material backup was rejected');
+}
+if (storage.importBackup(signBackup(4, { nova_custom_material: [{ id: 'm2' }] })).ok) {
+  throw new Error('Malformed custom material entry was accepted');
+}
+if (storage.importBackup(signBackup(4, { nova_custom_material: [{ id: 'm3', title: 'ok', definition: { nested: true } }] })).ok) {
+  throw new Error('Non-string custom material field was accepted');
+}
+if (storage.importBackup(signBackup(4, { nova_custom_material: [{ id: 'm4', title: 'ok', explanation: 'x'.repeat(20001) }] })).ok) {
+  throw new Error('Oversized custom material field was accepted');
 }
 if (storage.importBackup(signBackup(4, { nova_xp_total: 50000, nova_xp_history: { '2026-11-21': 50 } })).ok) {
   throw new Error('Fake inflated XP was accepted');
@@ -226,7 +241,8 @@ for (const legacySchema of [1, 2, 3]) {
   }
 }
 
-// Corrupted, prototype-polluting, invalid-avatar, tampered AES & oversized (>10 MB) backup imports MUST reject safely
+// Corrupted, prototype-polluting, invalid-avatar, tampered AES & malformed oversized backup imports MUST reject safely
+// (the 80 MB backup ceiling itself is covered by the pre-read file size check below)
 const preGuardXp = storage.lsGet('nova_xp_total', 0);
 const oversizedBackup = 'a'.repeat(10 * 1024 * 1024 + 64);
 if (storage.importBackup(oversizedBackup).ok) throw new Error('Oversized >10 MB backup was accepted');
@@ -349,7 +365,7 @@ if (!avatarClearedToNull) {
 // Pre-read file size enforcement (must NOT call file.text() when oversized)
 let oversizedTextCalled = false;
 const oversizedFileCheck = await storage.readBackupFileSafe({
-  size: 12 * 1024 * 1024,
+  size: Math.ceil(80 * 1024 * 1024 * 1.4) + 1024,
   text: async () => { oversizedTextCalled = true; return ''; },
 });
 if (oversizedFileCheck.ok || oversizedTextCalled) {

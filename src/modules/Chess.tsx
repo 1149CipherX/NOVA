@@ -875,7 +875,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
   if (screen === 'play-menu') {
     const activeOpening = CHESS_OPENINGS.find(o => o.id === selectedOpening) ?? CHESS_OPENINGS[0];
     return (
-      <ModuleShell title="Play Chess" sub="Choose Play with AI or Play with Friends" onBack={() => setScreen('menu')} icon={<Swords size={17} />}>
+      <ModuleShell title="Play Chess" sub="Choose Play with AI or Play with Friends" onBack={() => setScreen('menu')} backLabel="Back to Chess menu" icon={<Swords size={17} />}>
         <Section title="1. Play with AI">
           <div className="bento space-y-2.5 p-3">
             <div className="flex items-center gap-2">
@@ -985,7 +985,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
       .map((_, i) => getPuzzle(i))
       .filter(p => puzzleDiffFilter === 'all' || p.difficulty === puzzleDiffFilter);
     return (
-      <ModuleShell title="Puzzle Library" sub={`${done.length}/${PUZZLE_COUNT} built-in · ${customPuzzles.length} imported`} onBack={() => setScreen('puzzles')} icon={<Grid3X3 size={17} />}>
+      <ModuleShell title="Puzzle Library" sub={`${done.length}/${PUZZLE_COUNT} built-in · ${customPuzzles.length} imported`} onBack={() => setScreen('puzzles')} backLabel="Back to puzzles" icon={<Grid3X3 size={17} />}>
         <div className="mb-3 flex flex-wrap gap-1.5">
           <Btn small variant="grad" onClick={() => setScreen('puzzles')}><Play size={12} /> Solve Current (#{activePuzzle.idx + 1})</Btn>
           <Btn small variant="soft" onClick={() => setImportOpen(o => !o)}><Plus size={12} /> Import FEN / JSON</Btn>
@@ -1098,7 +1098,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
   if (screen === 'themes') {
     const previewState = fromFen('r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3');
     return (
-      <ModuleShell title="Themes & Customization" sub="Customize board colors, piece sets & highlights" onBack={() => setScreen('menu')} icon={<Palette size={17} />}>
+      <ModuleShell title="Themes & Customization" sub="Customize board colors, piece sets & highlights" onBack={() => setScreen('menu')} backLabel="Back to Chess menu" icon={<Palette size={17} />}>
         <div className="mb-3">
           <ChessBoard
             state={previewState}
@@ -1189,7 +1189,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
   // 7. SETTINGS, RULES & SCORING ENCYCLOPEDIA
   // ═══════════════════════════════════════════════════════════════════════════
   return (
-    <ModuleShell title="Chess Settings" sub="Promotion rules, board behavior & tactical scoring guide" onBack={() => setScreen('menu')} icon={<Settings size={17} />}>
+    <ModuleShell title="Chess Settings" sub="Promotion rules, board behavior & tactical scoring guide" onBack={() => setScreen('menu')} backLabel="Back to Chess menu" icon={<Settings size={17} />}>
       <Section title="Gameplay Rules">
         <div className="bento divide-y divide-white/[.06] px-3">
           <div className="flex items-center justify-between py-2.5">

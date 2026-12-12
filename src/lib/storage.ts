@@ -858,8 +858,14 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
 
   if ('nova_custom_material' in data && Array.isArray(data.nova_custom_material)) {
     if (data.nova_custom_material.length > 500) return 'Too many custom study materials.';
+    const maxField = 20_000;
     for (const item of data.nova_custom_material) {
-      if (!isPlainObj(item) || typeof item.title !== 'string') return 'Invalid custom study material entry.';
+      if (!isPlainObj(item) || typeof item.title !== 'string' || !item.title.trim()) return 'Invalid custom study material entry.';
+      for (const field of ['id', 'subject', 'chapter', 'kind', 'title', 'definition', 'explanation', 'examples', 'questions'] as const) {
+        const value = item[field];
+        if (value !== undefined && typeof value !== 'string') return `Invalid custom study material field "${field}".`;
+        if (typeof value === 'string' && value.length > maxField) return `Custom study material field "${field}" is too long.`;
+      }
     }
   }
 
@@ -1236,7 +1242,7 @@ export function importBackup(json: string): { ok: boolean; restored: number; err
     return { ok: false, restored: 0, error: 'The backup contains an invalid or non-NOVA storage key.' };
   }
   if (entries.some(([key]) => BACKUP_EXCLUDED_KEYS.has(key))) {
-    return { ok: false, restored: 0, error: 'Backups containing user-uploaded content or external web caches are blocked for security.' };
+    return { ok: false, restored: 0, error: 'Backups containing external web caches are blocked for security.' };
   }
 
   const validatedClips = validateLifeAudioClips(parsed.lifeAudioClips);

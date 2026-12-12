@@ -75,7 +75,7 @@ export default function Exam({ onBack }: ModuleProps) {
     else setPhase('assess');
   };
   useEffect(() => {
-    if (phase !== 'run') return;
+    if (phase !== 'run' && phase !== 'assess') return;
     const t = setInterval(() => {
       setLeft(l => Math.max(0, l - 1));
     }, 1000);
@@ -109,6 +109,8 @@ export default function Exam({ onBack }: ModuleProps) {
     if (phase === 'run' && left === 0 && paper) {
       if (paper.shorts.length === 0 && paper.longs.length === 0) finishRef.current();
       else setPhase('assess');
+    } else if (phase === 'assess' && left === 0 && paper) {
+      finishRef.current();
     }
   }, [phase, left, paper]);
 
