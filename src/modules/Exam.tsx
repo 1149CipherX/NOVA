@@ -75,19 +75,12 @@ export default function Exam({ onBack }: ModuleProps) {
     else setPhase('assess');
   };
   useEffect(() => {
-    if (phase !== 'run' && phase !== 'assess') return;
+    if (phase !== 'run') return;
     const t = setInterval(() => {
       setLeft(l => Math.max(0, l - 1));
     }, 1000);
     return () => clearInterval(t);
   }, [phase]);
-
-  useEffect(() => {
-    if (phase === 'run' && left === 0) {
-      if (paper && paper.shorts.length === 0 && paper.longs.length === 0) finish();
-      else setPhase('assess');
-    }
-  }, [phase, left]);
 
   const finish = () => {
     if (!paper) return;
@@ -98,8 +91,8 @@ export default function Exam({ onBack }: ModuleProps) {
     const total = a + b + c, max = Math.max(1, aMax + bMax + cMax), pct = Math.round((total / max) * 100);
     const questionReview: ExamQuestionReview[] = paper.mcqs.map((q, i) => ({ question: q.q, options: [...q.o], chosen: answersRef.current[i], correctIndex: q.a, why: q.why }));
     const incorrect = questionReview.filter(item => item.chosen !== item.correctIndex).map(item => ({ question: item.question, chosen: item.chosen == null ? 'Not answered' : item.options[item.chosen], correct: item.options[item.correctIndex], why: item.why }));
-    const res: ExamResult = { id: uid(), subject: paper.subject.name, date: new Date().toISOString(), seed: paper.seed, a, b, c, total, max, pct, grade: gradeOf(pct), seconds: paper.minutes * 60 - left, aMax, bMax, cMax, incorrect, questionReview, shortReview: paper.shorts.map((question, i) => ({ question, marks: clamp(selfB[i] ?? 0, 0, paper.shortEach), max: paper.shortEach })), longReview: paper.longs.map((question, i) => ({ question, marks: clamp(selfC[i] ?? 0, 0, paper.longEach), max: paper.longEach })) };
-    setResults([res, ...results].slice(0, 60));
+    const res: ExamResult = { id: uid(), subject: paper.subject.name, date: new Date().toISOString(), seed: paper.seed, a, b, c, total, max, pct, grade: gradeOf(pct), seconds: Math.max(0, paper.minutes * 60 - left), aMax, bMax, cMax, incorrect, questionReview, shortReview: paper.shorts.map((question, i) => ({ question, marks: clamp(selfB[i] ?? 0, 0, paper.shortEach), max: paper.shortEach })), longReview: paper.longs.map((question, i) => ({ question, marks: clamp(selfC[i] ?? 0, 0, paper.longEach), max: paper.longEach })) };
+    setResults(prev => [res, ...prev].slice(0, 60));
     setLastResult(res);
     addXp(10 + Math.round(pct / 4), 'Exam completed');
     if (autoSyncSrs && incorrect.length > 0) {
@@ -109,8 +102,14 @@ export default function Exam({ onBack }: ModuleProps) {
     setPhase('result');
   };
 
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+
   useEffect(() => {
-    if (phase === 'assess' && left === 0 && paper) finish();
+    if (phase === 'run' && left === 0 && paper) {
+      if (paper.shorts.length === 0 && paper.longs.length === 0) finishRef.current();
+      else setPhase('assess');
+    }
   }, [phase, left, paper]);
 
   const addMissedToReview = () => {

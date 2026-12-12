@@ -139,7 +139,7 @@ html[data-mode="light"][data-contrast="high"] {
   .micro { font-size: 9px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); font-weight: 600; }
   .field {
     width: 100%; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04);
-    border-radius: .65rem; padding: .55rem .75rem; font-size: .85rem; color: var(--ink);
+    border-radius: .65rem; padding: .55rem .75rem; font-size: max(15px, .94rem); min-height: 42px; color: var(--ink);
   }
   .field::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
   .field:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
@@ -162,6 +162,10 @@ html[data-mode="light"][data-contrast="high"] {
 .aurora { position: fixed; border-radius: 50%; filter: blur(56px) saturate(140%); pointer-events: none; transform: translateZ(0); animation: auroraDrift 18s ease-in-out infinite alternate; }
 @media (pointer: coarse), (max-width: 640px) {
   .aurora { animation: none; opacity: 0.24; filter: blur(36px); }
+  .field, input.field, textarea.field, select.field { font-size: 16px; min-height: 44px; }
+  input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="number"], input[type="password"], textarea, select {
+    font-size: max(16px, 1em);
+  }
 }
 
 html[data-motion="reduced"] *, html[data-motion="reduced"] *::before, html[data-motion="reduced"] *::after {

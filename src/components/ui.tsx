@@ -18,7 +18,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom';
 import { cn } from '@/utils/cn';
 import { lsGet, lsSet, getSettings } from '@/lib/storage';
-import { haptic, toast, uid } from '@/lib/utils';
+import { copyText, haptic, toast, uid } from '@/lib/utils';
 import { addXp } from '@/lib/xp';
 import type { Mcq } from '@/data/subjects/study';
 import type { SrsCard } from '@/lib/srs';
@@ -60,7 +60,8 @@ export function ModuleShell({ title, sub, onBack, right, children, icon, backLab
   const hasNote = !!(notes[modId] ?? '').trim();
   const copyLink = async () => {
     const url = location.href.split('#')[0] + '#' + modId;
-    try { await navigator.clipboard.writeText(url); toast('Link copied', { body: url }); } catch { toast('Copy unavailable', { body: url }); }
+    if (await copyText(url)) toast('Link copied', { body: url });
+    else toast('Copy unavailable', { body: url });
   };
   const toolBtn = 'grid h-9 w-9 shrink-0 place-items-center rounded-lg';
   return (
@@ -232,7 +233,7 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
       <div
         ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         onClick={e => e.stopPropagation()}
-        className={cn('anim-pop m-2 max-h-[86dvh] w-full overflow-y-auto rounded-2xl border border-white/10 bg-[var(--surface,#0c0f16)] p-4 shadow-2xl outline-none', wide ? 'max-w-[410px]' : 'max-w-[380px]')}
+        className={cn('anim-pop m-2 max-h-[86dvh] w-full overflow-y-auto rounded-2xl border border-white/10 bg-[var(--surface,#0c0f16)] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl outline-none', wide ? 'max-w-[410px]' : 'max-w-[380px]')}
       >
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-[15px]">{title}</h2>

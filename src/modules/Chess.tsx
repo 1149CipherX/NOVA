@@ -630,6 +630,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
 
     return (
       <div
+        data-no-swipe="true"
         className="fixed inset-x-0 z-20 mx-auto flex max-w-[430px] flex-col justify-between overflow-hidden bg-[var(--bg)] px-3 py-1"
         style={{ top: arenaBounds.top, bottom: arenaBounds.bottom }}
       >

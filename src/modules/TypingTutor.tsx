@@ -191,11 +191,11 @@ export default function TypingTutor({ onBack }: ModuleProps) {
       </div>
 
       <Section title="Keyboard guide" className="mt-3">
-        <div className="bento p-2">
-          {KEY_ROWS.map((row, r) => <div key={r} className="mb-1 flex justify-center gap-1">
-            {row.map(k => <span key={k} className={`grid h-7 min-w-7 place-items-center rounded-md border px-1 font-mono text-[10px] ${highlight === k ? 'border-[var(--accent)] bg-[var(--accent)]/25 text-[var(--ink)]' : 'border-white/10 bg-white/[.03] text-[var(--muted)]'}`}>{k}</span>)}
+        <div className="bento overflow-hidden p-1.5">
+          {KEY_ROWS.map((row, r) => <div key={r} className="mb-1 flex justify-center gap-0.5 sm:gap-1">
+            {row.map(k => <span key={k} className={`grid h-7 flex-1 max-w-[30px] min-w-0 place-items-center rounded-md border px-0.5 font-mono text-[10px] ${highlight === k ? 'border-[var(--accent)] bg-[var(--accent)]/25 text-[var(--ink)]' : 'border-white/10 bg-white/[.03] text-[var(--muted)]'}`}>{k}</span>)}
           </div>)}
-          <div className="flex justify-center"><span className={`grid h-7 w-40 place-items-center rounded-md border text-[9px] ${highlight === 'space' ? 'border-[var(--accent)] bg-[var(--accent)]/25 text-[var(--ink)]' : 'border-white/10 bg-white/[.03] text-[var(--muted)]'}`}>space</span></div>
+          <div className="flex justify-center"><span className={`grid h-7 w-full max-w-[160px] place-items-center rounded-md border text-[9px] ${highlight === 'space' ? 'border-[var(--accent)] bg-[var(--accent)]/25 text-[var(--ink)]' : 'border-white/10 bg-white/[.03] text-[var(--muted)]'}`}>space</span></div>
         </div>
       </Section>
 

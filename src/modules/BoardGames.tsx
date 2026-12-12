@@ -1345,18 +1345,21 @@ const SIMON_PADS = [
   { label: 'Mint', color: '#34d399', freq: 523.25 },
 ];
 
+let boardAudioCtx: AudioContext | null = null;
 function playTone(freq: number) {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    if (!AudioCtx) return;
+    if (!boardAudioCtx || boardAudioCtx.state === 'closed') boardAudioCtx = new AudioCtx();
+    if (boardAudioCtx.state === 'suspended') void boardAudioCtx.resume().catch(() => undefined);
+    const osc = boardAudioCtx.createOscillator();
+    const gain = boardAudioCtx.createGain();
     osc.type = 'sine';
     osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.14, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
-    osc.connect(gain); gain.connect(ctx.destination);
-    osc.start(); osc.stop(ctx.currentTime + 0.23);
+    gain.gain.setValueAtTime(0.14, boardAudioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, boardAudioCtx.currentTime + 0.22);
+    osc.connect(gain); gain.connect(boardAudioCtx.destination);
+    osc.start(); osc.stop(boardAudioCtx.currentTime + 0.23);
   } catch { /* silent fallback */ }
 }
 
@@ -1528,20 +1531,33 @@ function BlockSmashGame({ onBest, best }: { onBest: (score: number) => void; bes
     return true;
   }, [activeIdx, best, combo, grid, onBest, over, score, tray]);
 
+  const dragRef = useRef(drag);
+  dragRef.current = drag;
+  const computeDropRef = useRef(computeDropCell);
+  computeDropRef.current = computeDropCell;
+  const placeAtRef = useRef(placeAt);
+  placeAtRef.current = placeAt;
+  const draggingNow = Boolean(drag);
+
   useEffect(() => {
-    if (!drag) return;
+    if (!draggingNow) return;
     const onMove = (e: PointerEvent) => {
-      const moved = drag.moved || Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 7;
-      const cell = computeDropCell(e.clientX, e.clientY, drag.liftY, drag.shape);
+      const curDrag = dragRef.current;
+      if (!curDrag) return;
+      const moved = curDrag.moved || Math.hypot(e.clientX - curDrag.startX, e.clientY - curDrag.startY) > 7;
+      const cell = computeDropRef.current(e.clientX, e.clientY, curDrag.liftY, curDrag.shape);
       setHoverCell(cell);
       setDrag(cur => cur ? { ...cur, x: e.clientX, y: e.clientY, moved } : null);
     };
     const onUp = (e: PointerEvent) => {
-      const cell = computeDropCell(e.clientX, e.clientY, drag.liftY, drag.shape);
-      if (drag.moved && cell) {
-        placeAt(cell[0], cell[1], drag.idx);
-      } else {
-        setPickedIdx(drag.idx);
+      const curDrag = dragRef.current;
+      if (curDrag) {
+        const cell = computeDropRef.current(e.clientX, e.clientY, curDrag.liftY, curDrag.shape);
+        if (curDrag.moved && cell) {
+          placeAtRef.current(cell[0], cell[1], curDrag.idx);
+        } else {
+          setPickedIdx(curDrag.idx);
+        }
       }
       setDrag(null);
     };
@@ -1553,7 +1569,7 @@ function BlockSmashGame({ onBest, best }: { onBest: (score: number) => void; bes
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [computeDropCell, drag, placeAt]);
+  }, [draggingNow]);
 
   return (
     <div className="relative">

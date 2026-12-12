@@ -54,9 +54,14 @@ function ToolHex() {
   const [mode, setMode] = useState<'enc' | 'dec'>('enc');
   let out = '';
   try {
-    out = mode === 'enc' ? [...new TextEncoder().encode(t)].map(b => b.toString(16).padStart(2, '0')).join(' ')
-      : new TextDecoder().decode(new Uint8Array(t.trim().split(/[\s,]+/).map(h => parseInt(h, 16))));
-  } catch { out = '⚠ invalid hex'; }
+    if (mode === 'enc') {
+      out = [...new TextEncoder().encode(t)].map(b => b.toString(16).padStart(2, '0')).join(' ');
+    } else {
+      const tokens = t.trim().split(/[\s,]+/).filter(Boolean);
+      if (!tokens.length || tokens.some(h => !/^[0-9a-f]{1,2}$/i.test(h))) throw new Error('bad hex');
+      out = new TextDecoder().decode(new Uint8Array(tokens.map(h => parseInt(h, 16))));
+    }
+  } catch { out = '⚠ invalid hex (use pairs like 4E 4F 56 41)'; }
   return <div><ModeTabs mode={mode} setMode={setMode} a="Text → hex" b="Hex → text" /><textarea value={t} onChange={e => setT(e.target.value)} rows={2} className="field" aria-label="Hex input" /><Out value={out} /></div>;
 }
 function ToolBinary() {
@@ -64,9 +69,14 @@ function ToolBinary() {
   const [mode, setMode] = useState<'enc' | 'dec'>('enc');
   let out = '';
   try {
-    out = mode === 'enc' ? [...new TextEncoder().encode(t)].map(b => b.toString(2).padStart(8, '0')).join(' ')
-      : new TextDecoder().decode(new Uint8Array(t.trim().split(/\s+/).map(b => parseInt(b, 2))));
-  } catch { out = '⚠ invalid binary'; }
+    if (mode === 'enc') {
+      out = [...new TextEncoder().encode(t)].map(b => b.toString(2).padStart(8, '0')).join(' ');
+    } else {
+      const tokens = t.trim().split(/\s+/).filter(Boolean);
+      if (!tokens.length || tokens.some(b => !/^[01]{1,8}$/.test(b))) throw new Error('bad bin');
+      out = new TextDecoder().decode(new Uint8Array(tokens.map(b => parseInt(b, 2))));
+    }
+  } catch { out = '⚠ invalid binary (use 8-bit groups of 0 and 1)'; }
   return <div><ModeTabs mode={mode} setMode={setMode} a="Text → binary" b="Binary → text" /><textarea value={t} onChange={e => setT(e.target.value)} rows={2} className="field" aria-label="Binary input" /><Out value={out} /></div>;
 }
 function ModeTabs({ mode, setMode, a, b }: { mode: 'enc' | 'dec'; setMode: (m: 'enc' | 'dec') => void; a: string; b: string }) {
@@ -97,7 +107,8 @@ function ToolPercent() {
 }
 function ToolAge() {
   const [dob, setDob] = useState('2008-03-15');
-  const d = new Date(dob);
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob);
+  const d = parts ? new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])) : new Date(dob);
   const now = new Date();
   let years = now.getFullYear() - d.getFullYear();
   const before = now.getMonth() < d.getMonth() || (now.getMonth() === d.getMonth() && now.getDate() < d.getDate());

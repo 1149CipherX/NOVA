@@ -82,25 +82,26 @@ function Pomodoro() {
   }, [ambient]);
   useEffect(() => {
     if (!running) return;
-    const t = setInterval(() => setLeft(l => {
-      if (l > 1) return l - 1;
-      clearInterval(t);
-      setRunning(false);
-      if (mode === 'work') {
-        const s = stats.day === dayKey() ? stats : { day: dayKey(), count: 0, totalMin: 0 };
-        setStats({ day: dayKey(), count: s.count + 1, totalMin: s.totalMin + workMin });
-        addXp(10, 'Pomodoro completed');
-        toast('Focus block complete · +10 XP', { body: `Break for ${breakMin} minutes — stand up, water, eyes far away.`, urgency: 'hard' });
-        setMode('break');
-        return breakMin * 60;
-      }
+    const t = setInterval(() => setLeft(l => Math.max(0, l - 1)), 1000);
+    return () => clearInterval(t);
+  }, [running]);
+  useEffect(() => {
+    if (!running || left > 0) return;
+    setRunning(false);
+    if (mode === 'work') {
+      const s = stats.day === dayKey() ? stats : { day: dayKey(), count: 0, totalMin: 0 };
+      setStats({ day: dayKey(), count: s.count + 1, totalMin: s.totalMin + workMin });
+      addXp(10, 'Pomodoro completed');
+      toast('Focus block complete · +10 XP', { body: `Break for ${breakMin} minutes — stand up, water, eyes far away.`, urgency: 'hard' });
+      setMode('break');
+      setLeft(breakMin * 60);
+    } else {
       toast('Break over', { body: 'Ready for another block? No pressure — start when you are.' });
       setMode('work');
-      return workMin * 60;
-    }), 1000);
-    return () => clearInterval(t);
+      setLeft(workMin * 60);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, mode, workMin, breakMin]);
+  }, [running, left]);
   const total = (mode === 'work' ? workMin : breakMin) * 60;
   const frac = left / total;
   const C = 2 * Math.PI * 54;
@@ -165,24 +166,24 @@ function Habits() {
         <Btn variant="grad" onClick={() => { if (name.trim()) { setHabits([...habits, { id: uid(), name: name.trim(), log: {} }]); setName(''); } }}><Plus size={13} /></Btn>
       </form>
       {habits.length === 0 && <p className="bento p-4 text-center text-[11px] text-[var(--muted)]">Add one small habit. One. The matrix grows with you.</p>}
-      <div className="mb-1 grid grid-cols-[1fr_repeat(7,30px)_28px] items-center gap-1 px-1">
-        <span />
-        {days.map(d => <span key={d.k} className={cn('text-center text-[8.5px] font-bold', d.today ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}>{d.label}</span>)}
-        <span />
-      </div>
       {habits.map(h => (
-        <div key={h.id} className="bento mb-1.5 grid grid-cols-[1fr_repeat(7,30px)_28px] items-center gap-1 p-2">
-          <div className="min-w-0 pr-1">
-            <p className="truncate text-[11px] font-semibold">{h.name}</p>
-            <p className="text-[8.5px] text-[var(--muted)]">{streakOf(h)}-day streak</p>
+        <div key={h.id} className="bento mb-2 space-y-2 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[12px] font-semibold">{h.name}</p>
+              <p className="text-[9.5px] text-[var(--muted)]">{streakOf(h)}-day streak</p>
+            </div>
+            <button onClick={() => setHabits(habits.filter(x => x.id !== h.id))} aria-label={`Delete ${h.name}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-white/10 text-[var(--muted)] hover:text-[var(--bad)]"><Trash2 size={13} /></button>
           </div>
-          {days.map(d => (
-            <button key={d.k} onClick={() => toggle(h, d.k)} role="checkbox" aria-checked={!!h.log[d.k]} aria-label={`${h.name} on ${d.k}`}
-              className={cn('grid h-[30px] w-[30px] place-items-center rounded-md border text-[11px]', h.log[d.k] ? 'grad border-transparent text-white' : d.today ? 'border-[var(--accent)]/50' : 'border-white/10')}>
-              {h.log[d.k] ? '✓' : ''}
-            </button>
-          ))}
-          <button onClick={() => setHabits(habits.filter(x => x.id !== h.id))} aria-label={`Delete ${h.name}`} className="grid h-8 w-7 place-items-center text-[var(--muted)]"><Trash2 size={12} /></button>
+          <div className="grid grid-cols-7 gap-1">
+            {days.map(d => (
+              <button key={d.k} onClick={() => toggle(h, d.k)} role="checkbox" aria-checked={!!h.log[d.k]} aria-label={`${h.name} on ${d.k}`}
+                className={cn('flex h-10 flex-col items-center justify-center rounded-lg border text-[10px] font-bold', h.log[d.k] ? 'grad border-transparent text-white' : d.today ? 'border-[var(--accent)]/50 text-[var(--accent-2)]' : 'border-white/10 text-[var(--muted)]')}>
+                <span className="text-[8px] opacity-80">{d.label}</span>
+                <span>{h.log[d.k] ? '✓' : '·'}</span>
+              </button>
+            ))}
+          </div>
         </div>
       ))}
     </div>

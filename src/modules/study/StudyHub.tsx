@@ -146,8 +146,8 @@ function LogicLab() {
         <div className={`grid h-16 w-16 place-items-center rounded-2xl border-2 text-[26px] font-bold ${out ? 'border-[var(--ok)] text-[var(--ok)] shadow-[0_0_24px_rgba(52,211,153,.3)]' : 'border-[var(--bad)] text-[var(--bad)]'}`}>{out}</div>
       </div>
       <Section title="Truth table">
-        <div className="bento overflow-hidden">
-          <table className="w-full text-center text-[11px]">
+        <div className="bento overflow-x-auto">
+          <table className="w-full min-w-[240px] text-center text-[11px]">
             <thead><tr className="border-b border-white/10 text-[var(--muted)]"><th className="py-2">A</th><th>B</th><th className="text-[var(--accent-2)]">{gate}</th></tr></thead>
             <tbody>{[[0, 0], [0, 1], [1, 0], [1, 1]].map(([x, y]) => (
               <tr key={`${x}${y}`} className={`border-b border-white/[.04] ${x === a && y === b ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] font-bold' : ''}`}>
@@ -193,7 +193,7 @@ function FibLab() {
       <div className="bento mt-2 flex h-44 items-end gap-1 p-3">
         {fibs.map((f, i) => (
           <div key={i} className="group flex flex-1 flex-col items-center justify-end gap-1">
-            <span className="text-[7px] text-[var(--muted)] opacity-0 group-hover:opacity-100">{f}</span>
+            <span className="text-[7px] text-[var(--muted)] opacity-80">{f}</span>
             <div className="grad w-full rounded-t-sm transition-all duration-300" style={{ height: `${Math.max(2, (f / max) * 130)}px`, opacity: 0.45 + (i / count) * 0.55 }} />
           </div>
         ))}

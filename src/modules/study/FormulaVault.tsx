@@ -262,12 +262,15 @@ function FormulaArena() {
 
   useEffect(() => {
     if (mode !== 'timed' || !running) return;
-    const t = setInterval(() => setTimeLeft(s => {
-      if (s <= 1) { clearInterval(t); setRunning(false); return 0; }
-      return s - 1;
-    }), 1000);
+    const t = setInterval(() => setTimeLeft(s => Math.max(0, s - 1)), 1000);
     return () => clearInterval(t);
   }, [mode, running]);
+
+  useEffect(() => {
+    if (mode === 'timed' && running && timeLeft === 0) {
+      setRunning(false);
+    }
+  }, [mode, running, timeLeft]);
 
   useEffect(() => {
     if (mode === 'timed' && !running && timeLeft === 0) {

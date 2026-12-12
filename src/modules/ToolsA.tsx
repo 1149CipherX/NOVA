@@ -137,19 +137,38 @@ export function Terminal({ onBack }: ModuleProps) {
   };
   return (
     <ModuleShell title="Terminal" sub="nova-sh · virtual filesystem · python" onBack={onBack} icon={<TerminalSquare size={17} />}>
-      <div className="bento h-[420px] overflow-y-auto p-3 font-mono text-[10.5px] leading-relaxed" role="log" aria-label="Terminal output">
+      <div className="bento h-[38dvh] min-h-[210px] max-h-[400px] overflow-y-auto p-3 font-mono text-[11px] leading-relaxed" role="log" aria-label="Terminal output">
         {lines.map((l, i) => <div key={i} className={cn('whitespace-pre-wrap break-words', l.startsWith('student@') ? 'mt-1 text-[var(--accent-2)]' : l.startsWith('✗') ? 'text-[var(--bad)]' : '')}>{l}</div>)}
         <div ref={endRef} />
       </div>
+      <div className="mt-2 flex items-center justify-between gap-1.5">
+        <div className="flex gap-1 overflow-x-auto no-scrollbar">
+          {['help', 'ls', 'python --version', 'date', 'clear'].map(q => (
+            <button key={q} type="button" onClick={() => setInput(q)} className="shrink-0 rounded-lg border border-white/10 bg-white/[.04] px-2.5 py-1.5 font-mono text-[10px] text-[var(--muted)]">{q}</button>
+          ))}
+        </div>
+        {hist.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              const n = hi < 0 ? hist.length - 1 : Math.max(0, hi - 1);
+              if (hist[n] !== undefined) { setHi(n); setInput(hist[n]); }
+            }}
+            className="shrink-0 rounded-lg border border-white/10 px-2.5 py-1.5 text-[10px] font-semibold text-[var(--accent-2)]"
+          >
+            Prev cmd
+          </button>
+        )}
+      </div>
       <form onSubmit={e => { e.preventDefault(); submit(); }} className="mt-2 flex items-center gap-2">
-        <span className="shrink-0 font-mono text-[10px] text-[var(--accent-2)]">$</span>
+        <span className="shrink-0 font-mono text-[11px] text-[var(--accent-2)]">$</span>
         <input value={input} onChange={e => setInput(e.target.value)} spellCheck={false} autoCapitalize="none"
           onKeyDown={e => {
             if (e.key === 'ArrowUp') { e.preventDefault(); const n = hi < 0 ? hist.length - 1 : Math.max(0, hi - 1); if (hist[n] !== undefined) { setHi(n); setInput(hist[n]); } }
             if (e.key === 'ArrowDown') { e.preventDefault(); const n = hi + 1; if (n >= hist.length) { setHi(-1); setInput(''); } else { setHi(n); setInput(hist[n]); } }
           }}
-          className="field flex-1 font-mono text-[11.5px]" aria-label="Terminal input" placeholder="help" />
-        <Btn variant="grad" small onClick={submit}>Run</Btn>
+          className="field flex-1 font-mono" aria-label="Terminal input" placeholder="help" />
+        <Btn variant="grad" onClick={submit}>Run</Btn>
       </form>
     </ModuleShell>
   );

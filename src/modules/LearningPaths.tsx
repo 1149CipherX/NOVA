@@ -394,7 +394,7 @@ export default function LearningPaths({ onBack, onNavigate, target }: ModuleProp
                   type="button"
                   onClick={e => toggleStar(item.id, e)}
                   aria-label={itemProgress.starred ? `Unbookmark ${item.title}` : `Bookmark ${item.title}`}
-                  className={cn('absolute right-2.5 top-2.5 grid h-7 w-7 place-items-center rounded-lg border border-white/10 transition', itemProgress.starred ? 'text-[var(--warn)]' : 'text-[var(--muted)] opacity-60 hover:opacity-100')}
+                  className={cn('absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-lg border border-white/10 transition', itemProgress.starred ? 'text-[var(--warn)]' : 'text-[var(--muted)] opacity-80')}
                 >
                   {itemProgress.starred ? <Star size={13} fill="currentColor" /> : <Bookmark size={12} />}
                 </button>
@@ -420,11 +420,13 @@ export default function LearningPaths({ onBack, onNavigate, target }: ModuleProp
                   type="button"
                   onClick={() => setStepIndex(idx)}
                   aria-label={`Lesson ${idx + 1}: ${s.title}`}
-                  className={cn(
-                    'h-2 flex-1 rounded-full transition',
+                  className="flex h-6 flex-1 items-center"
+                >
+                  <span className={cn(
+                    'block h-2 w-full rounded-full transition',
                     active ? 'bg-[var(--accent-2)]' : done ? 'bg-[var(--ok)]' : 'bg-white/15',
-                  )}
-                />
+                  )} />
+                </button>
               );
             })}
           </div>

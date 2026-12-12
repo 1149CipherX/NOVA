@@ -262,24 +262,25 @@ function GoalTab({ lang }: { lang: FaithLang }) {
       }
     }
   };
+  const safePagesPerDay = Math.max(1, Number(goal.pagesPerDay) || 1);
   const streak = useMemo(() => {
     let count = 0;
     const d = new Date();
-    if ((log[dayKey(d)] ?? 0) < goal.pagesPerDay) d.setDate(d.getDate() - 1);
-    for (;;) {
+    if ((log[dayKey(d)] ?? 0) < safePagesPerDay) d.setDate(d.getDate() - 1);
+    for (let i = 0; i < 3650; i++) {
       const k = dayKey(d);
-      if ((log[k] ?? 0) >= goal.pagesPerDay) { count++; d.setDate(d.getDate() - 1); }
+      if ((log[k] ?? 0) >= safePagesPerDay) { count++; d.setDate(d.getDate() - 1); }
       else break;
     }
     return count;
-  }, [log, goal]);
+  }, [log, safePagesPerDay]);
   const week = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - (6 - i)); return { k: dayKey(d), label: 'SMTWTFS'[d.getDay()], pages: log[dayKey(d)] ?? 0 }; });
   return (
     <>
       <div className="bento-hero mb-3 p-4 text-center">
         <p className="micro mb-1" style={lang === 'ur' ? URDU_FONT : undefined}>{ui.todayReading}</p>
-        <p className="text-[34px] font-bold tabular">{todayPages}<span className="text-[15px] text-[var(--muted)]"> / {goal.pagesPerDay} {ui.pagesUnit}</span></p>
-        <Progress value={todayPages / goal.pagesPerDay} className="mx-auto mt-2 max-w-[220px]" />
+        <p className="text-[34px] font-bold tabular">{todayPages}<span className="text-[15px] text-[var(--muted)]"> / {safePagesPerDay} {ui.pagesUnit}</span></p>
+        <Progress value={todayPages / safePagesPerDay} className="mx-auto mt-2 max-w-[220px]" />
         <p dir={lang === 'ur' ? 'rtl' : 'ltr'} className="mt-2 text-[10.5px] text-[var(--muted)]" style={lang === 'ur' ? URDU_FONT : undefined}>
           {lang === 'ur'
             ? (streak > 0 ? `${streak} دن کا تسلسل — ماشاء اللہ، جاری رکھیں۔` : 'نیا آغاز ہمیشہ ممکن ہے۔')

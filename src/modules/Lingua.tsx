@@ -57,6 +57,7 @@ function speakPhrase(text: string, speechLang?: string) {
     const u = new SpeechSynthesisUtterance(text);
     if (speechLang) u.lang = speechLang;
     u.rate = 0.88;
+    u.onerror = () => toast('Voice pack unavailable', { body: 'Install text-to-speech voice in Android Settings or read the phonetic guide.' });
     window.speechSynthesis.speak(u);
   } catch {
     toast('Speech engine unavailable on this WebView', { body: 'Use the romanized phonetic spelling shown.' });

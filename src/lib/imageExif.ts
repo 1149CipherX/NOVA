@@ -22,6 +22,7 @@ export function parseImage(buf: ArrayBuffer): ImageMeta {
 }
 
 function parsePng(b: Uint8Array): ImageMeta {
+  if (b.length < 29) throw new Error('PNG file truncated before IHDR header.');
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const width = dv.getUint32(16), height = dv.getUint32(20);
   const bitDepth = b[24], colorType = b[25];
@@ -66,7 +67,8 @@ function parseJpeg(b: Uint8Array): ImageMeta {
     const marker = b[off + 1];
     if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { off += 2; continue; }
     const len = dv.getUint16(off + 2);
-    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+    if (len < 2 || off + 2 + len > b.length) break;
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc && off + 9 <= b.length) {
       height = dv.getUint16(off + 5); width = dv.getUint16(off + 7);
     }
     if (marker === 0xe1 && len > 8) {

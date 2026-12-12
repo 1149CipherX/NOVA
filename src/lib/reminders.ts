@@ -800,34 +800,34 @@ function hashCode(s: string): number {
   return h;
 }
 
+function safeDirectNotification(title: string, body: string, tag: string, moduleId?: string, target?: string): void {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const n = new Notification(title, { body, tag });
+    n.onclick = () => {
+      try { window.focus(); } catch { /* ignore */ }
+      emitNovaEvent('nova:open-target', { module: moduleId ?? 'home', target });
+    };
+  } catch { /* Android WebView throws Illegal constructor — handled cleanly */ }
+}
+
 export function showWebOrSwNotification(title: string, body: string, tag: string, moduleId?: string, target?: string): void {
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    if ('serviceWorker' in navigator) {
-      void navigator.serviceWorker.getRegistration?.().then(reg => {
+    if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistration) {
+      void navigator.serviceWorker.getRegistration().then(reg => {
         if (reg && typeof reg.showNotification === 'function') {
-          void reg.showNotification(title, { body, tag, data: { module: moduleId ?? 'home', target } });
-          return;
+          return reg.showNotification(title, { body, tag, data: { module: moduleId ?? 'home', target } }).catch(() => {
+            safeDirectNotification(title, body, tag, moduleId, target);
+          });
         }
-        const n = new Notification(title, { body, tag });
-        n.onclick = () => {
-          window.focus();
-          emitNovaEvent('nova:open-target', { module: moduleId ?? 'home', target });
-        };
+        safeDirectNotification(title, body, tag, moduleId, target);
       }).catch(() => {
-        const n = new Notification(title, { body, tag });
-        n.onclick = () => {
-          window.focus();
-          emitNovaEvent('nova:open-target', { module: moduleId ?? 'home', target });
-        };
+        safeDirectNotification(title, body, tag, moduleId, target);
       });
       return;
     }
-    const n = new Notification(title, { body, tag });
-    n.onclick = () => {
-      window.focus();
-      emitNovaEvent('nova:open-target', { module: moduleId ?? 'home', target });
-    };
+    safeDirectNotification(title, body, tag, moduleId, target);
   } catch { /* notifications unavailable */ }
 }
 

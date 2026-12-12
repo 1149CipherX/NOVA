@@ -206,6 +206,13 @@ export default function Subjects({ onBack, onNavigate, target }: ModuleProps) {
   const initialTarget = target?.replace(/^2-/, '');
   const [streamFilter, setStreamFilter] = useState<'all' | 'science' | 'humanities'>('all');
   const [sel, setSel] = useState<string>(initialTarget && SUBJECTS.some(s => s.id === initialTarget) ? initialTarget : SUBJECTS[0].id);
+  useEffect(() => {
+    const clean = target?.replace(/^2-/, '');
+    if (clean && SUBJECTS.some(s => s.id === clean)) {
+      setSel(clean);
+      setSelectedChapter('all');
+    }
+  }, [target]);
   const [tab, setTab] = useState<'units' | 'slo' | 'revision' | 'formulas' | 'practice' | 'solved' | 'mycontent' | 'board'>('units');
   const [selectedChapter, setSelectedChapter] = useState<string>('all');
   const [sloConceptOnly, setSloConceptOnly] = useState<boolean>(false);

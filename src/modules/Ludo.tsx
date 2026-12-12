@@ -79,6 +79,15 @@ const QUICK_EMOJIS = ['😎', '😂', '😮', '🔥', '👏', '😭', '💀', '�
 const QUICK_CHATS = ['Unlucky!', 'Nice roll!', 'Watch out!', 'Haha!', 'Close call!', 'Good game!'];
 const TURN_SECONDS = 15;
 
+let ludoSharedCtx: AudioContext | null = null;
+function getLudoAudioCtx(): AudioContext | null {
+  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) return null;
+  if (!ludoSharedCtx || ludoSharedCtx.state === 'closed') ludoSharedCtx = new Ctx();
+  if (ludoSharedCtx.state === 'suspended') void ludoSharedCtx.resume().catch(() => undefined);
+  return ludoSharedCtx;
+}
+
 function playLudoSfx(kind: 'roll' | 'hop' | 'capture' | 'home' | 'win', enabled: boolean) {
   if (!enabled) return;
   try {
@@ -87,9 +96,8 @@ function playLudoSfx(kind: 'roll' | 'hop' | 'capture' | 'home' | 'win', enabled:
       playChime('win', true);
       return;
     }
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx();
+    const ctx = getLudoAudioCtx();
+    if (!ctx) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     const now = ctx.currentTime;
@@ -117,7 +125,6 @@ function playLudoSfx(kind: 'roll' | 'hop' | 'capture' | 'home' | 'win', enabled:
       osc.connect(gain); gain.connect(ctx.destination);
       osc.start(now); osc.stop(now + 0.08);
     }
-    setTimeout(() => { void ctx.close().catch(() => undefined); }, 350);
   } catch { /* WebAudio optional */ }
 }
 
@@ -237,6 +244,8 @@ export function Ludo({ onBack }: ModuleProps) {
     return () => window.clearTimeout(t);
   }, [game, botLevel, fastBots, popBubble, profile.soundOn]);
 
+  const latestGameRef = useRef(game);
+  latestGameRef.current = game;
   // Visual 15s turn timer for humans (no harsh forfeit, auto-plays cleanly if AFK)
   useEffect(() => {
     if (!game || game.phase === 'over') return;
@@ -244,21 +253,22 @@ export function Ludo({ onBack }: ModuleProps) {
     const active = game.players[game.turn];
     if (active.isBot) return;
     const id = window.setInterval(() => {
-      setTurnSec(s => {
-        if (s <= 1) {
-          if (game.phase === 'roll') {
-            setGame(g => (g && g.phase === 'roll' ? rollDice(g) : g));
-          } else {
-            const mv = pickBotMove(game, 'normal');
-            if (mv >= 0) setGame(g => (g ? applyTokenMove(g, mv) : g));
-          }
-          return TURN_SECONDS;
-        }
-        return s - 1;
-      });
+      setTurnSec(s => Math.max(0, s - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [game?.turn, game?.phase, game?.turnCount]);
+  }, [game?.turn, game?.phase, game?.turnCount, game?.dice]);
+
+  useEffect(() => {
+    const g = latestGameRef.current;
+    if (!g || g.phase === 'over' || g.players[g.turn].isBot || turnSec > 0) return;
+    setTurnSec(TURN_SECONDS);
+    if (g.phase === 'roll') {
+      setGame(cur => (cur && cur.phase === 'roll' ? rollDice(cur) : cur));
+    } else {
+      const mv = pickBotMove(g, 'normal');
+      if (mv >= 0) setGame(cur => (cur ? applyTokenMove(cur, mv) : cur));
+    }
+  }, [turnSec]);
 
   // Match completion XP, Coins & Confetti
   useEffect(() => {
@@ -695,15 +705,15 @@ export function Ludo({ onBack }: ModuleProps) {
   );
 
   return (
-    <div className="mx-auto min-h-dvh w-full max-w-[430px] pb-6" style={{ background: theme.arenaBg }}>
+    <div data-no-swipe="true" className="mx-auto min-h-dvh w-full max-w-[430px] pb-[max(1.5rem,env(safe-area-inset-bottom))]" style={{ background: theme.arenaBg }}>
       {/* Top Arena HUD */}
       <div className="flex items-center justify-between gap-2 px-3 pb-2 pt-2.5">
         <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => setMenuOpen(true)} aria-label="Game menu" className="grid h-8 w-8 place-items-center rounded-lg border border-white/15 bg-black/30 text-white">
-            <Menu size={15} />
+          <button type="button" onClick={() => setMenuOpen(true)} aria-label="Game menu" className="grid h-9 w-9 place-items-center rounded-lg border border-white/15 bg-black/30 text-white">
+            <Menu size={16} />
           </button>
-          <button type="button" onClick={() => setProfile(p => ({ ...DEFAULT_PROFILE, ...p, soundOn: !profile.soundOn }))} aria-label="Toggle Ludo sound" className="grid h-8 w-8 place-items-center rounded-lg border border-white/15 bg-black/30 text-white">
-            {profile.soundOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
+          <button type="button" onClick={() => setProfile(p => ({ ...DEFAULT_PROFILE, ...p, soundOn: !profile.soundOn }))} aria-label="Toggle Ludo sound" className="grid h-9 w-9 place-items-center rounded-lg border border-white/15 bg-black/30 text-white">
+            {profile.soundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
           </button>
           <span className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-black/30 px-2 py-1 text-[9.5px] font-bold uppercase tracking-wider text-amber-300">
             <Trophy size={11} /> {game.mode}

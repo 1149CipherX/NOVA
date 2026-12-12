@@ -17,7 +17,7 @@ import { removeAvatar, saveAvatarFromFile, useAvatarUrl } from '@/lib/profile';
 import { getBatterySaverStatus } from '@/lib/reminders';
 import { getStreak, levelOf, levelProgress, xpToNext } from '@/lib/xp';
 import { dayKey, daysUntil, haptic, isBrownNoisePlaying, playChime, toast, toggleBrownNoise, uid } from '@/lib/utils';
-import { MiniPlayer } from '@/lib/mediaPlayer';
+import { MiniPlayer, useMediaState } from '@/lib/mediaPlayer';
 import { useYtMusicState, YtMusicBackgroundHost, YtMusicMiniBar } from '@/lib/ytMusicPlayer';
 
 import { Btn, Modal, Progress, useLocalState } from './ui';
@@ -96,6 +96,13 @@ export function Shell({
 }) {
   const [settings, setSettings] = useState<NovaSettings>(getSettings);
   const ytState = useYtMusicState();
+  const localMediaState = useMediaState();
+  const hasMiniBar =
+    current !== 'media' &&
+    current !== 'chess' &&
+    isModuleAllowedInMode('media', settings.contentMode, settings) &&
+    !(settings.contentMode === 'study' && !settings.showPlayerInStudy) &&
+    (Boolean(ytState.playlist) || Boolean(localMediaState.track));
   const [greetShift, setGreetShift] = useState(() => new Date().getDate() % 4);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [purposeOpen, setPurposeOpen] = useState(false);
@@ -341,7 +348,7 @@ export function Shell({
 
       {(settings.experimental?.showFloatingFab || settings.experimental?.studyScratchpad || settings.experimental?.focusAmbientNoise) && current !== 'chess' && (
         <div
-          className="fixed bottom-[78px] right-3 z-30 flex flex-col gap-1.5"
+          className={cn('fixed right-3 z-30 flex flex-col gap-1.5 transition-[bottom] duration-200', hasMiniBar ? 'bottom-[142px]' : 'bottom-[78px]')}
           style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
         >
           {settings.experimental?.focusAmbientNoise && (

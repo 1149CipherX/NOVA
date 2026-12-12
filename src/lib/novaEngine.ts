@@ -152,14 +152,15 @@ export function getNovaChallenges(): NovaChallenge[] {
   const typing = lsGet<{ bestWpm?: number }>('nova_typing_stats', {});
   const typingGoal = Math.max(32, (Number(typing?.bestWpm) || 26) + 4);
 
-  const speedBest = lsGet<{ bestScore?: number; best?: number }>('nova_speed_mastery', {});
-  const speedGoal = Math.max(10, (Number(speedBest?.bestScore ?? speedBest?.best) || 7) + 2);
+  const speedRaw = lsGet<Record<string, { best?: number }>>('nova_speed_mastery', {});
+  const speedBest = Object.values(speedRaw && typeof speedRaw === 'object' ? speedRaw : {}).reduce((mx, row) => Math.max(mx, Number(row?.best) || 0), 0);
+  const speedGoal = Math.min(10, Math.max(6, (speedBest || 6) + 1));
 
   const puzzlesDone = lsGet<number[]>('nova_puzzles_done', []);
   const nextPuzzle = (Array.isArray(puzzlesDone) ? puzzlesDone.length % 60 : 0) + 1;
 
-  const cyber = lsGet<{ best?: number }>('nova_cyber_streak', {});
-  const cyberGoal = Math.max(3, (Number(cyber?.best) || 1) + 2);
+  const cyber = lsGet<{ count?: number; best?: number }>('nova_cyber_streak', {});
+  const cyberGoal = Math.max(3, (Number(cyber?.best ?? cyber?.count) || 1) + 2);
 
   const pyDone = lsGet<string[]>('nova_python_done', []);
   const nextPy = (Array.isArray(pyDone) ? pyDone.length % 30 : 0) + 1;
@@ -172,9 +173,9 @@ export function getNovaChallenges(): NovaChallenge[] {
       id: 'beat-speedmath',
       moduleId: 'speedcalc',
       sectionLabel: 'Speed Math',
-      title: `Can you hit ${speedGoal}+ in 60s Sprint?`,
-      prompt: `NOVA Engine pace set at ${speedGoal} sharp calculations in 60 seconds — step in and beat it.`,
-      goalText: `Target: ${speedGoal} answers`,
+      title: `Hit ${speedGoal}/10 on Speed Math`,
+      prompt: `NOVA Engine pace set at ${speedGoal} sharp answers in Speed Math — step in and beat your record.`,
+      goalText: `Target: ${speedGoal}/10`,
       accent: '#38bdf8',
       xpBonus: 15,
     },

@@ -893,22 +893,23 @@ export function Health({ onBack }: ModuleProps) {
 
   useEffect(() => {
     if (!flowRunning) return;
-    const t = window.setInterval(() => {
-      setFlowSec(prev => {
-        if (prev > 1) return prev - 1;
-        if (flowStep + 1 < DESK_FLOW.length) {
-          setFlowStep(s => s + 1);
-          haptic(20);
-          return 60;
-        }
-        setFlowRunning(false);
-        addXp(6, 'Desk reset routine');
-        toast('5-min Desk Reset complete · +6 XP');
-        return 60;
-      });
-    }, 1000);
+    const t = window.setInterval(() => setFlowSec(prev => Math.max(0, prev - 1)), 1000);
     return () => window.clearInterval(t);
-  }, [flowRunning, flowStep]);
+  }, [flowRunning]);
+
+  useEffect(() => {
+    if (!flowRunning || flowSec > 0) return;
+    if (flowStep + 1 < DESK_FLOW.length) {
+      setFlowStep(s => s + 1);
+      setFlowSec(60);
+      haptic(20);
+    } else {
+      setFlowRunning(false);
+      setFlowSec(60);
+      addXp(6, 'Desk reset routine');
+      toast('5-min Desk Reset complete · +6 XP');
+    }
+  }, [flowRunning, flowSec, flowStep]);
 
   const bump = (k: keyof Omit<HealthProgress, 'week'>, n: number) => {
     const next = { ...prog, [k]: Math.max(0, prog[k] + n) };

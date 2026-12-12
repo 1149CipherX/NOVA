@@ -198,7 +198,7 @@ export function SettingsNotificationsSection({
         </div>
         <div className="mb-2 flex flex-wrap gap-1.5">
           <Btn small variant="grad" onClick={() => {
-            if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
+            if ('Notification' in window && Notification.permission === 'default') void Promise.resolve(Notification.requestPermission()).catch(() => undefined);
             setNudgePrefs(setAllSmartNudges(true));
             toast('Smart notifications enabled', { body: 'Synced across Service Worker triggers & native bridges.' });
           }}>Enable all prompts</Btn>
@@ -235,7 +235,7 @@ export function SettingsNotificationsSection({
                   checked={pref.enabled}
                   label={`Toggle ${topic.label}`}
                   onChange={v => {
-                    if (v && 'Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
+                    if (v && 'Notification' in window && Notification.permission === 'default') void Promise.resolve(Notification.requestPermission()).catch(() => undefined);
                     const next = { ...nudgePrefs, [topic.id]: { ...pref, enabled: v } };
                     setNudgePrefs(next);
                     saveSmartNudgePrefs(next);
@@ -383,7 +383,7 @@ export function SettingsNotificationsSection({
                 checked={rule.enabled}
                 label={`Toggle ${rule.label}`}
                 onChange={v => {
-                  if (v && 'Notification' in window && Notification.permission === 'default') void Notification.requestPermission();
+                  if (v && 'Notification' in window && Notification.permission === 'default') void Promise.resolve(Notification.requestPermission()).catch(() => undefined);
                   const next = eventTriggers.map(x => x.id === rule.id ? { ...x, enabled: v } : x);
                   setEventTriggers(next);
                   saveEventTriggers(next);

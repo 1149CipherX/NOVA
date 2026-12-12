@@ -317,7 +317,7 @@ function TextToPng() {
     ctx.fillText('NOVA ✦ · made offline', 60, 462);
     ctx.globalAlpha = 1;
   };
-  useMemo(render, [text, theme, fontSize]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(render, [text, theme, fontSize]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div>
       <textarea value={text} onChange={e => setText(e.target.value)} rows={4} className="field mb-2" aria-label="Text to render" />
@@ -569,7 +569,7 @@ export function NetworkTools({ onBack, onNavigate }: ModuleProps) {
             </p>
             <div className="flex flex-wrap gap-1.5 pt-1">
               {['192.168.1.1', '192.168.0.1', '192.168.10.1', '10.0.0.1'].map(gw => (
-                <a key={gw} href={`http://${gw}`} target="_blank" rel="noreferrer" className="rounded-lg border border-white/10 px-2 py-1 font-mono text-[9.5px] text-[var(--accent-2)]">Router {gw} ↗</a>
+                <button key={gw} type="button" onClick={() => void import('@/lib/androidBridge').then(m => m.openExternalUrl(`http://${gw}`))} className="min-h-9 rounded-lg border border-white/10 px-2.5 py-1.5 font-mono text-[10px] text-[var(--accent-2)]">Router {gw} ↗</button>
               ))}
             </div>
           </div>

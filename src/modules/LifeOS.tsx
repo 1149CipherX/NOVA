@@ -151,11 +151,15 @@ export default function LifeOS({ onBack, onNavigate, target: initTarget }: Modul
 
   useEffect(() => () => {
     if (pendingPreviewUrl) URL.revokeObjectURL(pendingPreviewUrl);
+  }, [pendingPreviewUrl]);
+
+  useEffect(() => () => {
     if (recRef.current) {
       clearInterval(recRef.current.timer);
       recRef.current.stream.getTracks().forEach(t => t.stop());
+      recRef.current = null;
     }
-  }, [pendingPreviewUrl]);
+  }, []);
 
   const setPendingBlob = (blob: Blob, name: string, durationSec?: number) => {
     if (pendingPreviewUrl) URL.revokeObjectURL(pendingPreviewUrl);
@@ -334,7 +338,7 @@ export default function LifeOS({ onBack, onNavigate, target: initTarget }: Modul
           {noteOccasion === 'Other Days' && (
             <input className="field" value={noteCustomDay} onChange={e => setNoteCustomDay(e.target.value)} placeholder="Special day label (e.g. First Day of University, Convocation)" aria-label="Custom special day label" />
           )}
-          <div className="grid grid-cols-[1fr_140px] gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_140px]">
             <input className="field" value={noteTitle} onChange={e => setNoteTitle(e.target.value)} placeholder="Title (e.g. Last HSSC-II Exam / Ammi Birthday)" aria-label="High-level note title" />
             <input className="field" type="date" value={noteDate} onChange={e => setNoteDate(e.target.value)} aria-label="Milestone date" />
           </div>
