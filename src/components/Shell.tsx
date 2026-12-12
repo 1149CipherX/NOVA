@@ -197,11 +197,12 @@ export function Shell({
   const level = levelOf(total);
   return (
     <div className="relative mx-auto min-h-dvh w-full max-w-[430px]">
-      <div className="aurora left-[-60px] top-[-40px] h-52 w-52 opacity-40" style={{ background: 'var(--accent)' }} />
-      <div className="aurora right-[-70px] top-[30%] h-60 w-60 opacity-20" style={{ background: 'var(--accent-2)', animationDelay: '-7s' }} />
+      <div className="aurora left-[-70px] top-[-50px] h-56 w-56 opacity-45" style={{ background: 'radial-gradient(circle, var(--accent), transparent 68%)' }} />
+      <div className="aurora right-[-80px] top-[28%] h-64 w-64 opacity-28" style={{ background: 'radial-gradient(circle, var(--accent-2), transparent 68%)', animationDelay: '-7s' }} />
+      <div className="aurora left-[18%] bottom-[-70px] h-56 w-56 opacity-25" style={{ background: 'radial-gradient(circle, var(--accent), var(--accent-2) 45%, transparent 72%)', animationDelay: '-13s' }} />
 
       {/* Header */}
-      <header className="fixed left-1/2 top-0 z-40 w-full max-w-[430px] -translate-x-1/2 border-b border-white/[.06] bg-[color-mix(in_srgb,var(--bg)_95%,transparent)]">
+      <header className="fixed left-1/2 top-0 z-40 w-full max-w-[430px] -translate-x-1/2 border-b border-white/[.1] bg-[color-mix(in_srgb,var(--bg)_78%,transparent)] backdrop-blur-xl saturate-150 shadow-[0_8px_28px_-14px_rgba(0,0,0,0.65)]">
         <div className="flex items-center gap-2.5 px-3 pb-1.5 pt-[max(.625rem,env(safe-area-inset-top))]">
           <button onClick={() => setProfileOpen(true)} aria-label="Open profile" className="grad relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl text-[14px] font-bold text-white shadow-lg">
             {avatarUrl
@@ -388,7 +389,7 @@ export function Shell({
       )}
 
       {/* Bottom nav */}
-      <nav className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-white/[.07] bg-[color-mix(in_srgb,var(--bg)_96%,transparent)]" style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 4px)' }} aria-label="Primary">
+      <nav className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-white/[.1] bg-[color-mix(in_srgb,var(--bg)_82%,transparent)] backdrop-blur-xl saturate-150 shadow-[0_-10px_28px_-14px_rgba(0,0,0,0.6)]" style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 4px)' }} aria-label="Primary">
         <div className="grid grid-cols-5">
           {modeTabs.map(([id, label]) => {
             const Icon = id === 'more' && settings.contentMode === 'study'

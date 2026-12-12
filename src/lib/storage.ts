@@ -1831,6 +1831,9 @@ export const THEMES: ThemePreset[] = [
   { id: 'obsidian', name: 'Obsidian', mode: 'dark', a: '#10b981', b: '#2dd4bf', bg: '#050a09', surface: '#0c1715' },
   { id: 'aurora', name: 'Aurora', mode: 'dark', a: '#14b8a6', b: '#a855f7', bg: '#050910', surface: '#0f1624' },
   { id: 'cyberpunk', name: 'Cyberpunk', mode: 'dark', a: '#ec4899', b: '#06b6d4', bg: '#090611', surface: '#141024' },
+  { id: 'velvet-gold', name: 'Velvet Gold', mode: 'dark', a: '#f5c451', b: '#38bdf8', bg: '#050508', surface: '#101018' },
+  { id: 'royal-noir', name: 'Royal Noir', mode: 'dark', a: '#a855f7', b: '#f472b6', bg: '#06040c', surface: '#120d21' },
+  { id: 'emerald-luxe', name: 'Emerald Luxe', mode: 'dark', a: '#10b981', b: '#f5c451', bg: '#040a08', surface: '#0a1814' },
   // Light themes (7)
   { id: 'daylight', name: 'Daylight', mode: 'light', a: '#6366f1', b: '#0ea5e9', bg: '#f5f7fb', surface: '#ffffff' },
   { id: 'paper', name: 'Warm Paper', mode: 'light', a: '#d97706', b: '#ea580c', bg: '#fbf8f1', surface: '#fffdf7' },
