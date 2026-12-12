@@ -140,6 +140,8 @@ export function EnglishLab({ onBack }: ModuleProps) {
   const [grammarCat, setGrammarCat] = useState<'all' | 'tenses' | 'voice' | 'syntax'>('all');
   const [revealedFixes, setRevealedFixes] = useState<Record<number, boolean>>({});
   const [revealedConfusables, setRevealedConfusables] = useState<Record<number, boolean>>({});
+  const readingEarnedRef = useState(() => ({ awarded: false }))[0];
+  const grammarEarnedRef = useState(() => new Set<string>())[0];
   const [precisDraft, setPrecisDraft] = useState('');
   const [showModelPrecis, setShowModelPrecis] = useState(false);
   const [activeGuide, setActiveGuide] = useState(0);
@@ -277,8 +279,8 @@ export function EnglishLab({ onBack }: ModuleProps) {
         </div>
       </Section>
       <Section title="Comprehension passage"><div className="bento p-3"><p className="text-[12px] leading-[1.8]">{PASSAGE}</p></div></Section>
-      <Section title="Answer the questions">{READING_Q.map((q, i) => <div key={i} className="bento mb-2 p-3"><p className="text-[11px] font-semibold">{i + 1}. {q.q}</p><div className="mt-2 space-y-1">{q.options.map((o, j) => <button key={j} onClick={() => { setReadingAnswers(a => ({ ...a, [i]: j })); setShowReading(false); }} className="bento w-full p-2 text-left text-[10.5px]" style={{ borderColor: showReading ? (j === q.answer ? 'var(--ok)' : readingAnswers[i] === j ? 'var(--bad)' : undefined) : readingAnswers[i] === j ? 'var(--accent)' : undefined }}>{String.fromCharCode(65 + j)}. {o}</button>)}</div>{showReading && <p className="mt-2 text-[10px] text-[var(--muted)]">{q.why}</p>}</div>)}</Section>
-      <Btn variant="grad" className="w-full" onClick={() => { if (!showReading && Object.keys(readingAnswers).length === READING_Q.length) addXp(readingScore * 2, 'Reading comprehension'); setShowReading(true); }}>{showReading ? 'Check answers again' : 'Check reading answers'}</Btn>
+      <Section title="Answer the questions">{READING_Q.map((q, i) => <div key={i} className="bento mb-2 p-3"><p className="text-[11px] font-semibold">{i + 1}. {q.q}</p><div className="mt-2 space-y-1">{q.options.map((o, j) => <button key={j} onClick={() => { setReadingAnswers(a => ({ ...a, [i]: j })); if (!readingEarnedRef.awarded) setShowReading(false); }} className="bento w-full p-2 text-left text-[10.5px]" style={{ borderColor: showReading ? (j === q.answer ? 'var(--ok)' : readingAnswers[i] === j ? 'var(--bad)' : undefined) : readingAnswers[i] === j ? 'var(--accent)' : undefined }}>{String.fromCharCode(65 + j)}. {o}</button>)}</div>{showReading && <p className="mt-2 text-[10px] text-[var(--muted)]">{q.why}</p>}</div>)}</Section>
+      <Btn variant="grad" className="w-full" onClick={() => { if (!showReading && !readingEarnedRef.awarded && Object.keys(readingAnswers).length === READING_Q.length) { readingEarnedRef.awarded = true; addXp(readingScore * 2, 'Reading comprehension'); } setShowReading(true); }}>{showReading ? 'Answers revealed' : 'Check reading answers'}</Btn>
       {showReading && <p className="mt-2 text-center text-[12px] font-bold">Score: {readingScore}/{READING_Q.length}</p>}
     </>}
 
@@ -351,9 +353,9 @@ export function EnglishLab({ onBack }: ModuleProps) {
             </button>
           ))}
         </div>
-        {visibleQuiz.map((q, n) => <div key={q.idx} className="bento mb-2 p-3"><p className="text-[11px] font-semibold">{n + 1}. {q.q}</p><div className="mt-2 space-y-1">{q.o.map((o, j) => <button key={j} onClick={() => { setGrammarAnswers(a => ({ ...a, [q.idx]: j })); setShowGrammar(false); }} className="bento w-full p-2 text-left text-[10.5px]" style={{ borderColor: showGrammar ? (j === q.a ? 'var(--ok)' : grammarAnswers[q.idx] === j ? 'var(--bad)' : undefined) : grammarAnswers[q.idx] === j ? 'var(--accent)' : undefined }}>{String.fromCharCode(65 + j)}. {o}</button>)}</div>{showGrammar && <p className="mt-2 text-[10px] text-[var(--muted)]">{q.why}</p>}</div>)}
+        {visibleQuiz.map((q, n) => <div key={q.idx} className="bento mb-2 p-3"><p className="text-[11px] font-semibold">{n + 1}. {q.q}</p><div className="mt-2 space-y-1">{q.o.map((o, j) => <button key={j} onClick={() => { setGrammarAnswers(a => ({ ...a, [q.idx]: j })); if (!grammarEarnedRef.has(grammarCat)) setShowGrammar(false); }} className="bento w-full p-2 text-left text-[10.5px]" style={{ borderColor: showGrammar ? (j === q.a ? 'var(--ok)' : grammarAnswers[q.idx] === j ? 'var(--bad)' : undefined) : grammarAnswers[q.idx] === j ? 'var(--accent)' : undefined }}>{String.fromCharCode(65 + j)}. {o}</button>)}</div>{showGrammar && <p className="mt-2 text-[10px] text-[var(--muted)]">{q.why}</p>}</div>)}
       </Section>
-      <div className="flex gap-2"><Btn variant="grad" className="flex-1" onClick={() => { if (!showGrammar && visibleQuiz.every(q => grammarAnswers[q.idx] !== undefined)) addXp(grammarScore * 2, 'English grammar'); setShowGrammar(true); }}>Check score</Btn><Btn onClick={() => { setGrammarAnswers({}); setShowGrammar(false); }}><RotateCcw size={13}/> Reset</Btn></div>
+      <div className="flex gap-2"><Btn variant="grad" className="flex-1" onClick={() => { if (!showGrammar && !grammarEarnedRef.has(grammarCat) && visibleQuiz.every(q => grammarAnswers[q.idx] !== undefined)) { grammarEarnedRef.add(grammarCat); addXp(grammarScore * 2, 'English grammar'); } setShowGrammar(true); }}>Check score</Btn><Btn onClick={() => { setGrammarAnswers({}); setShowGrammar(false); }}><RotateCcw size={13}/> Reset</Btn></div>
       {showGrammar && <div className="bento-hero mt-2 p-3 text-center"><p className="text-[20px] font-bold">{grammarScore}/{visibleQuiz.length}</p><p className="text-[10px] text-[var(--muted)]">Review the explanations under each question.</p></div>}
       <Section title="Existing English question bank"><McqBank questions={english?.mcqs ?? []} xpSource="English exam practice" label="English textbook and grammar" /></Section>
     </>}

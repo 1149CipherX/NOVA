@@ -41,7 +41,7 @@ export function PyEditor({ initial, compact }: { initial?: string; compact?: boo
             <form className="mt-2 flex items-center gap-1.5 border-t border-white/10 pt-2" onSubmit={e => { e.preventDefault(); submitInput(); }}>
               <span className="shrink-0 text-[var(--accent-2)]">{out.waiting.prompt || '>'}</span>
               <input autoFocus value={promptVal} onChange={e => setPromptVal(e.target.value)} placeholder="Enter input…" aria-label={out.waiting.prompt || 'Python input'} className="field min-w-0 flex-1 py-1 font-mono text-[11px]" />
-              <Btn small variant="grad">Send</Btn>
+              <Btn type="submit" small variant="grad">Send</Btn>
             </form>
           )}
           {out.error && <div className="mt-1 text-[var(--bad)]">✗ {out.error}</div>}

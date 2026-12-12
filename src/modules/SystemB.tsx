@@ -1,6 +1,6 @@
 import { Settings2, Link2, Settings as SettingsIcon, Play, Pause, RotateCcw, Plus, Trash2, WifiOff, Wifi, Star, Lock, Volume2, VolumeX, Fingerprint, Sliders, Palette, Sparkles, Info, Search, Check } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { allNovaKeys, applySettings, clearCache, DEFAULT_EXPERIMENTAL, getPreRestoreMeta, getSettings, getStorageSafetyStatus, keyBytes, NOVA_SCHEMA_VERSION, saveSettings, storageBlocked, storageHealth, storageQuotaStatus, THEMES, type BackupInspection, type ContentMode, type NovaSettings, type PreRestoreSnapshot } from '@/lib/storage';
+import { allNovaKeys, applySettings, clearCache, DEFAULT_EXPERIMENTAL, getPreRestoreMeta, getSettings, getStorageSafetyStatus, keyBytes, NOVA_SCHEMA_VERSION, runMigrations, saveSettings, storageBlocked, storageHealth, storageQuotaStatus, THEMES, type BackupInspection, type ContentMode, type NovaSettings, type PreRestoreSnapshot } from '@/lib/storage';
 import { getIdbDatasetSummary, getStoragePersistenceInfo, loadManualCheckpointFromIdb, wipeIdbDatasets, type IdbDatasetSummary, type StoragePersistenceInfo } from '@/lib/idbDatasets';
 import { wipeSubjectFiles } from '@/lib/subjectFiles';
 import { wipeLifeAudioBlobs } from '@/lib/lifeOsAudio';
@@ -14,7 +14,7 @@ import { NovaLoadingScreen } from '@/components/LoadingScreen';
 import { USEFUL_LINKS, VERIFIED_LINKS } from '@/data/knowledge/knowledge';
 import { MODULES, resolvedModeSet } from './registry';
 import { addXp } from '@/lib/xp';
-import { dayKey, fmtBytes, fmtClock, toast, uid } from '@/lib/utils';
+import { clearLinkedBackupHandles, dayKey, fmtBytes, fmtClock, toast, uid } from '@/lib/utils';
 import { Accordion, Btn, Chip, Modal, ModuleShell, Slider, Tabs, Toggle, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
 import { auditContent } from '@/lib/contentAudit';
@@ -943,11 +943,18 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
             await wipeSubjectFiles();
             await wipeLifeAudioBlobs();
             await wipeIdbDatasets();
+            await clearLinkedBackupHandles();
             await removeAvatar();
+            runMigrations();
             const fresh = getSettings();
             applySettings(fresh); setSettingsState(fresh); setReminders([]);
+            setPreRestore(null); setBackupPreview(null); setBackupStatus(null);
+            setIdbInfo(await getIdbDatasetSummary());
+            setStorageSafety(getStorageSafetyStatus());
             setConfirmClear(false);
             window.dispatchEvent(new CustomEvent('nova:settings'));
+            window.dispatchEvent(new CustomEvent('nova:reminder'));
+            window.dispatchEvent(new CustomEvent('nova:interests'));
             toast(`${n} keys cleared`, { body: 'A clean slate. Backup → restore brings it all back.' });
           }}>Yes, clear everything</Btn>
         </div>

@@ -107,11 +107,12 @@ export function Section({ title, right, children, className }: { title?: string;
   );
 }
 
-export function Btn({ children, onClick, variant = 'ghost', className, disabled, ariaLabel, small }: {
-  children: ReactNode; onClick?: () => void; variant?: 'grad' | 'ghost' | 'danger' | 'soft'; className?: string; disabled?: boolean; ariaLabel?: string; small?: boolean;
+export function Btn({ children, onClick, variant = 'ghost', className, disabled, ariaLabel, small, type = 'button' }: {
+  children: ReactNode; onClick?: () => void; variant?: 'grad' | 'ghost' | 'danger' | 'soft'; className?: string; disabled?: boolean; ariaLabel?: string; small?: boolean; type?: 'button' | 'submit' | 'reset';
 }) {
   return (
     <button
+      type={type}
       aria-label={ariaLabel}
       disabled={disabled}
       onClick={() => { haptic(8); onClick?.(); }}

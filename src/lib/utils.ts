@@ -173,6 +173,19 @@ export async function writeBlobToLinkedBackupHandle(blob: Blob): Promise<{ ok: t
   }
 }
 
+export async function clearLinkedBackupHandles(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const db = await openBackupHandleDb();
+    await new Promise<void>(resolve => {
+      const tx = db.transaction('handles', 'readwrite');
+      tx.objectStore('handles').delete(LINKED_BACKUP_HANDLE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch { /* IDB unavailable */ }
+}
+
 /** Removes filesystem-unsafe characters from user-edited download names. */
 export function sanitizeDownloadFilename(name: string, fallback = 'nova-file'): string {
   const cleaned = name

@@ -42,7 +42,8 @@ export default function DailyQuest({ onBack }: ModuleProps) {
   const [score, setScore] = useState(0);
   const [missed, setMissed] = useState<QuestQuestion[]>([]);
   const [attempt, setAttempt] = useState<QuestRecord | null>(null);
-  const saved = history[today];
+  const modeKey = questMode === 'slo' ? `${today}:slo` : today;
+  const saved = history[modeKey];
   const current = questions[index];
 
   const start = () => { setIndex(0); setPicked(null); setScore(0); setMissed([]); setAttempt(null); setPhase('play'); };
@@ -63,7 +64,7 @@ export default function DailyQuest({ onBack }: ModuleProps) {
       completedAt: new Date().toISOString(),
       missed: [...missed],
     };
-    setHistory(previous => ({ ...previous, [today]: record }));
+    setHistory(previous => ({ ...previous, [modeKey]: record }));
     setAttempt(record);
     setPhase('result');
   };

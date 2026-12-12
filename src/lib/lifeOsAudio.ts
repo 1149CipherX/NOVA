@@ -70,8 +70,8 @@ function dataUrlToBlob(dataUrl: string, fallbackType = 'audio/webm'): Blob {
 }
 
 export async function exportLifeAudioClips(
-  maxClipBytes = 2 * 1024 * 1024,
-  maxTotalBytes = 4 * 1024 * 1024,
+  maxClipBytes = 4 * 1024 * 1024,
+  maxTotalBytes = 12 * 1024 * 1024,
 ): Promise<LifeAudioExportResult> {
   if (typeof indexedDB === 'undefined') return { clips: {}, skippedIds: [], totalBytes: 0 };
   const all = await entries<string, Blob>(audioStore).catch(() => []);

@@ -175,10 +175,10 @@ function dataUrlToSubjectBlob(dataUrl: string, fallbackType = 'application/octet
   return new Blob([out], { type: mime });
 }
 
-/** Exports bounded subject PDF/DOC/text attachment blobs from IndexedDB for safe backup inclusion. */
+/** Exports bounded subject PDF/DOC/text attachment blobs from IndexedDB for powerful yet size-capped backup inclusion. */
 export async function exportSubjectFileBlobs(
-  maxFileBytes = 1.5 * 1024 * 1024,
-  maxTotalBytes = 3.5 * 1024 * 1024,
+  maxFileBytes = 12 * 1024 * 1024,
+  maxTotalBytes = 40 * 1024 * 1024,
 ): Promise<{ files: Record<string, SubjectFileBackupEntry>; skippedIds: string[]; totalBytes: number }> {
   if (typeof indexedDB === 'undefined') return { files: {}, skippedIds: [], totalBytes: 0 };
   const all = await entries<string, Blob>(fileStore).catch(() => []);

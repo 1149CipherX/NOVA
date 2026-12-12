@@ -378,6 +378,7 @@ export default function WorldMap({ onBack, onNavigate }: ModuleProps) {
     onSelect: (id: string) => void,
     routePair?: [WorldPlace, WorldPlace],
     viewBox = regionObj.viewBox,
+    hideLabels = false,
   ) => {
     const eq = projectPoint(0, 0).y;
     const cancer = projectPoint(23.5, 0).y;
@@ -418,7 +419,7 @@ export default function WorldMap({ onBack, onNavigate }: ModuleProps) {
               >
                 {active && <circle cx={pt.x} cy={pt.y} r={r * 2} fill="none" stroke={p.color} strokeWidth="0.9" opacity="0.7" />}
                 <circle cx={pt.x} cy={pt.y} r={r} fill={active ? '#ffffff' : p.color} stroke={active ? p.color : '#07090e'} strokeWidth={active ? 1.4 : 0.7} />
-                {(active || viewBox !== '0 0 720 360') && (
+                {!hideLabels && (active || viewBox !== '0 0 720 360') && (
                   <text x={pt.x + r + 2} y={pt.y + 1.8} fontSize={viewBox === '0 0 720 360' ? '8' : '4.5'} fontWeight={active ? 'bold' : 'normal'} fill={active ? '#ffffff' : 'rgba(232,235,244,0.82)'}>
                     {p.name.split(' (')[0].split(' · ')[0]}
                   </text>
@@ -544,7 +545,7 @@ export default function WorldMap({ onBack, onNavigate }: ModuleProps) {
                 <p className="mt-0.5 text-[10.5px] leading-relaxed">{selectedGeo.examRelevance}</p>
               </div>
               <div className="mt-2.5 flex flex-wrap gap-2">
-                <Btn small onClick={() => { setPointBId(selectedGeo.id); setTab('distance'); }}><Ruler size={12} /> Measure from Pakistan</Btn>
+                <Btn small onClick={() => { setPointAId('pakistan'); setPointBId(selectedGeo.id); setTab('distance'); }}><Ruler size={12} /> Measure from Pakistan</Btn>
                 <Btn small onClick={() => onNavigate('gk')}><Compass size={12} /> Open General Knowledge</Btn>
               </div>
             </div>
@@ -731,6 +732,7 @@ export default function WorldMap({ onBack, onNavigate }: ModuleProps) {
                 () => {},
                 undefined,
                 (WORLD_REGIONS.find(r => r.id === currentTarget.region) ?? WORLD_REGIONS[0]).viewBox,
+                quizPicked === null,
               )}
               <div className="bento-hero mt-3 p-3.5">
                 <p className="micro">{quizPoolMode === 'capitals' ? 'Capital & currency match' : 'Identify the highlighted white pin'} ({quizIdx + 1}/{quizItems.length})</p>

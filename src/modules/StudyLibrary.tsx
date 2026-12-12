@@ -82,7 +82,7 @@ export default function StudyLibrary({ onBack, onNavigate }: ModuleProps) {
         {e.detail && <p className="mt-1 line-clamp-3 text-[10px] leading-relaxed text-[var(--muted)]" dir="auto"><MathText text={e.detail} /></p>}
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <button onClick={() => addCard(e)} disabled={added} className="inline-flex min-h-8 items-center gap-1 text-[10px] font-semibold text-[var(--accent-2)] disabled:opacity-50"><Layers size={12}/>{added ? 'In Revision Cards' : 'Add to Revision Cards'}</button>
-          <button onClick={() => onNavigate('subjects')} className="inline-flex min-h-8 items-center gap-1 text-[10px] font-semibold text-[var(--muted)]">Open subject vault <ArrowRight size={12}/></button>
+          <button onClick={() => onNavigate('subjects', e.subjectId)} className="inline-flex min-h-8 items-center gap-1 text-[10px] font-semibold text-[var(--muted)]">Open subject vault <ArrowRight size={12}/></button>
         </div>
       </article>;
       })}

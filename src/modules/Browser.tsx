@@ -101,9 +101,9 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
         <label className="field flex min-w-0 flex-1 items-center gap-1.5 py-0">
           {activeUrl ? <LockKeyhole size={13} className={isSecure ? 'shrink-0 text-[var(--ok)]' : 'shrink-0 text-[var(--warn)]'} /> : <Search size={13} className="shrink-0 text-[var(--muted)]" />}
           <input value={address} onChange={e => setAddress(e.target.value)} className="h-10 min-w-0 flex-1 bg-transparent text-[11px] outline-none" placeholder="Website or search the web" aria-label="Website address or search" autoCapitalize="none" autoCorrect="off" inputMode="url" />
-          {address && <button type="button" onClick={() => { setAddress(''); setActiveUrl(''); setError(''); setForceFrame(false); }} aria-label="Clear address" className="grid h-8 w-7 place-items-center text-[var(--muted)]"><X size={13} /></button>}
+          {address && <button type="button" onClick={() => { setAddress(''); setActiveUrl(''); setError(''); setForceFrame(false); setHistory([]); setHistoryIndex(-1); }} aria-label="Clear address" className="grid h-8 w-7 place-items-center text-[var(--muted)]"><X size={13} /></button>}
         </label>
-        <Btn variant="grad" ariaLabel="Open address"><ArrowRight size={14} /></Btn>
+        <Btn type="submit" variant="grad" ariaLabel="Open address"><ArrowRight size={14} /></Btn>
       </form>
       <div className="mb-3 flex items-center gap-1.5">
         <Btn small disabled={historyIndex <= 0} ariaLabel="Back in browser" onClick={() => move(-1)}><ArrowLeft size={13} /></Btn>

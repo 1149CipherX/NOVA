@@ -38,7 +38,14 @@ export function PatternPad({
     <div
       className="relative mx-auto w-[210px] select-none touch-none"
       onPointerUp={finish}
+      onPointerCancel={finish}
       onPointerLeave={finish}
+      onPointerMove={e => {
+        if (!drawing) return;
+        const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-pattern-node]') as HTMLElement | null;
+        const nodeAttr = el?.dataset.patternNode;
+        if (nodeAttr !== undefined) appendNode(Number(nodeAttr));
+      }}
     >
       <svg viewBox="0 0 150 150" className="pointer-events-none absolute inset-0 h-full w-full">
         {nodes.length > 1 && (
@@ -60,10 +67,10 @@ export function PatternPad({
             <button
               key={n}
               type="button"
+              data-pattern-node={n}
               aria-label={`Pattern dot ${n + 1}`}
-              onPointerDown={() => { setDrawing(true); onChange(String(n)); }}
+              onPointerDown={() => { setDrawing(true); appendNode(n); }}
               onPointerEnter={() => { if (drawing) appendNode(n); }}
-              onClick={() => { if (!drawing) appendNode(n); }}
               className={cn(
                 'relative z-10 grid h-12 w-12 place-items-center rounded-full border-2 text-[11px] font-bold transition',
                 active
@@ -233,7 +240,7 @@ export function AppLockGate({
                     {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
                 </div>
-                <Btn variant="grad" className="w-full" disabled={busy || lockSec > 0} onClick={() => void trySecret(entry)}>
+                <Btn type="submit" variant="grad" className="w-full" disabled={busy || lockSec > 0}>
                   <Unlock size={14} /> {busy ? 'Verifying…' : 'Unlock NOVA'}
                 </Btn>
               </form>
@@ -274,7 +281,7 @@ export function AppLockGate({
             />
             <div className="flex gap-2">
               <Btn className="flex-1" onClick={() => { setForgot(false); setErr(null); }}>Back</Btn>
-              <Btn variant="grad" className="flex-1" disabled={busy || lockSec > 0} onClick={() => void tryRecovery()}>
+              <Btn type="submit" variant="grad" className="flex-1" disabled={busy || lockSec > 0}>
                 {busy ? 'Verifying…' : 'Verify & Unlock'}
               </Btn>
             </div>

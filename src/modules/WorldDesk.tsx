@@ -59,10 +59,8 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
     if (online && (!weather.length || !news.length)) {
       void bootWorldDesk(false);
     }
-  }, [online, weather.length, news.length]);
-  useEffect(() => {
-    void bootWorldDesk(false);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
   const wikiSuggestions = useMemo(() => computeWikiSuggestions(8), [wikiHistory]);
   const wikiTypeahead = useMemo(
     () => (wikiQuery.trim().length >= 1 ? filterWikiTypeahead(wikiQuery, wikiHistory, wikiSuggestions) : []),
@@ -150,7 +148,7 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
         </div>
         <form className="mb-2 flex gap-1.5" onSubmit={e => { e.preventDefault(); void searchCity(); }}>
           <input className="field min-w-0 flex-1" value={cityQuery} onChange={e => setCityQuery(e.target.value)} placeholder="Find any city…" aria-label="Search weather for a city" />
-          <Btn variant="grad" disabled={cityBusy || cityQuery.trim().length < 2} ariaLabel="Search city"><Search size={14} />{cityBusy ? 'Searching' : 'Add'}</Btn>
+          <Btn type="submit" variant="grad" disabled={cityBusy || cityQuery.trim().length < 2} ariaLabel="Search city"><Search size={14} />{cityBusy ? 'Searching' : 'Add'}</Btn>
         </form>
         <Btn className="mb-3 w-full" disabled={gpsBusy} onClick={() => void locate()}><Navigation size={13} />{gpsBusy ? 'Finding your location…' : 'Use my current location'}</Btn>
         {(cityBusy || gpsBusy || !!weatherRefreshId) && (
@@ -249,7 +247,7 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
           </div>
           <form className="flex gap-1.5" onSubmit={e => { e.preventDefault(); void searchWiki(); }}>
             <input className="field min-w-0 flex-1" dir={wikiLang === 'ur' ? 'rtl' : 'ltr'} value={wikiQuery} onChange={e => setWikiQuery(e.target.value)} placeholder="A topic, person, or idea…" aria-label="Search Wikipedia" />
-            <Btn variant="grad" disabled={wikiBusy || wikiQuery.trim().length < 2} ariaLabel="Search Wikipedia"><Search size={14} /></Btn>
+            <Btn type="submit" variant="grad" disabled={wikiBusy || wikiQuery.trim().length < 2} ariaLabel="Search Wikipedia"><Search size={14} /></Btn>
             <Btn variant="soft" disabled={wikiBusy} ariaLabel="Surprise me article" onClick={() => void surpriseWiki()}><Sparkles size={14} /></Btn>
           </form>
           {wikiTypeahead.length > 0 && !wikiPage && (

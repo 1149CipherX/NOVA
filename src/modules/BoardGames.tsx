@@ -24,6 +24,11 @@ const SNAKE_SKINS: Record<SnakeSkinId, { label: string; head: string; body: stri
   mono: { label: 'Mono', head: '#ffffff', body: '#94a3b8', food: '#fbbf24', board: '#080b10', border: '#cbd5e1' },
 };
 
+const isTypingTarget = (e: KeyboardEvent) => {
+  const el = e.target as HTMLElement | null;
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+};
+
 interface ChoiceOption<T extends string> { id: T; label: string; color?: string }
 function ChoiceRow<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: ChoiceOption<T>[]; onChange: (value: T) => void }) {
   return <div><p className="micro mb-1">{label}</p><div className="no-scrollbar flex gap-1 overflow-x-auto pb-0.5">{options.map(option => <button key={option.id} onClick={() => onChange(option.id)} aria-pressed={value === option.id} className={cn('inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[9px] font-semibold', value === option.id ? 'grad border-transparent text-white' : 'border-white/10 bg-white/[.025] text-[var(--muted)]')}>{option.color && <span className="h-2 w-2 rounded-full" style={{ background: option.color }} />}{option.label}</button>)}</div></div>;
@@ -850,6 +855,7 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
   }, [running]);
   useEffect(() => {
     const fn = (e: KeyboardEvent) => {
+      if (isTypingTarget(e)) return;
       if (!running && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault();
         if (stateRef.current.over) {
@@ -1068,7 +1074,9 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
         setDisplay({ score: st.score, coins: st.coins, combo: st.combo, shield: false, over: true });
         setRunning(false);
       }
-      rafRef.current = requestAnimationFrame(loop);
+      if (running && !st.over) {
+        rafRef.current = requestAnimationFrame(loop);
+      }
     };
     rafRef.current = requestAnimationFrame(loop);
     return () => { ro?.disconnect(); cancelAnimationFrame(rafRef.current); };
@@ -1184,7 +1192,7 @@ function MinesweeperGame({ onWin, best }: { onWin: (sec: number) => void; best: 
           <button
             key={idx}
             onClick={() => tap(idx)}
-            onContextMenu={e => { e.preventDefault(); setBoard(b => toggleMineFlag(b, idx)); }}
+            onContextMenu={e => { e.preventDefault(); if (board.status === 'play') setBoard(b => toggleMineFlag(b, idx)); }}
             className={cn(
               'grid aspect-square place-items-center rounded-md border text-[12px] font-bold transition',
               cell.open
@@ -1204,8 +1212,10 @@ function MinesweeperGame({ onWin, best }: { onWin: (sec: number) => void; best: 
 function Connect4Game({ onWin }: { onWin: () => void }) {
   const [board, setBoard] = useState<C4Cell[][]>(newC4Board);
   const [busy, setBusy] = useState(false);
+  const aiTimerRef = useRef<number | null>(null);
   const win = useMemo(() => findC4Winner(board), [board]);
   const full = useMemo(() => board[0].every(c => c !== 0), [board]);
+  useEffect(() => () => { if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current); }, []);
 
   const playCol = (col: number) => {
     if (busy || win || full) return;
@@ -1222,7 +1232,9 @@ function Connect4Game({ onWin }: { onWin: () => void }) {
     }
     if (mv.next[0].every(c => c !== 0)) return;
     setBusy(true);
-    setTimeout(() => {
+    if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current);
+    aiTimerRef.current = window.setTimeout(() => {
+      aiTimerRef.current = null;
       const aiCol = bestC4Col(mv.next);
       if (aiCol >= 0) {
         const aiMv = dropC4(mv.next, aiCol, 2);
@@ -1232,7 +1244,14 @@ function Connect4Game({ onWin }: { onWin: () => void }) {
     }, 280);
   };
 
-  const reset = () => { setBoard(newC4Board()); setBusy(false); };
+  const reset = () => {
+    if (aiTimerRef.current !== null) {
+      window.clearTimeout(aiTimerRef.current);
+      aiTimerRef.current = null;
+    }
+    setBoard(newC4Board());
+    setBusy(false);
+  };
   const isWinCell = (r: number, c: number) => win?.cells.some(([wr, wc]) => wr === r && wc === c);
 
   return (
@@ -1368,17 +1387,25 @@ function SimonEchoGame({ onBest, best }: { onBest: (n: number) => void; best: nu
   const [step, setStep] = useState(0);
   const [lit, setLit] = useState<number | null>(null);
   const [phase, setPhase] = useState<'idle' | 'show' | 'turn' | 'over'>('idle');
+  const timersRef = useRef<number[]>([]);
+  const clearTimers = useCallback(() => {
+    for (const id of timersRef.current) window.clearTimeout(id);
+    timersRef.current = [];
+  }, []);
+  useEffect(() => clearTimers, [clearTimers]);
 
   const playSeq = (nextSeq: number[]) => {
+    clearTimers();
     setPhase('show');
     setStep(0);
     nextSeq.forEach((pad, idx) => {
-      setTimeout(() => { setLit(pad); playTone(SIMON_PADS[pad].freq); }, idx * 420 + 180);
-      setTimeout(() => { setLit(null); if (idx === nextSeq.length - 1) setPhase('turn'); }, idx * 420 + 420);
+      timersRef.current.push(window.setTimeout(() => { setLit(pad); playTone(SIMON_PADS[pad].freq); }, idx * 420 + 180));
+      timersRef.current.push(window.setTimeout(() => { setLit(null); if (idx === nextSeq.length - 1) setPhase('turn'); }, idx * 420 + 420));
     });
   };
 
   const start = () => {
+    clearTimers();
     const first = [Math.floor(Math.random() * 4)];
     setSeq(first);
     playSeq(first);
@@ -1388,8 +1415,9 @@ function SimonEchoGame({ onBest, best }: { onBest: (n: number) => void; best: nu
     if (phase !== 'turn') return;
     setLit(pad);
     playTone(SIMON_PADS[pad].freq);
-    setTimeout(() => setLit(null), 180);
+    timersRef.current.push(window.setTimeout(() => setLit(null), 180));
     if (seq[step] !== pad) {
+      clearTimers();
       setPhase('over');
       onBest(Math.max(0, seq.length - 1));
       haptic(40);
@@ -1402,7 +1430,7 @@ function SimonEchoGame({ onBest, best }: { onBest: (n: number) => void; best: nu
       if (score % 3 === 0) addXp(10, 'Simon Echo');
       const nextSeq = [...seq, Math.floor(Math.random() * 4)];
       setSeq(nextSeq);
-      setTimeout(() => playSeq(nextSeq), 450);
+      timersRef.current.push(window.setTimeout(() => playSeq(nextSeq), 450));
     } else {
       setStep(nextStep);
     }

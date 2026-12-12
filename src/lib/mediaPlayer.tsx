@@ -1,4 +1,4 @@
-import { createStore, get, set, del, clear } from 'idb-keyval';
+import { createStore, get, set, del, clear, entries } from 'idb-keyval';
 import { Pause, Play, RotateCcw, SkipBack, SkipForward, X, Video, Music2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { lsGet, lsRemove, lsSet } from './storage';
@@ -470,6 +470,129 @@ export async function scanApkMediaDirectory(extFilter: string): Promise<{ suppor
     return { supported: true, added: 0, scanned: 0 };
   }
 }
+export interface MediaBackupClip {
+  type: string;
+  dataUrl: string;
+  size: number;
+}
+
+export interface MediaBackupExportResult {
+  clips: Record<string, MediaBackupClip>;
+  thumbs: Record<string, string>;
+  skippedIds: string[];
+  totalBytes: number;
+}
+
+async function mediaBlobToDataUrl(blob: Blob): Promise<string> {
+  if (typeof FileReader !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error || new Error('Media FileReader failed'));
+      reader.readAsDataURL(blob);
+    });
+  }
+  const buf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return `data:${blob.type || 'application/octet-stream'};base64,${btoa(bin)}`;
+}
+
+function dataUrlToMediaBlob(dataUrl: string, fallbackType = 'audio/mpeg'): Blob {
+  const m = /^data:([^;,]+(?:;[^;,=]+=[^;,]+)*)?;base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl.trim());
+  if (!m) throw new Error('Invalid media Data URL');
+  const mime = m[1] || fallbackType;
+  const bin = atob(m[2]);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return new Blob([out], { type: mime });
+}
+
+/**
+ * Exports Media Player thumbnails + strictly bounded offline media files so Power Backups can
+ * carry small offline songs/clips (<=3 MB/track, <=10 MB total) while safely skipping huge videos.
+ */
+export async function exportMediaForBackup(
+  includeSmallClips = true,
+  maxFileBytes = 3 * 1024 * 1024,
+  maxTotalBytes = 10 * 1024 * 1024,
+): Promise<MediaBackupExportResult> {
+  if (typeof indexedDB === 'undefined') {
+    return { clips: {}, thumbs: {}, skippedIds: [], totalBytes: 0 };
+  }
+  const thumbs: Record<string, string> = {};
+  let thumbBytes = 0;
+  const maxThumbBytes = 250 * 1024;
+  const maxThumbsTotal = 3 * 1024 * 1024;
+  const rawThumbs = await entries<string, string>(thumbStore).catch(() => []);
+  for (const [id, dataUrl] of rawThumbs) {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) continue;
+    if (dataUrl.length > maxThumbBytes || thumbBytes + dataUrl.length > maxThumbsTotal) continue;
+    thumbs[String(id)] = dataUrl;
+    thumbBytes += dataUrl.length;
+  }
+
+  const clips: Record<string, MediaBackupClip> = {};
+  const skippedIds: string[] = [];
+  let totalBytes = 0;
+  const rawFiles = await entries<string, Blob>(store).catch(() => []);
+  for (const [id, blob] of rawFiles) {
+    if (!(blob instanceof Blob)) continue;
+    if (!includeSmallClips || blob.size > maxFileBytes || totalBytes + blob.size > maxTotalBytes) {
+      skippedIds.push(String(id));
+      continue;
+    }
+    const dataUrl = await mediaBlobToDataUrl(blob);
+    clips[String(id)] = { type: blob.type || 'audio/mpeg', dataUrl, size: blob.size };
+    totalBytes += blob.size;
+  }
+  return { clips, thumbs, skippedIds, totalBytes };
+}
+
+/** Restores Media Player thumbnails and bounded offline media clips into IndexedDB (`nova_media_db` / `nova_media_thumbs`). */
+export async function importMediaFromBackup(
+  thumbs: Record<string, string>,
+  clips: Record<string, MediaBackupClip>,
+  exact = false,
+): Promise<{ clipsRestored: number; thumbsRestored: number; failed: number }> {
+  if (typeof indexedDB === 'undefined') {
+    return { clipsRestored: 0, thumbsRestored: 0, failed: Object.keys(clips).length + Object.keys(thumbs).length };
+  }
+  if (exact) {
+    await clear(store).catch(() => undefined);
+    await clear(thumbStore).catch(() => undefined);
+    thumbMemCache.clear();
+  }
+  let thumbsRestored = 0;
+  let clipsRestored = 0;
+  let failed = 0;
+  for (const [id, dataUrl] of Object.entries(thumbs)) {
+    try {
+      if (typeof dataUrl !== 'string' || !/^data:image\/(?:png|jpeg|jpg|webp|svg\+xml);/i.test(dataUrl)) {
+        failed++;
+        continue;
+      }
+      await set(id, dataUrl, thumbStore);
+      thumbMemCache.set(id, dataUrl);
+      thumbsRestored++;
+    } catch {
+      failed++;
+    }
+  }
+  for (const [id, entry] of Object.entries(clips)) {
+    try {
+      const blob = dataUrlToMediaBlob(entry.dataUrl, entry.type);
+      await set(id, blob, store);
+      clipsRestored++;
+    } catch {
+      failed++;
+    }
+  }
+  emit();
+  return { clipsRestored, thumbsRestored, failed };
+}
+
 export async function wipeMedia() {
   engine.stop();
   await clear(store).catch(() => undefined);

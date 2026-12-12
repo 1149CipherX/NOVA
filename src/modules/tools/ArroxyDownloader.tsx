@@ -187,7 +187,8 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
           setDlError('Enter a valid http(s) Cobalt / self-hosted extractor API URL below, or generate a yt-dlp script.');
           return;
         }
-        setBusyMsg(`Contacting extractor (${new URL(ep).hostname})…`);
+        const epHost = (() => { try { return new URL(ep).hostname; } catch { return ep; } })();
+        setBusyMsg(`Contacting extractor (${epHost})…`);
         const resolved = await netJson<{ status?: string; url?: string; error?: { code?: string }; text?: string }>({
           providerId: 'arroxy-api',
           method: 'POST',
@@ -202,12 +203,20 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
           timeoutMs: 14000,
           signal: ctrl.signal,
         });
+        if (ctrl.signal.aborted) {
+          toast('Download cancelled');
+          return;
+        }
         if (!resolved.ok || !resolved.data?.url) {
           const code = !resolved.ok ? resolved.error.message : (resolved.data?.error?.code || resolved.data?.text || 'No stream URL returned.');
+          if (/abort/i.test(code)) {
+            toast('Download cancelled');
+            return;
+          }
           const isTurnstile = typeof code === 'string' && /auth\.jwt|turnstile|400|403/i.test(code);
           setDlError(
             isTurnstile
-              ? `Public ${new URL(ep).hostname} now requires Turnstile browser captcha (error.api.auth.jwt.missing). Use the "yt-dlp Script" tab below, play playlists directly in Media Player, or point Arroxy to a local Termux Cobalt server.`
+              ? `Public ${epHost} now requires Turnstile browser captcha (error.api.auth.jwt.missing). Use the "yt-dlp Script" tab below, play playlists directly in Media Player, or point Arroxy to a local Termux Cobalt server.`
               : `In-app extraction blocked/unavailable (${code}). Tap "yt-dlp Script" below or point Arroxy to your own Termux/local Cobalt server (http://127.0.0.1:9000).`,
           );
           return;
@@ -218,6 +227,10 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
       setResolvedDirectUrl(targetStreamUrl);
       setBusyMsg('Fetching media stream into app…');
       const dl = await fetchBlobWithProgress(targetStreamUrl, ctrl.signal);
+      if (ctrl.signal.aborted) {
+        toast('Download cancelled');
+        return;
+      }
       if (dl.blob && dl.blob.size > 0) {
         if (dest === 'player') {
           const savedTrack = await addMediaBlobToLibrary(dl.blob, outName, wantAudio ? 'audio' : 'video');
@@ -228,8 +241,10 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
           download(outName, dl.blob, dl.blob.type || (wantAudio ? 'audio/mpeg' : 'video/mp4'), { direct: true });
           toast('Download complete', { body: `${outName} (${fmtBytes(dl.blob.size)})` });
         }
-      } else {
+      } else if (!/abort/i.test(dl.error || '')) {
         setDlError(dl.error || 'Direct stream CORS blocked blob caching inside WebView, but a resolved stream link is ready below to open/download via browser.');
+      } else {
+        toast('Download cancelled');
       }
     } finally {
       setBusyMsg(null);

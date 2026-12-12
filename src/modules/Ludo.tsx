@@ -466,7 +466,7 @@ export function Ludo({ onBack }: ModuleProps) {
               <label className="micro mb-1 block">Humans ({humans})</label>
               <div className="flex gap-1">
                 {[1, 2, 3, 4].map(n => (
-                  <button key={n} type="button" onClick={() => { setHumans(n); if (mode === 'team') setBots(4 - n); else if (humans + bots > 4 || bots < (n === 1 ? 1 : 0)) setBots(Math.max(n === 1 ? 1 : 0, Math.min(bots, 4 - n))); }}
+                  <button key={n} type="button" onClick={() => { setHumans(n); if (mode === 'team') setBots(4 - n); else if (n + bots > 4 || bots < (n === 1 ? 1 : 0)) setBots(Math.max(n === 1 ? 1 : 0, Math.min(bots, 4 - n))); }}
                     className={cn('min-h-9 flex-1 rounded-lg border text-[12px] font-bold', humans === n ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>
                     {n}
                   </button>

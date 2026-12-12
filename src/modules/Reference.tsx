@@ -348,7 +348,7 @@ export function EthicsLegal({ onBack }: ModuleProps) {
                 <button key={j} onClick={() => {
                   if (chosen != null) return;
                   setAnswers(a => ({ ...a, [i]: j }));
-                  if (!done.includes(i)) { setDone([...done, i]); addXp(8, 'Ethics scenario'); }
+                  if (j === s.best && !done.includes(i)) { setDone([...done, i]); addXp(8, 'Ethics scenario'); }
                   haptic(j === s.best ? 15 : 35);
                 }}
                   className={cn('min-h-10 w-full rounded-lg border px-3 py-2 text-left text-[11px] transition',

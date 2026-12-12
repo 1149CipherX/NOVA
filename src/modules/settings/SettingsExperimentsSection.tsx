@@ -304,11 +304,7 @@ export function SettingsExperimentsSection({
         <div className="mt-2 flex flex-wrap gap-1.5">
           <Btn small variant="grad" onClick={async () => {
             try {
-              const snap = await capturePreRestoreSnapshot('Manual device checkpoint');
-              if (!snap.durablySaved) {
-                toast('Checkpoint save failed on storage', { urgency: 'hard' });
-                return;
-              }
+              const snap = await capturePreRestoreSnapshot('Manual device checkpoint', false);
               const ok = await saveManualCheckpointToIdb(snap);
               setCheckpoint(ok ? await loadManualCheckpointFromIdb() : null);
               toast(ok ? 'Checkpoint saved in IndexedDB' : 'Checkpoint could not be stored in IndexedDB');

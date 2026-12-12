@@ -8,6 +8,7 @@ import { isModuleAllowedInMode, getModeTabs, moduleById } from '@/modules/regist
 import { exportAvatarDataUrl, importAvatarDataUrl, restoreExactAvatarDataUrl } from '@/lib/profile';
 import { exportLifeAudioClips, importLifeAudioClips } from '@/lib/lifeOsAudio';
 import { exportSubjectFileBlobs, importSubjectFileBlobs } from '@/lib/subjectFiles';
+import { exportMediaForBackup, importMediaFromBackup } from '@/lib/mediaPlayer';
 import { getAppLock } from '@/lib/appLock';
 import { flushPendingIdbWrites, initIdbDatasetLayer, requestPersistentStorage } from '@/lib/idbDatasets';
 import { hydrateReminderEngine } from '@/lib/reminders';
@@ -16,7 +17,7 @@ import { hideNativeSplash, registerNativeBackButtonBridge, registerNativeLifecyc
 import { markModuleVisit, recordModuleSeconds } from '@/lib/usageTracker';
 import { isNovaModuleTarget, onNovaEvent } from '@/lib/events';
 import { PURPOSE_CHANGED_EVENT } from '@/lib/purposeVault';
-import { applySettings, getSettings, lsGet, lsSet, runMigrations, saveSettings, setLifeAudioBackupHooks, setProfileBackupHooks, setSubjectFileBackupHooks } from '@/lib/storage';
+import { applySettings, getSettings, lsGet, lsSet, runMigrations, saveSettings, setLifeAudioBackupHooks, setMediaBackupHooks, setProfileBackupHooks, setSubjectFileBackupHooks } from '@/lib/storage';
 import { uid } from '@/lib/utils';
 
 type Lazy = LazyExoticComponent<ComponentType<ModuleProps>>;
@@ -316,6 +317,7 @@ export default function App() {
     setProfileBackupHooks({ exportAvatar: exportAvatarDataUrl, importAvatar: importAvatarDataUrl, restoreExactAvatar: restoreExactAvatarDataUrl });
     setLifeAudioBackupHooks({ exportClips: exportLifeAudioClips, importClips: importLifeAudioClips });
     setSubjectFileBackupHooks({ exportFiles: exportSubjectFileBlobs, importFiles: importSubjectFileBlobs });
+    setMediaBackupHooks({ exportMedia: exportMediaForBackup, importMedia: importMediaFromBackup });
     void initIdbDatasetLayer();
     // Defer non-critical background startup work until after initial paint
     const deferBg = () => {

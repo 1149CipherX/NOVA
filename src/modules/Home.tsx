@@ -69,6 +69,7 @@ export default function Home({ onNavigate }: ModuleProps) {
   const health = useLocalState<{ week: string; pushups: number; squats: number; water: number; sleep: number; steps: number }>('nova_health_progress', { week: '', pushups: 0, squats: 0, water: 0, sleep: 0, steps: 0 })[0];
   const goals = useLocalState('nova_health_goals', { pushups: 100, squats: 120, water: 56, sleep: 56, steps: 42000 })[0];
   const favs = useLocalState<string[]>('nova_favs', [])[0];
+  const freq = useLocalState<Record<string, number>>('nova_freq', {})[0];
   const [settings, setSettings] = useState(getSettings);
   const [quota, setQuota] = useState(storageQuotaStatus);
   const [heroLineIdx, setHeroLineIdx] = useState(0);
@@ -108,7 +109,7 @@ export default function Home({ onNavigate }: ModuleProps) {
     ];
     return { insights, iSnap: getInterestSnapshot(savedThemes) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, last]);
+  }, [settings, last, freq, favs]);
   const challengeData = useMemo(() => {
     if (settings.experimental?.novaChallenges === false) return null;
     return {
@@ -716,23 +717,6 @@ export default function Home({ onNavigate }: ModuleProps) {
               <Lightbulb size={11} /> 16 How-To Guides
             </button>
           </div>
-        </div>
-      )}
-
-      {mode === 'all' && !settings.purposeLock && (
-        <div className="mb-3 grid grid-cols-3 gap-1.5" role="navigation" aria-label="NOVA three pillars">
-          {NOVA_PILLARS.map(pillar => (
-            <button
-              key={pillar.id}
-              type="button"
-              onClick={() => onNavigate('more', pillar.id)}
-              className="bento bento-tile p-2.5 text-left"
-              style={{ borderColor: `${pillar.accent}44` }}
-            >
-              <p className="text-[10px] font-extrabold leading-tight" style={{ color: pillar.accent }}>{pillar.name}</p>
-              <p className="mt-1 line-clamp-2 text-[8.5px] leading-snug text-[var(--muted)]">{pillar.desc}</p>
-            </button>
-          ))}
         </div>
       )}
 

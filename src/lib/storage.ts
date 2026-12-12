@@ -38,7 +38,7 @@ export const ALL_LS_KEYS = [
   'nova_world_news', 'nova_world_news_updated', 'nova_world_weather', 'nova_wiki_history',
   'nova_life_os_v1', 'nova_lifeos_audio_meta', 'nova_app_lock', 'nova_onboarding_done', 'nova_prerestore_meta',
   'nova_typing_stats', 'nova_skills_progress', 'nova_gk_known', 'nova_gk_stats', 'nova_worldmap_stats',
-  'nova_last_backup_at', 'nova_last_backup_filename', 'nova_backup_overwrite_mode', 'nova_faith_lang',
+  'nova_last_backup_at', 'nova_last_backup_filename', 'nova_backup_overwrite_mode', 'nova_backup_include_media', 'nova_faith_lang',
   'nova_subject_files', 'nova_earth_custom', 'nova_idb_failed_writes',
   'nova_arroxy_endpoint', 'nova_nudge_prefs', 'nova_nudge_last',
   'nova_usage_history', 'nova_event_triggers', 'nova_media_positions', 'nova_media_last_track',
@@ -108,6 +108,18 @@ let subjectFileHooks: {
 } = {};
 export function setSubjectFileBackupHooks(hooks: typeof subjectFileHooks): void {
   subjectFileHooks = hooks;
+}
+export interface MediaBackupClip {
+  type: string;
+  dataUrl: string;
+  size: number;
+}
+let mediaHooks: {
+  exportMedia?: (includeSmallClips: boolean) => Promise<{ clips: Record<string, MediaBackupClip>; thumbs: Record<string, string>; skippedIds: string[]; totalBytes: number }>;
+  importMedia?: (thumbs: Record<string, string>, clips: Record<string, MediaBackupClip>, exact?: boolean) => Promise<{ clipsRestored: number; thumbsRestored: number; failed: number }>;
+} = {};
+export function setMediaBackupHooks(hooks: typeof mediaHooks): void {
+  mediaHooks = hooks;
 }
 let profileHooks: {
   exportAvatar?: () => Promise<string | null>;
@@ -461,9 +473,6 @@ export function clearCache(): number {
 }
 
 export const BACKUP_EXCLUDED_KEYS = new Set<string>([
-  'nova_custom_material',
-  'nova_media_meta',
-  'nova_media_last_track',
   'nova_online_cache',
   'nova_online_prefetch',
   'nova_world_news',
@@ -503,7 +512,10 @@ export function getPreRestoreMeta(): PreRestoreMeta | null {
   return m;
 }
 
-export async function capturePreRestoreSnapshot(sourceLabel = 'Backup restore'): Promise<PreRestoreSnapshot> {
+export async function capturePreRestoreSnapshot(
+  sourceLabel = 'Backup restore',
+  persistAsPreRestore = true,
+): Promise<PreRestoreSnapshot> {
   if (idbHooks.waitForReady) await idbHooks.waitForReady();
   if (idbHooks.flushPending) {
     const flushed = await idbHooks.flushPending();
@@ -554,12 +566,12 @@ export async function capturePreRestoreSnapshot(sourceLabel = 'Backup restore'):
     persistedToLs: false,
     durablySaved: false,
   };
-  if (idbHooks.savePreRestore) {
+  if (persistAsPreRestore && idbHooks.savePreRestore) {
     const idbRes = await Promise.resolve(idbHooks.savePreRestore(snap)).then(r => r !== false, () => false);
     persistedToIdb = !!idbRes;
   }
   let canWriteMetaToLs = false;
-  if (!idbHooks.savePreRestore || persistedToIdb) {
+  if (persistAsPreRestore && (!idbHooks.savePreRestore || persistedToIdb)) {
     try {
       localStorage.setItem('nova_prerestore_meta', JSON.stringify(meta));
       canWriteMetaToLs = true;
@@ -567,20 +579,24 @@ export async function capturePreRestoreSnapshot(sourceLabel = 'Backup restore'):
       canWriteMetaToLs = false;
     }
   }
-  const durablySaved = idbHooks.savePreRestore ? persistedToIdb : canWriteMetaToLs;
+  const durablySaved = persistAsPreRestore
+    ? (idbHooks.savePreRestore ? persistedToIdb : canWriteMetaToLs)
+    : true;
   meta.durable = durablySaved;
   snap.meta = meta;
   snap.persistedToIdb = persistedToIdb;
   snap.persistedToLs = canWriteMetaToLs;
   snap.durablySaved = durablySaved;
-  if (durablySaved && canWriteMetaToLs) {
-    try {
-      localStorage.setItem('nova_prerestore_meta', JSON.stringify(meta));
-    } catch { /* ignore */ }
-  } else if (!durablySaved) {
-    try { localStorage.removeItem('nova_prerestore_meta'); } catch { /* ignore */ }
+  if (persistAsPreRestore) {
+    if (durablySaved && canWriteMetaToLs) {
+      try {
+        localStorage.setItem('nova_prerestore_meta', JSON.stringify(meta));
+      } catch { /* ignore */ }
+    } else if (!durablySaved) {
+      try { localStorage.removeItem('nova_prerestore_meta'); } catch { /* ignore */ }
+    }
+    lastPreRestoreSnapshot = durablySaved ? snap : null;
   }
-  lastPreRestoreSnapshot = durablySaved ? snap : null;
   return snap;
 }
 
@@ -658,6 +674,8 @@ export async function restoreExactSnapshot(snap: PreRestoreSnapshot): Promise<{ 
     }
     applySettings(getSettings());
     window.dispatchEvent(new CustomEvent('nova:settings'));
+    window.dispatchEvent(new CustomEvent('nova:reminder'));
+    window.dispatchEvent(new CustomEvent('nova:interests'));
     return { ok: true, restored, ownerName: snap.meta.ownerName, avatarRestored };
   } catch (e) {
     return { ok: false, restored: 0, error: e instanceof Error ? e.message : 'Rollback failed.' };
@@ -676,15 +694,17 @@ export async function rollbackLastRestore(): Promise<{ ok: boolean; restored: nu
 }
 
 const NOVA_KEY_PATTERN = /^nova_[a-z0-9_]+$/i;
-export const MAX_BACKUP_CHARS = 10 * 1024 * 1024;
+export const MAX_BACKUP_CHARS = 80 * 1024 * 1024;
 const LIFE_AUDIO_DATAURL_RE = /^data:audio\/[a-z0-9.+-]+(?:;[a-z0-9=.+-]+)*;base64,[A-Za-z0-9+/=]+$/i;
 const SUBJECT_FILE_DATAURL_RE = /^data:[a-z0-9.+-]+\/[a-z0-9.+_-]+(?:;[a-z0-9=.+-]+)*;base64,[A-Za-z0-9+/=]+$/i;
+const MEDIA_CLIP_DATAURL_RE = /^data:(?:audio|video)\/[a-z0-9.+-]+(?:;[a-z0-9=.+-]+)*;base64,[A-Za-z0-9+/=]+$/i;
+const MEDIA_THUMB_DATAURL_RE = /^data:image\/(?:png|jpeg|jpg|webp|svg\+xml);/i;
 const CHECKSUM_SALT = 'NOVA::v11.49::integrity-v4';
 
 /** Reads a backup File only after checking byte length upfront to avoid reading oversized files into RAM. */
 export async function readBackupFileSafe(
   file: File,
-  maxBytes = MAX_BACKUP_CHARS,
+  maxBytes = Math.ceil(MAX_BACKUP_CHARS * 1.4),
 ): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   if (!file || typeof file.size !== 'number') {
     return { ok: false, error: 'No readable backup file was selected.' };
@@ -697,8 +717,9 @@ export async function readBackupFileSafe(
     return { ok: false, error: `Backup file (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds the ${mb} MB safety limit before reading.` };
   }
   const text = await file.text();
-  if (text.length > MAX_BACKUP_CHARS) {
-    return { ok: false, error: 'The backup payload is larger than the 10 MB safety limit.' };
+  if (text.length > maxBytes) {
+    const mb = (maxBytes / (1024 * 1024)).toFixed(0);
+    return { ok: false, error: `The backup payload is larger than the ${mb} MB safety limit.` };
   }
   return { ok: true, text };
 }
@@ -829,10 +850,32 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     }
   }
 
-  for (const arrKey of ['nova_srs_cards', 'nova_reminders', 'nova_study_tasks', 'nova_stickies', 'nova_written_practice', 'nova_map_pins', 'nova_datesheet'] as const) {
+  for (const arrKey of ['nova_srs_cards', 'nova_reminders', 'nova_study_tasks', 'nova_stickies', 'nova_written_practice', 'nova_map_pins', 'nova_datesheet', 'nova_custom_material', 'nova_media_meta', 'nova_favs'] as const) {
     if (arrKey in data && data[arrKey] != null && !Array.isArray(data[arrKey])) {
       return `Invalid list structure for ${arrKey}.`;
     }
+  }
+
+  if ('nova_custom_material' in data && Array.isArray(data.nova_custom_material)) {
+    if (data.nova_custom_material.length > 500) return 'Too many custom study materials.';
+    for (const item of data.nova_custom_material) {
+      if (!isPlainObj(item) || typeof item.title !== 'string') return 'Invalid custom study material entry.';
+    }
+  }
+
+  if ('nova_media_meta' in data && Array.isArray(data.nova_media_meta)) {
+    if (data.nova_media_meta.length > 500) return 'Too many media tracks.';
+    for (const track of data.nova_media_meta) {
+      if (!isPlainObj(track) || typeof track.id !== 'string' || typeof track.name !== 'string') return 'Invalid media track metadata.';
+    }
+  }
+
+  if ('nova_interest_profile' in data && data.nova_interest_profile != null && !isPlainObj(data.nova_interest_profile)) {
+    return 'Invalid interest profile object.';
+  }
+
+  if ('nova_freq' in data && data.nova_freq != null && !isPlainObj(data.nova_freq)) {
+    return 'Invalid module usage frequency table.';
   }
 
   if ('nova_yt_playlists' in data && data.nova_yt_playlists != null) {
@@ -854,6 +897,7 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
 
 export interface BackupQuantitative {
   xpTotal: number;
+  level?: number;
   streakDays: number;
   srsCards: number;
   examsLogged: number;
@@ -864,11 +908,24 @@ export interface BackupQuantitative {
   lifeNotes: number;
   lifeAudioClips: number;
   missingLifeAudio: number;
+  skippedLifeAudio?: number;
   readerDocs?: number;
   subjectFiles?: number;
   subjectFileBlobs?: number;
   missingSubjectFiles?: number;
+  skippedSubjectFiles?: number;
+  customMaterials?: number;
+  studioCustomized?: boolean;
+  interestTopics?: number;
+  historyCount?: number;
+  mostUsedTop?: string[];
+  likedCount?: number;
   ytPlaylists?: number;
+  mediaTracks?: number;
+  mediaPlaylists?: number;
+  mediaThumbs?: number;
+  mediaClips?: number;
+  skippedMediaClips?: number;
   customPuzzles?: number;
   remindersCount?: number;
   stickyNotes?: number;
@@ -882,8 +939,11 @@ export function collectQuantitative(
   data: Record<string, unknown>,
   lifeAudioClips?: Record<string, LifeAudioBackupClip>,
   subjectFileBlobs?: Record<string, SubjectFileBackupEntry>,
+  mediaBackup?: { clips?: Record<string, MediaBackupClip>; thumbs?: Record<string, string>; skippedMediaClips?: number; skippedLifeAudio?: number; skippedSubjectFiles?: number },
 ): BackupQuantitative {
   const arrLen = (k: string) => Array.isArray(data[k]) ? (data[k] as unknown[]).length : 0;
+  const xpTotal = typeof data.nova_xp_total === 'number' ? data.nova_xp_total : 0;
+  const level = Math.max(1, Math.floor(xpTotal / 250) + 1);
   const sessions = Array.isArray(data.nova_study_sessions) ? (data.nova_study_sessions as Array<{ minutes?: number }>) : [];
   const studyMinutes = sessions.reduce((s, x) => s + (typeof x?.minutes === 'number' ? x.minutes : 0), 0);
   const life = isPlainObj(data.nova_life_os_v1) ? data.nova_life_os_v1 : {};
@@ -896,10 +956,39 @@ export function collectQuantitative(
   const missingSubjectFiles = subFilesArr.map(f => typeof f?.id === 'string' ? f.id : '').filter(Boolean).filter(id => !fileBlobKeys.has(id)).length;
   const streak = isPlainObj(data.nova_daily_streak) ? Number(data.nova_daily_streak.count) || 0 : 0;
   const settingsObj = isPlainObj(data.nova_settings) ? data.nova_settings : {};
+  const studioObj = isPlainObj(data.nova_studio_prefs) ? data.nova_studio_prefs : {};
+  const studioCustomized = Object.keys(studioObj).length > 0;
+  const interestObj = isPlainObj(data.nova_interest_profile) ? data.nova_interest_profile : {};
+  const interestTopics = isPlainObj(interestObj.topics)
+    ? Object.keys(interestObj.topics).length
+    : isPlainObj(interestObj.weights)
+      ? Object.keys(interestObj.weights).length
+      : Object.keys(interestObj).length;
+  const freqObj = isPlainObj(data.nova_freq) ? data.nova_freq : {};
+  const mostUsedTop = Object.entries(freqObj)
+    .filter(([, v]) => typeof v === 'number' && v > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]))
+    .slice(0, 3)
+    .map(([k]) => k);
+  const historyCount =
+    arrLen('nova_last_open') +
+    arrLen('nova_usage_history') +
+    arrLen('nova_search_recent') +
+    arrLen('nova_wiki_history') +
+    arrLen('nova_math_solver_history') +
+    arrLen('nova_physics_lab_history') +
+    arrLen('nova_qr_hist');
+  const likedCount =
+    arrLen('nova_favs') +
+    arrLen('nova_formula_favourites') +
+    arrLen('nova_inspire_saved') +
+    arrLen('nova_links_pins') +
+    arrLen('nova_map_pins');
   const vfsObj = isPlainObj(data.nova_vfs) ? data.nova_vfs : {};
   const linguaObj = isPlainObj(data.nova_lingua_progress) ? data.nova_lingua_progress : {};
   return {
-    xpTotal: typeof data.nova_xp_total === 'number' ? data.nova_xp_total : 0,
+    xpTotal,
+    level,
     streakDays: streak,
     srsCards: arrLen('nova_srs_cards'),
     examsLogged: arrLen('nova_exam_result'),
@@ -910,11 +999,24 @@ export function collectQuantitative(
     lifeNotes: notesArr.length,
     lifeAudioClips: clipKeys.size,
     missingLifeAudio,
+    ...(mediaBackup?.skippedLifeAudio ? { skippedLifeAudio: mediaBackup.skippedLifeAudio } : {}),
     readerDocs: arrLen('nova_reader_lib'),
     subjectFiles: subFilesArr.length,
     subjectFileBlobs: fileBlobKeys.size,
     missingSubjectFiles,
+    ...(mediaBackup?.skippedSubjectFiles ? { skippedSubjectFiles: mediaBackup.skippedSubjectFiles } : {}),
+    customMaterials: arrLen('nova_custom_material'),
+    studioCustomized,
+    interestTopics,
+    historyCount,
+    mostUsedTop,
+    likedCount,
     ytPlaylists: arrLen('nova_yt_playlists'),
+    mediaTracks: arrLen('nova_media_meta'),
+    mediaPlaylists: arrLen('nova_media_playlists'),
+    mediaThumbs: mediaBackup?.thumbs ? Object.keys(mediaBackup.thumbs).length : 0,
+    mediaClips: mediaBackup?.clips ? Object.keys(mediaBackup.clips).length : 0,
+    ...(mediaBackup?.skippedMediaClips ? { skippedMediaClips: mediaBackup.skippedMediaClips } : {}),
     customPuzzles: arrLen('nova_chess_custom_puzzles'),
     remindersCount: arrLen('nova_reminders'),
     stickyNotes: arrLen('nova_stickies'),
@@ -945,6 +1047,7 @@ function buildBackupPayload(
   strictIdb = false,
   lifeAudioClips?: Record<string, LifeAudioBackupClip>,
   subjectFileBlobs?: Record<string, SubjectFileBackupEntry>,
+  mediaBackup?: { clips?: Record<string, MediaBackupClip>; thumbs?: Record<string, string>; skippedMediaClips?: number; skippedLifeAudio?: number; skippedSubjectFiles?: number },
 ): { raw: string; quantitative: BackupQuantitative } {
   const data: Record<string, unknown> = {};
   for (const k of allNovaKeys()) {
@@ -976,7 +1079,7 @@ function buildBackupPayload(
     examDate: typeof settingsObj.examDate === 'string' ? settingsObj.examDate : '2027-05-15',
     hasAvatar: !!profileAvatar,
   };
-  const quantitative = collectQuantitative(data, lifeAudioClips, subjectFileBlobs);
+  const quantitative = collectQuantitative(data, lifeAudioClips, subjectFileBlobs, mediaBackup);
   const exportedAt = new Date().toISOString();
   const dataJson = JSON.stringify(data);
   const integrity = computeBackupTag(NOVA_SCHEMA_VERSION, exportedAt, dataJson);
@@ -990,6 +1093,8 @@ function buildBackupPayload(
     ...(profileAvatar ? { profileAvatar } : {}),
     ...(lifeAudioClips && Object.keys(lifeAudioClips).length ? { lifeAudioClips } : {}),
     ...(subjectFileBlobs && Object.keys(subjectFileBlobs).length ? { subjectFileBlobs } : {}),
+    ...(mediaBackup?.thumbs && Object.keys(mediaBackup.thumbs).length ? { mediaThumbs: mediaBackup.thumbs } : {}),
+    ...(mediaBackup?.clips && Object.keys(mediaBackup.clips).length ? { mediaClips: mediaBackup.clips } : {}),
     data,
   };
   return { raw: JSON.stringify(payload, null, 2), quantitative };
@@ -1011,7 +1116,7 @@ function validateLifeAudioClips(rawClips: unknown): Record<string, LifeAudioBack
   for (const [id, entry] of Object.entries(rawClips)) {
     if (!id || id.length > 64 || !isPlainObj(entry)) return `Invalid audio entry (${id}).`;
     const url = typeof entry.dataUrl === 'string' ? entry.dataUrl : '';
-    if (!LIFE_AUDIO_DATAURL_RE.test(url) || url.length > 3 * 1024 * 1024) {
+    if (!LIFE_AUDIO_DATAURL_RE.test(url) || url.length > 6 * 1024 * 1024) {
       return `Unsupported or oversized Life OS audio format for clip "${id}".`;
     }
     clean[id] = {
@@ -1030,7 +1135,7 @@ function validateSubjectFileBlobs(rawFiles: unknown): Record<string, SubjectFile
   for (const [id, entry] of Object.entries(rawFiles)) {
     if (!id || id.length > 64 || !isPlainObj(entry)) return `Invalid subject file entry (${id}).`;
     const url = typeof entry.dataUrl === 'string' ? entry.dataUrl : '';
-    if (!SUBJECT_FILE_DATAURL_RE.test(url) || url.length > 2.5 * 1024 * 1024) {
+    if (!SUBJECT_FILE_DATAURL_RE.test(url) || url.length > 17 * 1024 * 1024) {
       return `Unsupported or oversized subject file attachment ("${id}").`;
     }
     clean[id] = {
@@ -1042,14 +1147,55 @@ function validateSubjectFileBlobs(rawFiles: unknown): Record<string, SubjectFile
   return clean;
 }
 
-export function importBackup(json: string): { ok: boolean; restored: number; error?: string; profileAvatar?: string | null; lifeAudioClips?: Record<string, LifeAudioBackupClip>; subjectFileBlobs?: Record<string, SubjectFileBackupEntry>; ownerName?: string; quantitative?: BackupQuantitative } {
+function validateMediaThumbs(rawThumbs: unknown): Record<string, string> | string {
+  if (rawThumbs === undefined || rawThumbs === null) return {};
+  if (!isPlainObj(rawThumbs)) return 'Invalid media thumbnails container.';
+  const clean: Record<string, string> = {};
+  let totalChars = 0;
+  for (const [id, val] of Object.entries(rawThumbs)) {
+    if (!id || id.length > 64 || typeof val !== 'string') return `Invalid media thumbnail entry (${id}).`;
+    if (!MEDIA_THUMB_DATAURL_RE.test(val) || val.length > 350 * 1024) {
+      return `Unsupported or oversized media thumbnail ("${id}").`;
+    }
+    totalChars += val.length;
+    if (totalChars > 5 * 1024 * 1024) return 'Media thumbnails exceed the 5 MB backup cap.';
+    clean[id] = val;
+  }
+  return clean;
+}
+
+function validateMediaClips(rawClips: unknown): Record<string, MediaBackupClip> | string {
+  if (rawClips === undefined || rawClips === null) return {};
+  if (!isPlainObj(rawClips)) return 'Invalid offline media clips container.';
+  const clean: Record<string, MediaBackupClip> = {};
+  let totalChars = 0;
+  for (const [id, entry] of Object.entries(rawClips)) {
+    if (!id || id.length > 64 || !isPlainObj(entry)) return `Invalid offline media entry (${id}).`;
+    const url = typeof entry.dataUrl === 'string' ? entry.dataUrl : '';
+    if (!MEDIA_CLIP_DATAURL_RE.test(url) || url.length > 4.5 * 1024 * 1024) {
+      return `Offline media item "${id}" exceeds the bounded 3 MB per-track limit.`;
+    }
+    totalChars += url.length;
+    if (totalChars > 15 * 1024 * 1024) {
+      return 'Offline media clips exceed the bounded 10 MB total media limit.';
+    }
+    clean[id] = {
+      type: typeof entry.type === 'string' ? entry.type : 'audio/mpeg',
+      dataUrl: url,
+      size: typeof entry.size === 'number' && Number.isFinite(entry.size) ? entry.size : url.length,
+    };
+  }
+  return clean;
+}
+
+export function importBackup(json: string): { ok: boolean; restored: number; error?: string; profileAvatar?: string | null; lifeAudioClips?: Record<string, LifeAudioBackupClip>; subjectFileBlobs?: Record<string, SubjectFileBackupEntry>; mediaThumbs?: Record<string, string>; mediaClips?: Record<string, MediaBackupClip>; ownerName?: string; quantitative?: BackupQuantitative } {
   if (typeof json !== 'string' || json.length === 0) return { ok: false, restored: 0, error: 'The backup file is empty.' };
-  if (json.length > MAX_BACKUP_CHARS) return { ok: false, restored: 0, error: 'The backup file is larger than the 10 MB safety limit.' };
+  if (json.length > MAX_BACKUP_CHARS) return { ok: false, restored: 0, error: 'The backup file is larger than the 80 MB safety limit.' };
   if (/"(?:__proto__|constructor|prototype)"\s*:/.test(json)) {
     return { ok: false, restored: 0, error: 'Unsafe prototype key rejected.' };
   }
 
-  let parsed: { app?: string; schema?: number; exportedAt?: string; integrity?: string; encrypted?: boolean; profile?: { name?: string }; profileAvatar?: string | null; lifeAudioClips?: unknown; subjectFileBlobs?: unknown; quantitative?: BackupQuantitative; data?: unknown };
+  let parsed: { app?: string; schema?: number; exportedAt?: string; integrity?: string; encrypted?: boolean; profile?: { name?: string }; profileAvatar?: string | null; lifeAudioClips?: unknown; subjectFileBlobs?: unknown; mediaThumbs?: unknown; mediaClips?: unknown; quantitative?: BackupQuantitative; data?: unknown };
   try { parsed = JSON.parse(json) as typeof parsed; }
   catch { return { ok: false, restored: 0, error: 'Could not parse the file as JSON.' }; }
 
@@ -1100,6 +1246,14 @@ export function importBackup(json: string): { ok: boolean; restored: number; err
   const validatedFiles = validateSubjectFileBlobs(parsed.subjectFileBlobs);
   if (typeof validatedFiles === 'string') {
     return { ok: false, restored: 0, error: validatedFiles };
+  }
+  const validatedThumbs = validateMediaThumbs(parsed.mediaThumbs);
+  if (typeof validatedThumbs === 'string') {
+    return { ok: false, restored: 0, error: validatedThumbs };
+  }
+  const validatedMediaClips = validateMediaClips(parsed.mediaClips);
+  if (typeof validatedMediaClips === 'string') {
+    return { ok: false, restored: 0, error: validatedMediaClips };
   }
 
   const fakeCheck = validateBackupDataset(dataRecord);
@@ -1172,8 +1326,10 @@ export function importBackup(json: string): { ok: boolean; restored: number; err
       profileAvatar: parsed.profileAvatar ?? null,
       lifeAudioClips: validatedClips,
       subjectFileBlobs: validatedFiles,
+      mediaThumbs: validatedThumbs,
+      mediaClips: validatedMediaClips,
       ownerName,
-      quantitative: parsed.quantitative ?? collectQuantitative(dataRecord, validatedClips, validatedFiles),
+      quantitative: parsed.quantitative ?? collectQuantitative(dataRecord, validatedClips, validatedFiles, { clips: validatedMediaClips, thumbs: validatedThumbs }),
     };
   } catch (error) {
     if (!memoryMode) markStorageBlocked(error);
@@ -1186,9 +1342,13 @@ export function importBackup(json: string): { ok: boolean; restored: number; err
         } else if (previous === null || previous === undefined) {
           localStorage.removeItem(key);
           if (lsBroken) mem.delete(key);
+          if (LARGE_DATASET_KEYS.has(key)) { try { idbHooks.onRemove?.(key); } catch { /* ignore */ } }
         } else {
           localStorage.setItem(key, previous);
           if (lsBroken) mem.set(key, previous);
+          if (LARGE_DATASET_KEYS.has(key)) {
+            try { idbHooks.onSet?.(key, JSON.parse(previous)); } catch { /* ignore */ }
+          }
         }
       } catch { /* best effort: report failure rather than claiming success */ }
       window.dispatchEvent(new CustomEvent('nova:ls', { detail: key }));
@@ -1226,7 +1386,10 @@ async function deriveAesKey(passphrase: string, salt: Uint8Array, usage: KeyUsag
  * Exports integrity-checked JSON or AES-256-GCM passphrase-encrypted & authenticated backup.
  * Fails hard if any backup-eligible IndexedDB dataset fails hydration or pending persistence.
  */
-export async function exportSecureBackup(passphrase?: string): Promise<string> {
+export async function exportSecureBackupDetailed(
+  passphrase?: string,
+  options?: { includeSmallMedia?: boolean },
+): Promise<{ content: string; quantitative: BackupQuantitative; warnings: string[] }> {
   if (idbHooks.waitForReady) await idbHooks.waitForReady();
   if (idbHooks.flushPending) {
     const flushed = await idbHooks.flushPending();
@@ -1250,18 +1413,51 @@ export async function exportSecureBackup(passphrase?: string): Promise<string> {
     }
     validateBackupExportKey(k);
   }
-  const avatarDataUrl = profileHooks.exportAvatar ? await profileHooks.exportAvatar() : null;
-  const audioRes = lifeAudioHooks.exportClips ? await lifeAudioHooks.exportClips().catch(() => ({ clips: {}, skippedIds: [], totalBytes: 0 })) : { clips: {}, skippedIds: [], totalBytes: 0 };
-  const fileRes = subjectFileHooks.exportFiles ? await subjectFileHooks.exportFiles().catch(() => ({ files: {}, skippedIds: [], totalBytes: 0 })) : { files: {}, skippedIds: [], totalBytes: 0 };
-  const plain = buildBackupPayload(avatarDataUrl, true, audioRes.clips, fileRes.files).raw;
+  const warnings: string[] = [];
+  const avatarDataUrl = profileHooks.exportAvatar ? await profileHooks.exportAvatar().catch(() => { warnings.push('Profile photo could not be read from IndexedDB.'); return null; }) : null;
+  const audioRes = lifeAudioHooks.exportClips
+    ? await lifeAudioHooks.exportClips().catch(() => { warnings.push('Life OS voice clips could not be read from IndexedDB.'); return { clips: {}, skippedIds: [], totalBytes: 0 }; })
+    : { clips: {}, skippedIds: [], totalBytes: 0 };
+  const fileRes = subjectFileHooks.exportFiles
+    ? await subjectFileHooks.exportFiles().catch(() => { warnings.push('Subject PDFs/attachments could not be read from IndexedDB.'); return { files: {}, skippedIds: [], totalBytes: 0 }; })
+    : { files: {}, skippedIds: [], totalBytes: 0 };
+  const includeSmallMedia = options?.includeSmallMedia !== false;
+  const mediaRes = mediaHooks.exportMedia
+    ? await mediaHooks.exportMedia(includeSmallMedia).catch(() => { warnings.push('Media Player blobs could not be read from IndexedDB.'); return { clips: {}, thumbs: {}, skippedIds: [], totalBytes: 0 }; })
+    : { clips: {}, thumbs: {}, skippedIds: [], totalBytes: 0 };
+
+  if (audioRes.skippedIds.length > 0) {
+    warnings.push(`${audioRes.skippedIds.length} oversized Life OS voice clip(s) exceeded the 12 MB total limit and were skipped.`);
+  }
+  if (fileRes.skippedIds.length > 0) {
+    warnings.push(`${fileRes.skippedIds.length} large PDF/file(s) exceeded the 40 MB vault cap (12 MB/file) and were skipped.`);
+  }
+  if (mediaRes.skippedIds.length > 0) {
+    warnings.push(
+      includeSmallMedia
+        ? `${mediaRes.skippedIds.length} large Media Player track(s) exceeded the 3 MB/track / 10 MB cap (metadata & thumbnails kept).`
+        : `${mediaRes.skippedIds.length} offline Media Player file(s) excluded by lightweight media setting (metadata & thumbnails kept).`,
+    );
+  }
+
+  const built = buildBackupPayload(avatarDataUrl, true, audioRes.clips, fileRes.files, {
+    clips: mediaRes.clips,
+    thumbs: mediaRes.thumbs,
+    skippedLifeAudio: audioRes.skippedIds.length,
+    skippedSubjectFiles: fileRes.skippedIds.length,
+    skippedMediaClips: mediaRes.skippedIds.length,
+  });
+  if (built.raw.length > MAX_BACKUP_CHARS) {
+    throw new Error(`Backup payload (${(built.raw.length / (1024 * 1024)).toFixed(1)} MB) exceeds the ${(MAX_BACKUP_CHARS / (1024 * 1024)).toFixed(0)} MB restore safety limit. Disable "Include offline media clips" or trim giant PDFs.`);
+  }
   const pass = passphrase?.trim();
-  if (!pass) return plain;
+  if (!pass) return { content: built.raw, quantitative: built.quantitative, warnings };
   if (!crypto?.subtle) throw new Error('AES-256-GCM Web Crypto encryption is unavailable in this environment.');
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveAesKey(pass, salt, ['encrypt']);
-  const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv.buffer as ArrayBuffer }, key, new TextEncoder().encode(plain));
-  return JSON.stringify({
+  const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv.buffer as ArrayBuffer }, key, new TextEncoder().encode(built.raw));
+  const encrypted = JSON.stringify({
     app: 'NOVA',
     schema: NOVA_SCHEMA_VERSION,
     encrypted: true,
@@ -1271,6 +1467,15 @@ export async function exportSecureBackup(passphrase?: string): Promise<string> {
     iv: b64Encode(iv),
     cipher: b64Encode(new Uint8Array(cipherBuf)),
   }, null, 2);
+  if (encrypted.length > Math.ceil(MAX_BACKUP_CHARS * 1.4)) {
+    throw new Error('Encrypted backup exceeds the maximum safety size limit.');
+  }
+  return { content: encrypted, quantitative: built.quantitative, warnings };
+}
+
+export async function exportSecureBackup(passphrase?: string): Promise<string> {
+  const res = await exportSecureBackupDetailed(passphrase);
+  return res.content;
 }
 
 export interface BackupDiffSummary {
@@ -1302,7 +1507,8 @@ export interface BackupInspection {
 /** Validates and previews any Checksum JSON or AES-256-GCM backup without mutating storage. */
 export async function inspectBackup(json: string, passphrase?: string): Promise<BackupInspection> {
   if (typeof json !== 'string' || !json.trim()) return { ok: false, encrypted: false, schema: 0, keyCount: 0, hasAvatar: false, error: 'The backup file is empty.' };
-  if (json.length > MAX_BACKUP_CHARS) return { ok: false, encrypted: false, schema: 0, keyCount: 0, hasAvatar: false, error: 'The backup file is larger than the 10 MB safety limit.' };
+  const maxEncodedChars = Math.ceil(MAX_BACKUP_CHARS * 1.4);
+  if (json.length > maxEncodedChars) return { ok: false, encrypted: false, schema: 0, keyCount: 0, hasAvatar: false, error: 'The backup file exceeds the maximum 80 MB safety limit.' };
   let peek: { app?: string; encrypted?: boolean; schema?: number; salt?: string; iv?: string; cipher?: string };
   try { peek = JSON.parse(json) as typeof peek; }
   catch { return { ok: false, encrypted: false, schema: 0, keyCount: 0, hasAvatar: false, error: 'Could not parse the file as JSON.' }; }
@@ -1320,6 +1526,9 @@ export async function inspectBackup(json: string, passphrase?: string): Promise<
     } catch {
       return { ok: false, encrypted: true, schema: peek.schema ?? 4, keyCount: 0, hasAvatar: false, error: 'Wrong passphrase or tampered AES-256-GCM ciphertext.' };
     }
+  }
+  if (plainJson.length > MAX_BACKUP_CHARS) {
+    return { ok: false, encrypted: !!peek.encrypted, schema: peek.schema ?? 4, keyCount: 0, hasAvatar: false, error: 'Backup dataset exceeds the 80 MB limit.' };
   }
   if (/"(?:__proto__|constructor|prototype)"\s*:/.test(plainJson)) {
     return { ok: false, encrypted: !!peek.encrypted, schema: 0, keyCount: 0, hasAvatar: false, error: 'Unsafe prototype key rejected.' };
@@ -1351,6 +1560,14 @@ export async function inspectBackup(json: string, passphrase?: string): Promise<
   if (typeof validatedInspectFiles === 'string') {
     return { ok: false, encrypted: !!peek.encrypted, schema, keyCount: keys.length, hasAvatar: false, error: validatedInspectFiles };
   }
+  const validatedInspectThumbs = validateMediaThumbs((parsed as { mediaThumbs?: unknown }).mediaThumbs);
+  if (typeof validatedInspectThumbs === 'string') {
+    return { ok: false, encrypted: !!peek.encrypted, schema, keyCount: keys.length, hasAvatar: false, error: validatedInspectThumbs };
+  }
+  const validatedInspectMediaClips = validateMediaClips((parsed as { mediaClips?: unknown }).mediaClips);
+  if (typeof validatedInspectMediaClips === 'string') {
+    return { ok: false, encrypted: !!peek.encrypted, schema, keyCount: keys.length, hasAvatar: false, error: validatedInspectMediaClips };
+  }
   const sObj = isPlainObj(parsed.data.nova_settings) ? parsed.data.nova_settings : {};
   const ownerName = typeof parsed.profile?.name === 'string' ? parsed.profile.name : typeof sObj.name === 'string' ? sObj.name : 'Student';
   const ownerBio = typeof (parsed.profile as { bio?: unknown } | undefined)?.bio === 'string'
@@ -1364,7 +1581,7 @@ export async function inspectBackup(json: string, passphrase?: string): Promise<
     .map(p => (isPlainObj(p) && typeof p.title === 'string' ? p.title : ''))
     .filter(Boolean)
     .slice(0, 6);
-  const incomingQuant = parsed.quantitative ?? collectQuantitative(parsed.data, validatedInspectClips, validatedInspectFiles);
+  const incomingQuant = parsed.quantitative ?? collectQuantitative(parsed.data, validatedInspectClips, validatedInspectFiles, { clips: validatedInspectMediaClips, thumbs: validatedInspectThumbs });
   let newKeys = 0, updatedKeys = 0, unchangedKeys = 0;
   const changedKeyNames: string[] = [];
   for (const k of keys) {
@@ -1408,7 +1625,7 @@ export async function inspectBackup(json: string, passphrase?: string): Promise<
 }
 
 /** Imports integrity-checked JSON or AES-256-GCM authenticated backup with pre-restore snapshot and rollback on failure. */
-export async function importSecureBackup(json: string, passphrase?: string): Promise<{ ok: boolean; restored: number; error?: string; ownerName?: string; avatarRestored?: boolean; audioRestored?: number; audioFailed?: number; missingLifeAudio?: number; filesRestored?: number; filesFailed?: number; missingSubjectFiles?: number; quantitative?: BackupQuantitative; preRestoreSaved?: boolean; snapshotWarning?: string }> {
+export async function importSecureBackup(json: string, passphrase?: string): Promise<{ ok: boolean; restored: number; error?: string; ownerName?: string; avatarRestored?: boolean; audioRestored?: number; audioFailed?: number; missingLifeAudio?: number; filesRestored?: number; filesFailed?: number; missingSubjectFiles?: number; mediaClipsRestored?: number; mediaThumbsRestored?: number; mediaFailed?: number; quantitative?: BackupQuantitative; preRestoreSaved?: boolean; snapshotWarning?: string }> {
   if (typeof json !== 'string' || !json.trim()) return { ok: false, restored: 0, error: 'The backup file is empty.' };
   const maxEncodedChars = Math.ceil(MAX_BACKUP_CHARS * 1.4);
   if (json.length > maxEncodedChars) {
@@ -1480,13 +1697,28 @@ export async function importSecureBackup(json: string, passphrase?: string): Pro
     filesRestored = fileRes.restored;
     filesFailed = fileRes.failed;
   }
+  let mediaClipsRestored = 0;
+  let mediaThumbsRestored = 0;
+  let mediaFailed = 0;
+  const hasThumbs = !!(res.mediaThumbs && Object.keys(res.mediaThumbs).length > 0);
+  const hasMediaClips = !!(res.mediaClips && Object.keys(res.mediaClips).length > 0);
+  if (mediaHooks.importMedia && (hasThumbs || hasMediaClips)) {
+    const mediaRes = await mediaHooks.importMedia(res.mediaThumbs ?? {}, res.mediaClips ?? {}, false).catch(() => ({
+      clipsRestored: 0,
+      thumbsRestored: 0,
+      failed: (res.mediaThumbs ? Object.keys(res.mediaThumbs).length : 0) + (res.mediaClips ? Object.keys(res.mediaClips).length : 0),
+    }));
+    mediaClipsRestored = mediaRes.clipsRestored;
+    mediaThumbsRestored = mediaRes.thumbsRestored;
+    mediaFailed = mediaRes.failed;
+  }
   const missingLifeAudio = res.quantitative?.missingLifeAudio ?? 0;
   const missingSubjectFiles = res.quantitative?.missingSubjectFiles ?? 0;
   applySettings(getSettings());
   window.dispatchEvent(new CustomEvent('nova:settings'));
   window.dispatchEvent(new CustomEvent('nova:reminder'));
   window.dispatchEvent(new CustomEvent('nova:interests'));
-  return { ok: res.ok, restored: res.restored, error: res.error, ownerName: res.ownerName, avatarRestored, audioRestored, audioFailed, missingLifeAudio, filesRestored, filesFailed, missingSubjectFiles, quantitative: res.quantitative, preRestoreSaved, snapshotWarning };
+  return { ok: res.ok, restored: res.restored, error: res.error, ownerName: res.ownerName, avatarRestored, audioRestored, audioFailed, missingLifeAudio, filesRestored, filesFailed, missingSubjectFiles, mediaClipsRestored, mediaThumbsRestored, mediaFailed, quantitative: res.quantitative, preRestoreSaved, snapshotWarning };
 }
 
 export type ContentMode = 'all' | 'study' | 'tools' | 'entertainment';

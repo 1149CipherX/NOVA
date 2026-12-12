@@ -280,6 +280,7 @@ export default function GeneralKnowledge({ onBack, onNavigate }: ModuleProps) {
               <Btn
                 onClick={() => {
                   toggleKnown(flashCard.id);
+                  setFlashFlipped(false);
                 }}
               >
                 <CheckCircle2 size={13} /> {known.includes(flashCard.id) ? 'Unmark' : 'Know it'}

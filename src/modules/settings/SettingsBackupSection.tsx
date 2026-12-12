@@ -1,10 +1,9 @@
-import { useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, Eye, Lock, RefreshCw, RotateCcw, ShieldCheck, Upload, XCircle } from 'lucide-react';
-import { applySettings, exportSecureBackup, getPreRestoreMeta, getSettings, getStorageSafetyStatus, importSecureBackup, inspectBackup, lsGet, lsSet, offloadedDatasetCount, readBackupFileSafe, rollbackLastRestore, storageQuotaStatus, type BackupInspection, type NovaSettings, type PreRestoreMeta, type StorageSafetyStatus } from '@/lib/storage';
+import { AlertTriangle, CheckCircle2, Download, Eye, Lock, Music2, RefreshCw, RotateCcw, ShieldCheck, Upload, XCircle } from 'lucide-react';
+import { applySettings, exportSecureBackupDetailed, getPreRestoreMeta, getSettings, getStorageSafetyStatus, importSecureBackup, inspectBackup, lsGet, lsSet, offloadedDatasetCount, readBackupFileSafe, rollbackLastRestore, storageQuotaStatus, type BackupInspection, type NovaSettings, type PreRestoreMeta, type StorageSafetyStatus } from '@/lib/storage';
 import { getIdbDatasetSummary, recoverIdbStorage, type IdbDatasetSummary } from '@/lib/idbDatasets';
 import { getReminders, type Reminder } from '@/lib/reminders';
 import { dayKey, download, fmtBytes, toast } from '@/lib/utils';
-import { Accordion, Btn } from '@/components/ui';
+import { Accordion, Btn, useLocalState } from '@/components/ui';
 import { cn } from '@/utils/cn';
 
 export interface SettingsBackupSectionProps {
@@ -50,8 +49,9 @@ export function SettingsBackupSection({
 }: SettingsBackupSectionProps) {
   const qs = storageQuotaStatus();
   const barColor = qs.level === 'critical' ? 'var(--bad)' : qs.level === 'warn' ? 'var(--warn)' : 'var(--accent-2)';
-  const [replaceOlder, setReplaceOlder] = useState(() => lsGet('nova_backup_overwrite_mode', false));
-  const [lastBackupFile, setLastBackupFile] = useState(() => lsGet('nova_last_backup_filename', ''));
+  const [replaceOlder, setReplaceOlder] = useLocalState<boolean>('nova_backup_overwrite_mode', false);
+  const [lastBackupFile, setLastBackupFile] = useLocalState<string>('nova_last_backup_filename', '');
+  const [includeMediaClips, setIncludeMediaClips] = useLocalState<boolean>('nova_backup_include_media', true);
 
   return (
     <Accordion title={<span className="flex items-center gap-1.5"><ShieldCheck size={13} className="text-[var(--accent-2)]" /> Backup &amp; restore (verified)</span>} defaultOpen={defaultOpen}>
@@ -110,38 +110,46 @@ export function SettingsBackupSection({
           const vfsObj = lsGet<Record<string, unknown>>('nova_vfs', {});
           const customPuzzles = lsGet<unknown[]>('nova_chess_custom_puzzles', []);
           const subjectFiles = lsGet<unknown[]>('nova_subject_files', []);
+          const customMaterials = lsGet<unknown[]>('nova_custom_material', []);
+          const studioPrefs = lsGet<Record<string, unknown>>('nova_studio_prefs', {});
+          const interestObj = lsGet<{ topics?: Record<string, unknown>; weights?: Record<string, unknown> }>('nova_interest_profile', {});
+          const interestTopics = Object.keys(interestObj?.topics || interestObj?.weights || {}).length;
+          const freqObj = lsGet<Record<string, number>>('nova_freq', {});
+          const topUsedCount = Object.values(freqObj || {}).filter(v => Number(v) > 0).length;
+          const historyCount = (lsGet<unknown[]>('nova_last_open', [])).length + (lsGet<unknown[]>('nova_search_recent', [])).length + (lsGet<unknown[]>('nova_wiki_history', [])).length;
+          const likedCount = (lsGet<unknown[]>('nova_favs', [])).length + (lsGet<unknown[]>('nova_formula_favourites', [])).length + (lsGet<unknown[]>('nova_inspire_saved', [])).length + (lsGet<unknown[]>('nova_links_pins', [])).length;
+          const mediaTracks = lsGet<unknown[]>('nova_media_meta', []);
+          const mediaPlaylists = lsGet<unknown[]>('nova_media_playlists', []);
           const lifeOs = lsGet<{ notes?: unknown[]; goals?: unknown[]; routines?: unknown[] }>('nova_life_os_v1', {});
           const studyTasks = lsGet<unknown[]>('nova_study_tasks', []);
+          const xpTotal = lsGet('nova_xp_total', 0);
+          const level = Math.max(1, Math.floor(Number(xpTotal || 0) / 250) + 1);
           return (
             <div className="space-y-1.5">
               <div className="grid grid-cols-2 gap-1.5 text-[10px]">
                 <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
-                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Profile &amp; Theme</span>
-                  <b className="truncate block">{settings.name}</b>
-                  <span className="truncate block text-[9px] text-[var(--muted)]">{avatarUrl ? 'Photo attached' : 'Initials'} · {settings.bio}</span>
+                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Profile, Level &amp; Theme</span>
+                  <b className="truncate block">{settings.name} · Lv {level}</b>
+                  <span className="truncate block text-[9px] text-[var(--muted)]">{avatarUrl ? 'Photo' : 'Initials'} · {settings.theme}{Object.keys(studioPrefs || {}).length ? ' + Studio' : ''}</span>
                 </div>
                 <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
-                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">YT Custom Playlists</span>
-                  <b>{Array.isArray(ytLists) ? ytLists.length : 0} playlist{(Array.isArray(ytLists) ? ytLists.length : 0) === 1 ? '' : 's'}</b>
-                  <span className="truncate block text-[9px] text-[var(--muted)]">
-                    {Array.isArray(ytLists) && ytLists.length > 0
-                      ? ytLists.map(p => p?.title).filter(Boolean).slice(0, 2).join(', ')
-                      : 'Add custom mixes in Media'}
-                  </span>
+                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Interests, History &amp; Likes</span>
+                  <b>{interestTopics} topics · {likedCount} liked</b>
+                  <span className="truncate block text-[9px] text-[var(--muted)]">{historyCount} history · {topUsedCount} most used</span>
                 </div>
                 <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
-                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Study Progress</span>
-                  <b>{lsGet('nova_xp_total', 0)} XP · {(lsGet<unknown[]>('nova_srs_cards', [])).length} Cards</b>
-                  <span className="truncate block text-[9px] text-[var(--muted)]">{(lsGet<unknown[]>('nova_exam_result', [])).length} exams · {studyTasks.length} tasks · {subjectFiles.length} PDFs</span>
+                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">PDFs, Study &amp; Custom</span>
+                  <b>{subjectFiles.length} PDFs · {customMaterials.length} custom</b>
+                  <span className="truncate block text-[9px] text-[var(--muted)]">{xpTotal} XP · {(lsGet<unknown[]>('nova_srs_cards', [])).length} Cards · {studyTasks.length} tasks</span>
                 </div>
                 <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
-                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Notes, Apps &amp; Games</span>
-                  <b>{stickies.length} notes · {remindersList.length} alerts</b>
-                  <span className="truncate block text-[9px] text-[var(--muted)]">{Object.keys(vfsObj || {}).length} VFS · {lifeOs?.notes?.length ?? 0} Life OS · {customPuzzles.length} chess</span>
+                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Media (Capped) &amp; Notes</span>
+                  <b>{mediaTracks.length} local · {ytLists.length} YT lists</b>
+                  <span className="truncate block text-[9px] text-[var(--muted)]">{mediaPlaylists.length} pl · {stickies.length} notes · {remindersList.length} alerts · {lifeOs?.notes?.length ?? 0} Life OS · {Object.keys(vfsObj || {}).length} VFS · {customPuzzles.length} chess</span>
                 </div>
               </div>
               <p className="text-[9px] leading-relaxed text-[var(--muted)]">
-                Includes profile name/bio/photo, theme &amp; experimental flags, custom YT playlists, App Lock, Lingua progress, courses, Life OS audio clips &amp; subject attachments. Add a passphrase for <b>AES-256-GCM</b>; blank exports Checksum JSON.
+                Backs up name/bio/photo, level &amp; badges, themes, Studio changes &amp; experiments, interests, usage history, most used, liked items, PDFs up to 12 MB/file (40 MB total), custom study material, VFS, Life OS voice notes, reminders &amp; YT playlists, plus bounded offline Media Player tracks.
               </p>
             </div>
           );
@@ -151,6 +159,25 @@ export function SettingsBackupSection({
       <label className="mb-2 block">
         <span className="micro mb-1 flex items-center gap-1 text-[var(--accent-2)]"><Lock size={10} /> Optional encryption passphrase (AES-256-GCM)</span>
         <input type="password" value={backupPass} onChange={e => setBackupPass(e.target.value)} placeholder="Blank = Checksum JSON, or passphrase = AES-256-GCM…" aria-label="Backup passphrase" className="field" />
+      </label>
+
+      <label className="bento mb-2 flex cursor-pointer items-center justify-between gap-2.5 px-3 py-2">
+        <div className="min-w-0">
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold">
+            <Music2 size={12} className="shrink-0 text-[var(--accent-2)]" />
+            Include bounded Media Player clips
+          </span>
+          <p className="mt-0.5 text-[9px] text-[var(--muted)]">
+            Limited power: saves playlists, positions &amp; video thumbnails + offline tracks up to 3 MB/track (10 MB max total), skipping giant videos.
+          </p>
+        </div>
+        <input
+          type="checkbox"
+          checked={includeMediaClips}
+          onChange={e => setIncludeMediaClips(e.target.checked)}
+          aria-label="Include bounded offline media player clips"
+          className="h-4 w-4 shrink-0"
+        />
       </label>
 
       <label className="bento mb-2 flex cursor-pointer items-center justify-between gap-2.5 px-3 py-2">
@@ -168,11 +195,7 @@ export function SettingsBackupSection({
         <input
           type="checkbox"
           checked={replaceOlder}
-          onChange={e => {
-            const next = e.target.checked;
-            setReplaceOlder(next);
-            lsSet('nova_backup_overwrite_mode', next);
-          }}
+          onChange={e => setReplaceOlder(e.target.checked)}
           aria-label="Replace older backup on export"
           className="h-4 w-4 shrink-0"
         />
@@ -181,21 +204,24 @@ export function SettingsBackupSection({
       <div className="flex gap-2">
         <Btn variant="grad" className="flex-1" onClick={async () => {
           try {
-            const out = await exportSecureBackup(backupPass);
-            lsSet('nova_last_backup_at', new Date().toISOString());
+            const exported = await exportSecureBackupDetailed(backupPass, { includeSmallMedia: includeMediaClips });
             const exportName = replaceOlder
               ? (lastBackupFile || 'nova-latest-backup.json')
               : `nova-v11.50-backup-${dayKey()}.json`;
-            download(exportName, out, 'application/json', {
+            const warnSummary = exported.warnings.length ? ` Note: ${exported.warnings.join(' · ')}` : '';
+            const baseMsg = backupPass.trim()
+              ? `Verified IDB datasets & generated AES-256-GCM backup (PDFs ${exported.quantitative.subjectFileBlobs ?? 0}, Media clips ${exported.quantitative.mediaClips ?? 0}, Thumbs ${exported.quantitative.mediaThumbs ?? 0}).${warnSummary}`
+              : `Verified IDB datasets & generated Checksum JSON backup (PDFs ${exported.quantitative.subjectFileBlobs ?? 0}, Media clips ${exported.quantitative.mediaClips ?? 0}, Thumbs ${exported.quantitative.mediaThumbs ?? 0}).${warnSummary}`;
+            download(exportName, exported.content, 'application/json', {
               isBackup: true,
               replaceOlder,
-              onSaved: savedName => setLastBackupFile(savedName),
+              onSaved: savedName => {
+                lsSet('nova_last_backup_at', new Date().toISOString());
+                setLastBackupFile(savedName);
+                setBackupStatus({ ok: true, title: backupPass.trim() ? 'AES-256-GCM backup exported & verified' : 'Checksum JSON exported & verified', detail: `${savedName} — ${baseMsg}` });
+              },
             });
-            const msg = backupPass.trim()
-              ? 'Verified all IndexedDB datasets & exported AES-256-GCM encrypted/authenticated backup.'
-              : 'Verified all IndexedDB datasets & exported integrity-checked Checksum JSON backup.';
-            setBackupStatus({ ok: true, title: backupPass.trim() ? 'AES-256-GCM backup exported & verified' : 'Checksum JSON exported & verified', detail: msg });
-            toast(backupPass.trim() ? 'AES-256-GCM backup exported' : 'Checksum JSON exported', { body: msg });
+            setBackupStatus({ ok: true, title: 'Backup ready in Save dialog', detail: `Choose a destination to finish saving ${exportName}.${warnSummary}` });
           } catch (e) {
             const err = e instanceof Error ? e.message : 'Unable to export backup.';
             setBackupStatus({ ok: false, title: 'Export blocked — incomplete or unverified storage', detail: err });
@@ -240,15 +266,20 @@ export function SettingsBackupSection({
               setPreRestore(getPreRestoreMeta());
               setIdbInfo(await getIdbDatasetSummary());
               setStorageSafety(getStorageSafetyStatus());
-              const qText = r.quantitative ? ` · XP ${r.quantitative.xpTotal}, Cards ${r.quantitative.srsCards}, Exams ${r.quantitative.examsLogged}${r.quantitative.ytPlaylists ? `, YT Playlists ${r.quantitative.ytPlaylists}` : ''}` : '';
+              const qText = r.quantitative ? ` · Lv ${r.quantitative.level ?? 1} (XP ${r.quantitative.xpTotal}), Cards ${r.quantitative.srsCards}${r.quantitative.customMaterials ? `, Custom ${r.quantitative.customMaterials}` : ''}${r.quantitative.ytPlaylists ? `, YT Playlists ${r.quantitative.ytPlaylists}` : ''}` : '';
               const audioTxt = r.audioRestored ? ` · ${r.audioRestored} Life audio` : '';
-              const filesTxt = r.filesRestored ? ` · ${r.filesRestored} Subject file${r.filesRestored === 1 ? '' : 's'}` : '';
+              const filesTxt = r.filesRestored ? ` · ${r.filesRestored} PDF/file${r.filesRestored === 1 ? '' : 's'}` : '';
+              const mediaTxt = (r.mediaClipsRestored || r.mediaThumbsRestored) ? ` · ${r.mediaClipsRestored ?? 0} media + ${r.mediaThumbsRestored ?? 0} thumbs` : '';
               const warnTxt = [
                 r.snapshotWarning,
+                r.audioFailed ? `${r.audioFailed} Life audio clip(s) failed to write` : '',
+                r.filesFailed ? `${r.filesFailed} PDF/subject file(s) failed to write` : '',
+                r.mediaFailed ? `${r.mediaFailed} media item(s) failed to write` : '',
                 r.missingLifeAudio ? `${r.missingLifeAudio} note(s) reference missing audio clips` : '',
-                r.missingSubjectFiles ? `${r.missingSubjectFiles} subject attachment(s) exceeded size cap and were skipped` : '',
+                r.missingSubjectFiles ? `${r.missingSubjectFiles} subject attachment(s) exceeded cap and were skipped` : '',
+                r.quantitative?.skippedMediaClips ? `${r.quantitative.skippedMediaClips} oversized media file(s) excluded by media limit` : '',
               ].filter(Boolean).join(' · ');
-              const msg = `Restored ${r.ownerName ?? 'User'} (${r.restored} keys${r.avatarRestored ? ' + profile picture' : ''}${audioTxt}${filesTxt}${qText})${warnTxt ? ` — Note: ${warnTxt}` : '.'}`;
+              const msg = `Restored ${r.ownerName ?? 'User'} (${r.restored} keys${r.avatarRestored ? ' + profile picture' : ''}${audioTxt}${filesTxt}${mediaTxt}${qText})${warnTxt ? ` — Note: ${warnTxt}` : '.'}`;
               setBackupStatus({ ok: true, title: r.preRestoreSaved ? 'Restore completed cleanly' : 'Restored (rollback snapshot unavailable)', detail: msg });
               toast(`Restored ${r.restored} keys`, { body: msg });
             } else {
@@ -266,7 +297,7 @@ export function SettingsBackupSection({
           {backupPreview.ok ? (
             <>
               <p className="mt-0.5 text-[var(--ink)]">
-                <b>{backupPreview.ownerName}</b>{backupPreview.ownerBio ? ` (${backupPreview.ownerBio})` : ''} · {backupPreview.keyCount} keys{backupPreview.themeId ? ` · Theme ${backupPreview.themeId}` : ''}{backupPreview.hasAvatar ? ' + photo' : ''}{backupPreview.quantitative ? ` · XP ${backupPreview.quantitative.xpTotal}, Cards ${backupPreview.quantitative.srsCards}, Exams ${backupPreview.quantitative.examsLogged}${backupPreview.quantitative.ytPlaylists ? `, YT Playlists ${backupPreview.quantitative.ytPlaylists}` : ''}${backupPreview.quantitative.remindersCount ? `, Alerts ${backupPreview.quantitative.remindersCount}` : ''}${backupPreview.quantitative.stickyNotes ? `, Notes ${backupPreview.quantitative.stickyNotes}` : ''}${backupPreview.quantitative.vfsFiles ? `, VFS ${backupPreview.quantitative.vfsFiles}` : ''}${backupPreview.quantitative.lifeAudioClips ? `, Audio ${backupPreview.quantitative.lifeAudioClips}` : ''}${backupPreview.quantitative.subjectFileBlobs ? `, Files ${backupPreview.quantitative.subjectFileBlobs}` : ''}` : ''}
+                <b>{backupPreview.ownerName}</b>{backupPreview.ownerBio ? ` (${backupPreview.ownerBio})` : ''} · {backupPreview.keyCount} keys{backupPreview.themeId ? ` · Theme ${backupPreview.themeId}` : ''}{backupPreview.hasAvatar ? ' + photo' : ''}{backupPreview.quantitative ? ` · Lv ${backupPreview.quantitative.level ?? 1} (XP ${backupPreview.quantitative.xpTotal}), Cards ${backupPreview.quantitative.srsCards}, Exams ${backupPreview.quantitative.examsLogged}${backupPreview.quantitative.customMaterials ? `, Custom ${backupPreview.quantitative.customMaterials}` : ''}${backupPreview.quantitative.ytPlaylists ? `, YT Playlists ${backupPreview.quantitative.ytPlaylists}` : ''}${backupPreview.quantitative.mediaTracks ? `, Media ${backupPreview.quantitative.mediaTracks}` : ''}${backupPreview.quantitative.mediaClips ? ` (${backupPreview.quantitative.mediaClips} clips)` : ''}${backupPreview.quantitative.mediaThumbs ? ` (${backupPreview.quantitative.mediaThumbs} thumbs)` : ''}${backupPreview.quantitative.interestTopics ? `, Topics ${backupPreview.quantitative.interestTopics}` : ''}${backupPreview.quantitative.likedCount ? `, Liked ${backupPreview.quantitative.likedCount}` : ''}${backupPreview.quantitative.subjectFileBlobs ? `, PDFs ${backupPreview.quantitative.subjectFileBlobs}` : ''}` : ''}
               </p>
               {!!backupPreview.ytPlaylistsPreview?.length && (
                 <p className="mt-0.5 text-[9px] text-[var(--muted)]">
@@ -301,6 +332,9 @@ export function SettingsBackupSection({
               applySettings(getSettings());
               setSettingsState(getSettings());
               setReminders(getReminders());
+              setPreRestore(getPreRestoreMeta());
+              setIdbInfo(await getIdbDatasetSummary());
+              setStorageSafety(getStorageSafetyStatus());
               const msg = `Rolled back ${rb.restored} keys (${rb.ownerName ?? 'User'}${rb.avatarRestored ? ' + photo' : ''}).`;
               setBackupStatus({ ok: true, title: 'Rolled back cleanly', detail: msg });
               toast('Rolled back cleanly', { body: msg });

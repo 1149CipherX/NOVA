@@ -36,7 +36,7 @@ export default function DailyBriefing({ onNavigate }: Pick<ModuleProps, 'onNavig
   const routineCompleted = routineDone + habitDone;
   const studyMinutes = sessions.filter(s => s.date === date).reduce((sum, s) => sum + (Number(s.minutes) || 0), 0);
   const upcoming = reminders.filter(r => !r.fired && Number.isFinite(new Date(r.at).getTime()) && new Date(r.at).getTime() >= Date.now()).sort((a, b) => a.at.localeCompare(b.at));
-  const todayReminders = upcoming.filter(r => r.at.slice(0, 10) === date);
+  const todayReminders = upcoming.filter(r => dayKey(new Date(r.at)) === date);
   const focus = overdue.length
     ? `Clear one overdue task: ${overdue[0].title}`
     : dueToday.length

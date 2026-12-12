@@ -65,19 +65,25 @@ export function Customize({ onBack }: ModuleProps) {
         setPrefs(saveStudioPrefs(cleanPrefs));
       }
       if (p.settings && typeof p.settings === 'object') {
+        const current = getSettings();
         const rawS = p.settings as Partial<NovaSettings>;
-        const examDate = typeof rawS.examDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawS.examDate) ? rawS.examDate : DEFAULT_SETTINGS.examDate;
+        const examDate = typeof rawS.examDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawS.examDate) ? rawS.examDate : current.examDate;
         const s: NovaSettings = {
-          ...DEFAULT_SETTINGS,
-          name: stripUnsafe(rawS.name, 40) || DEFAULT_SETTINGS.name,
-          bio: stripUnsafe(rawS.bio, 80) || DEFAULT_SETTINGS.bio,
-          theme: stripUnsafe(rawS.theme, 24) || DEFAULT_SETTINGS.theme,
+          ...current,
+          name: stripUnsafe(rawS.name, 40) || current.name,
+          bio: stripUnsafe(rawS.bio, 80) || current.bio,
+          theme: stripUnsafe(rawS.theme, 24) || current.theme,
           contrast: rawS.contrast === 'high' ? 'high' : 'normal',
           motion: rawS.motion === 'reduced' ? 'reduced' : 'full',
-          haptics: typeof rawS.haptics === 'boolean' ? rawS.haptics : DEFAULT_SETTINGS.haptics,
-          focusMode: typeof rawS.focusMode === 'boolean' ? rawS.focusMode : DEFAULT_SETTINGS.focusMode,
+          haptics: typeof rawS.haptics === 'boolean' ? rawS.haptics : current.haptics,
+          focusMode: typeof rawS.focusMode === 'boolean' ? rawS.focusMode : current.focusMode,
           examDate,
           fontScale: typeof rawS.fontScale === 'number' && Number.isFinite(rawS.fontScale) ? Math.min(130, Math.max(80, Math.round(rawS.fontScale))) : 100,
+          experimental: {
+            ...DEFAULT_SETTINGS.experimental,
+            ...current.experimental,
+            ...(rawS.experimental && typeof rawS.experimental === 'object' ? rawS.experimental : {}),
+          },
         };
         setSettings(s); saveSettings(s);
       }
@@ -128,6 +134,6 @@ export function Customize({ onBack }: ModuleProps) {
       {filtered.length === 0 ? <div className="bento p-5 text-center"><BookOpen size={25} className="mx-auto mb-2 text-[var(--muted)]" /><p className="text-xs font-semibold">No custom material yet</p><p className="mt-1 text-[10px] text-[var(--muted)]">Add your own definitions, notes, examples and questions. Built-in textbook content stays intact.</p></div> : filtered.map(m => <article key={m.id} className="bento mb-2 p-3"><div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="micro">{m.subject} · {m.chapter || 'General'} · {m.kind}</p><h3 className="mt-1 text-sm font-bold">{m.title}</h3>{m.definition && <p className="mt-1 text-[11px]">{m.definition}</p>}{m.explanation && <p className="mt-1 whitespace-pre-wrap text-[10px] text-[var(--muted)]">{m.explanation}</p>}{m.examples && <p className="mt-1 whitespace-pre-wrap text-[10px]">Examples: {m.examples}</p>}{m.questions && <p className="mt-1 whitespace-pre-wrap text-[10px]">Practice: {m.questions}</p>}</div><button onClick={() => setEditing(m)} aria-label="Edit material" className="p-1"><Pencil size={14} /></button><button onClick={() => setMaterials(old => old.filter(x => x.id !== m.id))} aria-label="Delete material" className="p-1 text-red-400"><Trash2 size={14} /></button></div></article>)}
       <p className="mt-2 text-center text-[9px] text-[var(--muted)]">{materials.length} custom item(s) · saved automatically on this device</p>
     </>}
-    {tab==='backup'&&<Section title="YOUR EDITS, YOUR CONTROL"><div className="bento space-y-3 p-3"><p className="text-[11px] text-[var(--muted)]">Export your colors and accessibility settings as an integrity-checked NOVA v11.50 JSON file (unencrypted checksum format; use Settings → Backup for AES-256-GCM encryption). User-uploaded learning materials and device media stay on-device and are excluded from backups for security.</p><Btn onClick={exportStudio}><Upload size={14}/> Export Studio backup</Btn><label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/10 px-3 text-[11px] font-semibold"><Download size={14}/> Import Studio backup<input type="file" accept="application/json,.json" className="hidden" onChange={e=>importStudio(e.target.files?.[0])}/></label><div className="rounded-lg bg-white/[.04] p-2 text-[9px] leading-relaxed text-[var(--muted)]">Storage: browser localStorage (device/browser profile). Clearing app data or uninstalling may erase local changes. Integrity checksums detect accidental tampering or blocked user-uploaded material payloads.</div></div></Section>}
+    {tab==='backup'&&<Section title="YOUR EDITS, YOUR CONTROL"><div className="bento space-y-3 p-3"><p className="text-[11px] text-[var(--muted)]">Export your colors and accessibility settings as an integrity-checked NOVA v11.50 JSON file (unencrypted checksum format; use Settings → Backup for AES-256-GCM encryption). User-uploaded learning materials and device media stay on-device and are excluded from backups for security.</p><Btn onClick={exportStudio}><Upload size={14}/> Export Studio backup</Btn><label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/10 px-3 text-[11px] font-semibold"><Download size={14}/> Import Studio backup<input type="file" accept="application/json,.json" className="hidden" onChange={e=>{const f=e.target.files?.[0];e.target.value='';void importStudio(f);}}/></label><div className="rounded-lg bg-white/[.04] p-2 text-[9px] leading-relaxed text-[var(--muted)]">Storage: browser localStorage (device/browser profile). Clearing app data or uninstalling may erase local changes. Integrity checksums detect accidental tampering or blocked user-uploaded material payloads.</div></div></Section>}
   </ModuleShell>;
 }
