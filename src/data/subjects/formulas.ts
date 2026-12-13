@@ -445,3 +445,8 @@ pushFormulasUnique([...X16_FORMULAS, ...X18_FORMULAS]);
     }
   }
 }
+
+// Wave 19 formula additions are appended after the legacy-class filter so the
+// HSSC-II electromagnetism and calculus entries are retained deliberately.
+import { X19_FORMULAS } from '../expansions/expansionV1154Nexus';
+pushFormulasUnique(X19_FORMULAS);

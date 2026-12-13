@@ -42,7 +42,7 @@ export const ALL_LS_KEYS = [
   'nova_subject_files', 'nova_earth_custom', 'nova_idb_failed_writes',
   'nova_arroxy_endpoint', 'nova_nudge_prefs', 'nova_nudge_last',
   'nova_usage_history', 'nova_event_triggers', 'nova_media_positions', 'nova_media_last_track',
-  'nova_interest_profile', 'nova_streak_shield',
+  'nova_interest_profile', 'nova_streak_shield', 'nova_nexus_history',
 ] as const;
 
 export type IdbLifecycleState = 'healthy' | 'degraded' | 'blocked' | 'quota-exceeded' | 'unavailable';

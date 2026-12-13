@@ -258,9 +258,10 @@ import { X11_WORLD_FLAGS, X11_WORLD_NATURE } from '../expansions/expansionAllSec
 import { X12_WORLD_FLAGS, X12_WORLD_NATURE } from '../expansions/expansionAllSections7';
 import { X13_WORLD_FLAGS, X13_WORLD_NATURE } from '../expansions/expansionAllSections8';
 import { X14_WORLD_FLAGS, X14_WORLD_NATURE } from '../expansions/expansionAllSections9';
-for (const f of [...X6_WORLD_FLAGS, ...X7_WORLD_FLAGS, ...X8_WORLD_FLAGS, ...X9_WORLD_FLAGS, ...X10_WORLD_FLAGS, ...X11_WORLD_FLAGS, ...X12_WORLD_FLAGS, ...X13_WORLD_FLAGS, ...X14_WORLD_FLAGS]) {
+import { X19_WORLD_FLAGS, X19_WORLD_NATURE } from '../expansions/expansionV1154Nexus';
+for (const f of [...X6_WORLD_FLAGS, ...X7_WORLD_FLAGS, ...X8_WORLD_FLAGS, ...X9_WORLD_FLAGS, ...X10_WORLD_FLAGS, ...X11_WORLD_FLAGS, ...X12_WORLD_FLAGS, ...X13_WORLD_FLAGS, ...X14_WORLD_FLAGS, ...X19_WORLD_FLAGS]) {
   if (!WORLD_FLAGS.some(y => y.id === f.id)) WORLD_FLAGS.push(f);
 }
-for (const n of [...X6_WORLD_NATURE, ...X7_WORLD_NATURE, ...X8_WORLD_NATURE, ...X9_WORLD_NATURE, ...X10_WORLD_NATURE, ...X11_WORLD_NATURE, ...X12_WORLD_NATURE, ...X13_WORLD_NATURE, ...X14_WORLD_NATURE]) {
+for (const n of [...X6_WORLD_NATURE, ...X7_WORLD_NATURE, ...X8_WORLD_NATURE, ...X9_WORLD_NATURE, ...X10_WORLD_NATURE, ...X11_WORLD_NATURE, ...X12_WORLD_NATURE, ...X13_WORLD_NATURE, ...X14_WORLD_NATURE, ...X19_WORLD_NATURE]) {
   if (!WORLD_NATURE.some(y => y.id === n.id)) WORLD_NATURE.push(n);
 }

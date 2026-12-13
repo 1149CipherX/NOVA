@@ -79,6 +79,7 @@ const REGISTRY: Record<string, Lazy> = {
   learningpaths: L(() => import('@/modules/LearningPaths')),
   lifeos: L(() => import('@/modules/LifeOS')),
   inspire: L(() => import('@/modules/FactsQuotes')),
+  nexus: L(() => import('@/modules/NexusGauntlet')),
   brainteasers: L(() => import('@/modules/BrainTeasers')),
   achievements: L(() => import('@/modules/Achievements')),
   glossary: L(() => import('@/modules/Glossary'), 'Glossary'),

@@ -17,7 +17,7 @@
 // Set `offlineReady: false` ONLY if the module truly needs network (be honest).
 // ═════════════════════════════════════════════════════════════════════════════
 import {
-  Home, Layers, BookOpen, Trophy, Timer, Languages, Cpu, Sigma, Atom, Zap, FunctionSquare, Palette, ShieldCheck, Scale, Link2, Crown, Dices, Gamepad2, Brain, Download, TerminalSquare, StickyNote, QrCode, ScanSearch, FileText, Network, Code2, Wrench, Quote, Music, GraduationCap, HeartPulse, Settings2, Globe, Globe2, BookOpenCheck, Settings, MoonStar, Grid3X3, CalendarDays, CalendarClock, Library, BookOpenText, Lightbulb, History, NotebookPen, TrendingUp, BarChart2, type LucideIcon, Compass, Keyboard,
+  Home, Layers, BookOpen, Trophy, Timer, Languages, Cpu, Sigma, Atom, Zap, FunctionSquare, Palette, ShieldCheck, Scale, Link2, Crown, Dices, Gamepad2, Brain, Download, TerminalSquare, StickyNote, QrCode, ScanSearch, FileText, Network, Code2, Wrench, Quote, Music, GraduationCap, HeartPulse, Settings2, Globe, Globe2, BookOpenCheck, Settings, MoonStar, Grid3X3, CalendarDays, CalendarClock, Library, BookOpenText, Lightbulb, History, NotebookPen, TrendingUp, BarChart2, type LucideIcon, Compass, Keyboard, Sparkles,
 } from 'lucide-react';
 import { SUBJECTS } from '@/data/subjects/study';
 import { SKILL_TRACKS } from '@/data/knowledge/skillsData';
@@ -92,7 +92,7 @@ export const NOVA_PILLARS: NovaPillarSpec[] = [
     accent: '#22d3ee',
     ids: new Set([
       'chess', 'ludo', 'arcade', 'lifeos', 'gk', 'worldmap', 'timelines',
-      'books', 'inspire', 'brainteasers', 'psych', 'careers', 'skills',
+      'books', 'inspire', 'nexus', 'brainteasers', 'psych', 'careers', 'skills',
       'ethics', 'quran', 'health', 'achievements', 'typing', 'mapvault',
       'media', 'worlddesk', 'browser', 'arroxy', 'earth', 'links',
     ]),
@@ -113,7 +113,7 @@ export const STUDY_MODULE_IDS = new Set([
   'subjects', 'graphexplainer', 'exam', 'english', 'lingua', 'studyhub', 'mathlab', 'physicslab',
   'speedcalc', 'formulas', 'gk', 'worldmap', 'cyber', 'typing', 'ethics', 'links',
   'pythonlab', 'terminal', 'network', 'toolbox', 'docs', 'customize', 'system', 'lifeos',
-  'quran', 'notes', 'future', 'inspire', 'brainteasers', 'psych',
+  'quran', 'notes', 'future', 'inspire', 'nexus', 'brainteasers', 'psych',
 ]);
 
 /** Dedicated Tools & Developer Workbench modules shown in "Tools" mode. */
@@ -269,6 +269,7 @@ export const MODULES: ModuleMeta[] = [
   { id: 'learningpaths', name: 'Learning Paths', group: 'Study', desc: '18 guided tracks · lessons · checkpoints', icon: BookOpen },
   { id: 'lifeos', name: 'Life OS', group: 'System', desc: 'Goals · projects · daily routines · weekly review', icon: Compass },
   { id: 'inspire', name: 'Facts & Quotes', group: 'Study', desc: `${FACTS.length} facts · ${QUOTES.length} quotes · term of the day`, icon: Quote },
+  { id: 'nexus', name: 'Nexus Gauntlet', group: 'Study', desc: 'Experimental 10-question arena · subjects · atlas · terms · quotes · facts', icon: Sparkles },
   { id: 'brainteasers', name: 'Brain Teasers', group: 'Study', desc: `${RIDDLES.length} riddles & logic puzzles · riddle of the day`, icon: Brain },
   { id: 'achievements', name: 'Achievements', group: 'Study', desc: 'Badges for XP, streaks, quests & more', icon: Trophy },
   { id: 'glossary', name: 'Glossary', group: 'Study', desc: `${GLOSSARY.length} exam terms · practice · flashcards`, icon: Lightbulb },
