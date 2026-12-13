@@ -656,7 +656,7 @@ export async function nativeShareText(opts: { title?: string; text: string; url?
       w.WebToApk.shareNative(opts.text, opts.title);
       return 'native';
     }
-    if (w.Android?.shareText) {
+    if (w.Android?.shareText && opts.text.length <= 150_000) {
       w.Android.shareText(opts.text, opts.title);
       return 'native';
     }

@@ -46,9 +46,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept cross-origin APIs/embeds or non-HTTP schemes
+  // Never intercept cross-origin APIs/embeds, non-HTTP schemes, SW itself, or Glasiar SAF /media/ streams
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.endsWith('/sw.js') || url.pathname === '/sw.js') return;
+  if (url.pathname.endsWith('/sw.js') || url.pathname === '/sw.js' || url.pathname.startsWith('/media/')) return;
 
   // Navigation requests (reopening NOVA offline or on slow lie-fi):
   // Network-first with a fast 2.2s timeout race falling back to cached app-shell

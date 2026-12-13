@@ -189,11 +189,46 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
     setScanning(true);
     setScanStatus('Scanning folder…');
     try {
-      const bridge = (window as unknown as { NovaMediaBridge?: { scanFiles?: (filter: string) => Promise<{ count?: number; message?: string }> } }).NovaMediaBridge;
+      const bridge = (window as unknown as {
+        NovaMediaBridge?: {
+          scanFiles?: (
+            filter: string,
+            existingMeta?: TrackMeta[],
+          ) => Promise<{
+            supported?: boolean;
+            cancelled?: boolean;
+            scanned?: number;
+            files?: File[];
+            count?: number;
+            skippedExisting?: number;
+            message?: string;
+          }>;
+        };
+      }).NovaMediaBridge;
       if (bridge?.scanFiles) {
-        const res = await bridge.scanFiles(effectiveFilter);
-        setScanStatus(res.message || `Native scanner matched ${res.count ?? 0} file(s).`);
-        setScanning(false);
+        const res = await bridge.scanFiles(effectiveFilter, tracks);
+        if (res.cancelled) {
+          setScanStatus('Folder scan cancelled.');
+          return;
+        }
+        const targetPl = selectedPlaylist !== '__all__' ? selectedPlaylist : undefined;
+        let added = 0;
+        if (res.files?.length) {
+          const imported = await addMediaFiles(res.files, effectiveFilter, importCategory, targetPl);
+          added = imported.added;
+        }
+        const scannedCount = res.scanned ?? res.files?.length ?? 0;
+        const skippedCount = res.skippedExisting ?? 0;
+        setScanStatus(
+          `Scanned ${scannedCount} file${scannedCount === 1 ? '' : 's'} · imported ${added}${skippedCount ? ` (${skippedCount} already in library)` : ''}.`,
+        );
+        if (added) {
+          toast(`${added} media file${added > 1 ? 's' : ''} added`, {
+            body: targetPl ? `Saved locally in ${targetPl}.` : 'Saved in offline Media Player library.',
+          });
+        } else if (skippedCount) {
+          toast('Folder already synced', { body: `${skippedCount} matching file${skippedCount === 1 ? '' : 's'} already in library.` });
+        }
         return;
       }
       if (caps.hasFilesystem) {

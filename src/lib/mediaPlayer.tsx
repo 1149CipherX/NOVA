@@ -720,9 +720,52 @@ export interface NotificationMediaOptions {
   onStop?: () => void;
 }
 
+type MediaNotificationHandlers = Pick<NotificationMediaOptions, 'onPlay' | 'onPause' | 'onPrev' | 'onNext' | 'onStop'>;
+let activeNotificationHandlers: MediaNotificationHandlers | null = null;
+
+function dispatchAndroidMediaAction(action: string): void {
+  const act = String(action || '').trim().toLowerCase();
+  if (!act) return;
+  const h = activeNotificationHandlers;
+  if (h) {
+    if (act === 'play') { h.onPlay?.(); return; }
+    if (act === 'pause') { h.onPause?.(); return; }
+    if (act === 'previous') { h.onPrev?.(); return; }
+    if (act === 'next') { h.onNext?.(); return; }
+    if (act === 'stop') { h.onStop?.(); return; }
+  }
+  if (act === 'play') { if (!engine.playing) engine.toggle(); }
+  else if (act === 'pause') { if (engine.playing) engine.toggle(); }
+  else if (act === 'previous') engine.prev();
+  else if (act === 'next') engine.next();
+  else if (act === 'stop') engine.stop();
+}
+
+function registerGlasiarMediaReceiver(): void {
+  if (typeof window === 'undefined') return;
+  const w = window as unknown as {
+    __novaMediaNotificationAction?: (action: string) => void;
+    __novaPendingMediaNotificationAction?: string | null;
+  };
+  w.__novaMediaNotificationAction = dispatchAndroidMediaAction;
+  if (w.__novaPendingMediaNotificationAction) {
+    const pending = w.__novaPendingMediaNotificationAction;
+    w.__novaPendingMediaNotificationAction = null;
+    dispatchAndroidMediaAction(pending);
+  }
+}
+
 /** Registers MediaSession hardware/notification-shade playback controls and native bridge hooks for active audio or video. */
 export function syncMediaSessionControls(opts: NotificationMediaOptions): void {
   const { playing, title, subtitle = 'NOVA Offline Player', kind, artworkUrl, position = 0, duration = 0, rate = 1 } = opts;
+  activeNotificationHandlers = {
+    onPlay: opts.onPlay,
+    onPause: opts.onPause,
+    onPrev: opts.onPrev,
+    onNext: opts.onNext,
+    onStop: opts.onStop,
+  };
+  registerGlasiarMediaReceiver();
   try {
     if ('mediaSession' in navigator) {
       const ms = navigator.mediaSession;
@@ -785,6 +828,7 @@ export function syncMediaSessionControls(opts: NotificationMediaOptions): void {
 }
 
 export function clearMediaSessionControls(): void {
+  activeNotificationHandlers = null;
   try {
     if ('mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'none';
@@ -1122,6 +1166,7 @@ class MediaEngine {
   }
 }
 export const engine = new MediaEngine();
+registerGlasiarMediaReceiver();
 function emit() { window.dispatchEvent(new CustomEvent('nova:media', { detail: engine.snapshot() })); }
 
 export function useMediaState(): MediaSnapshot {

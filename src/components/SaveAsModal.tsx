@@ -18,6 +18,7 @@ import {
 import { lsGet, lsSet } from '@/lib/storage';
 import {
   detectAndroidCapabilities,
+  nativeShareText,
   openBlobWithNativeViewer,
   saveFileToDeviceNative,
   shareBlobNative,
@@ -167,8 +168,17 @@ export function SaveAsModal() {
       }
       if (active.mime.startsWith('text/') || /\.(json|txt|md|csv|ics|py)$/i.test(finalName)) {
         const text = await active.blob.text();
+        if (text.length <= 150_000) {
+          const textRes = await nativeShareText({ title: finalName, text });
+          if (textRes === 'native' || textRes === 'web') {
+            recordBackupSaved(finalName);
+            toast('Shared contents', { body: finalName });
+            dismiss();
+            return;
+          }
+        }
         if (await copyText(text)) {
-          toast('Copied contents to clipboard', { body: `${finalName} (file sharing unavailable here)` });
+          toast('Copied contents to clipboard', { body: `${finalName} (${text.length > 150_000 ? 'too large for Android text share — copied' : 'file sharing unavailable here'})` });
           dismiss();
           return;
         }
