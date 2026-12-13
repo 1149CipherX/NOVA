@@ -4,6 +4,7 @@ import {
   Swords, Trash2, Upload, Users, Volume2, VolumeX,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   aiMoveAdaptive, CHESS_BOARD_THEMES, CHESS_HIGHLIGHT_STYLES, CHESS_OPENINGS, CHESS_PIECE_STYLES,
   CHESS_TACTIC_GUIDES, chessRankTitle, computeCapturesAndExtra, DEFAULT_CHESS_PREFS, fromFen,
@@ -642,11 +643,11 @@ export default function Chess({ onBack, target }: ModuleProps) {
       ? activePuzzle.state.turn === botSide && puzzleMsg !== 'solved'
       : !gameOver && state.turn === botSide;
 
-    return (
+    return createPortal(
       <div
         data-no-swipe="true"
-        className="fixed inset-x-0 z-20 mx-auto flex max-w-[430px] flex-col justify-between overflow-y-auto overscroll-contain bg-[var(--bg)] px-3 py-1"
-        style={{ top: arenaBounds.top, bottom: arenaBounds.bottom }}
+        className="fixed inset-0 z-20 mx-auto flex w-full max-w-[430px] flex-col justify-between overflow-y-auto overscroll-contain bg-[var(--bg)] px-3"
+        style={{ paddingTop: arenaBounds.top + 2, paddingBottom: arenaBounds.bottom + 2 }}
       >
         <PlayerStrip
           label={topLabel}
@@ -661,7 +662,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
           pieceStyleId={prefs.pieceStyle}
         />
 
-        <div className="relative my-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden" style={{ minHeight: 'min(88vw, 41dvh, 336px)' }}>
+        <div className="relative my-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden" style={{ minHeight: 'min(88vw, 41vh, 336px)' }}>
           {isPuzzle ? (
             <ChessBoard
               state={puzzlePlayedState ?? activePuzzle.state}
@@ -671,7 +672,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
               disabled={puzzleMsg === 'solved'}
               flipped={effectiveFlipped}
               allowUnderpromotion={Boolean(activePuzzle.solution?.promo && activePuzzle.solution.promo !== 'Q')}
-              maxBoardCss="min(88vw, 41dvh, 336px)"
+              maxBoardCss="min(88vw, 41vh, 336px)"
             />
           ) : (
             <ChessBoard
@@ -681,7 +682,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
               lastMove={lastMove}
               prefs={prefs}
               flipped={effectiveFlipped}
-              maxBoardCss="min(88vw, 41dvh, 336px)"
+              maxBoardCss="min(88vw, 41vh, 336px)"
             />
           )}
 
@@ -778,7 +779,8 @@ export default function Chess({ onBack, target }: ModuleProps) {
             </Btn>
           </div>
         )}
-      </div>
+      </div>,
+      document.body,
     );
   }
 
