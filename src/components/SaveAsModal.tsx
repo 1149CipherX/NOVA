@@ -213,7 +213,7 @@ export function SaveAsModal() {
       } else if (res === 'unsupported') {
         triggerDirectDownload(finalName, active.blob, active.mime);
         recordBackupSaved(finalName);
-        toast('Saved to Downloads', { body: `Folder picker unavailable in this WebView · saved ${finalName}` });
+        toast('Saved to Downloads', { body: `Folder picker unavailable on this device — saved ${finalName}` });
         dismiss();
       }
     } finally {
@@ -382,7 +382,7 @@ export function SaveAsModal() {
                   ? 'Pick an existing backup file once to replace it now and link it for 1-tap future overwrites.'
                   : 'Use “Choose Folder / Location…” to select any specific folder on your device, or save straight to Downloads.'
                 : caps.isAndroidWebView
-                  ? 'Uses WebView-safe data download & Share sheet when system folder pickers are disabled.'
+                  ? 'Uses the in-app download & Share sheet when system folder pickers are disabled.'
                   : 'Saves straight to your Downloads folder.'}
           </p>
         </div>

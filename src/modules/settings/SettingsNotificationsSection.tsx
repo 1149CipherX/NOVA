@@ -99,7 +99,7 @@ export function SettingsNotificationsSection({
       defaultOpen={defaultOpen}
     >
       <div className="mb-3 rounded-lg bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] p-2.5 text-[10px] leading-relaxed text-[var(--warn)]">
-        <b>How APK &amp; Closed-App Delivery Work:</b> We fire notifications accurately while NOVA is open or minimized in the background (even inside a WebView APK){supportsNotificationTrigger() ? ' + Notification Triggers supported here' : ''}. {bridge === 'capacitor' || bridge === 'appmint' || bridge === 'android' ? 'When built with Capacitor AlarmManager / native APK bridges, alarms wake the phone even after force-close; for standard WebView APKs that get swiped away, export a 1-tap Calendar Alarm (.ics) so your system Calendar rings reliably.' : 'Once you swipe the app completely closed, Android kills standard WebView timers — tap Calendar Alarm (.ics) below so your phone’s Calendar handles closed-app alerts.'}
+        <b>How notifications are delivered on this phone:</b> While NOVA is open or running in the background, reminders arrive instantly and open the exact screen they belong to{supportsNotificationTrigger() ? ' (system notification triggers supported)' : ''}. {bridge === 'capacitor' || bridge === 'appmint' || bridge === 'android' ? 'The APK’s native alarm bridge can wake the phone even after the app is swiped away. As a second safety net, export a 1-tap Calendar Alarm (.ics) so the phone’s own Calendar rings.' : 'If Android ends the app completely, its timers stop — export a Calendar Alarm (.ics) so the phone’s own Calendar rings reliably.'}
       </div>
       <div className="mb-2 grid grid-cols-2 gap-2">
         <input value={remTitle} onChange={e => setRemTitle(e.target.value)} className="field col-span-2" placeholder="Remind me to…" aria-label="Reminder title" />
@@ -128,7 +128,7 @@ export function SettingsNotificationsSection({
         }}><CalendarPlus size={12} /> Export closed-app Calendar Alarm (.ics)</Btn>
       )}
       {'Notification' in window && Notification.permission === 'default' && !detectAndroidCapabilities().hasLocalNotifications && !detectAndroidCapabilities().isAndroidWebView && (
-        <Btn small className="mb-3 w-full" onClick={() => void Notification.requestPermission().then(() => { setBridge(detectBridge()); void syncNativeReminders(); })}>Allow background web notifications</Btn>
+        <Btn small className="mb-3 w-full" onClick={() => void Notification.requestPermission().then(() => { setBridge(detectBridge()); void syncNativeReminders(); })}>Allow notifications</Btn>
       )}
       <div className="bento mb-3 p-2.5">
         <div className="mb-1.5 flex items-center justify-between gap-2">

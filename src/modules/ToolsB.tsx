@@ -565,7 +565,7 @@ export function NetworkTools({ onBack, onNavigate }: ModuleProps) {
               </div>
             )}
             <p className="text-[9.5px] leading-relaxed text-[var(--warn)]">
-              OS sandbox rule: browsers &amp; standard WebViews can only detect local hosts serving HTTP (routers/printers/servers) and cannot read silent Wi-Fi clients’ MAC/ARP tables directly. Use the router links or Termux/ARP import below for the full connected-device count!
+              OS sandbox rule: Android browser engines can only detect local hosts serving HTTP (routers/printers/servers) and cannot read silent Wi-Fi clients’ MAC/ARP tables directly. Use the router links or Termux/ARP import below for the full connected-device count!
             </p>
             <div className="flex flex-wrap gap-1.5 pt-1">
               {['192.168.1.1', '192.168.0.1', '192.168.10.1', '10.0.0.1'].map(gw => (

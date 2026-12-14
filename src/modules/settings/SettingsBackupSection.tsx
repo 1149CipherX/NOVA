@@ -57,7 +57,7 @@ export function SettingsBackupSection({
     <Accordion title={<span className="flex items-center gap-1.5"><ShieldCheck size={13} className="text-[var(--accent-2)]" /> Backup &amp; restore (verified)</span>} defaultOpen={defaultOpen}>
       <div className="bento mb-2.5 p-2.5">
         <div className="flex items-center justify-between text-[10px]">
-          <span className="font-semibold">WebView storage budget</span>
+          <span className="font-semibold">On-device storage budget</span>
           <span className="tabular font-mono">{fmtBytes(qs.usedBytes)} / 5.0 MB ({qs.pctUsed}%)</span>
         </div>
         <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
@@ -84,7 +84,7 @@ export function SettingsBackupSection({
                   title: rec.ok ? 'IndexedDB synced & healthy' : 'IndexedDB recovery incomplete',
                   detail: rec.ok
                     ? `Verified ${rec.flushed} pending write(s) across IndexedDB.`
-                    : `${rec.failed.length} failed (${rec.error ?? 'WebView IDB unavailable; data stays in localStorage/memory'}).`,
+                    : `${rec.failed.length} failed (${rec.error ?? 'on-device database unavailable; data stays in local storage/memory'}).`,
                 });
               }}
               className="rounded-md border border-[var(--warn)]/40 px-2 py-0.5 text-[8.5px] font-bold text-[var(--warn)]"
@@ -94,7 +94,7 @@ export function SettingsBackupSection({
           )}
         </div>
         <p className="mt-1 text-[9px] text-[var(--ok)]">
-          Offline App-Shell: {typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol) && 'serviceWorker' in navigator ? 'Service Worker shell cache active (`sw.js` fetch fallback).' : 'Self-contained single-file WebView bundle (0 external asset dependencies).'}
+          Offline app shell: bundled inside NOVA — all screens and assets open without loading an external site.
         </p>
       </div>
 

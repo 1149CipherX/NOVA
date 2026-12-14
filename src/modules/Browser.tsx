@@ -96,7 +96,7 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
   const caps = detectAndroidCapabilities();
 
   return (
-    <ModuleShell title="Browser" sub={caps.hasBrowserPlugin ? 'In-App Search + Android Custom Tab' : 'In-App Search & Protected Web View'} onBack={onBack} icon={<Globe size={17} />}>
+    <ModuleShell title="Browser" sub={caps.hasBrowserPlugin ? 'In-app search + Android Custom Tab' : 'In-app search & protected reading view'} onBack={onBack} icon={<Globe size={17} />}>
       <form onSubmit={e => { e.preventDefault(); open(address); }} className="mb-2 flex gap-1.5">
         <label className="field flex min-w-0 flex-1 items-center gap-1.5 py-0">
           {activeUrl ? <LockKeyhole size={13} className={isSecure ? 'shrink-0 text-[var(--ok)]' : 'shrink-0 text-[var(--warn)]'} /> : <Search size={13} className="shrink-0 text-[var(--muted)]" />}
@@ -128,11 +128,11 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
       {!activeUrl ? <>
         <div className="bento-hero mb-3 p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5"><Shield size={17} className="text-[var(--accent-2)]" /><Chip tone="ok">WebView Safe</Chip></span>
+            <span className="inline-flex items-center gap-1.5"><Shield size={17} className="text-[var(--accent-2)]" /><Chip tone="ok">Private in-app</Chip></span>
             <Chip tone={online ? 'ok' : 'warn'}>{online ? 'Online' : 'Offline'}</Chip>
           </div>
-          <p className="text-[12px] font-bold">Search &amp; browse cleanly in WebView</p>
-          <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">Type any phrase to get instant in-app results, or paste a website link. Pages blocking iframe display open in one tap via Android Custom Tab / external browser.</p>
+          <p className="text-[12px] font-bold">Search &amp; browse without leaving NOVA</p>
+          <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">Type any phrase for instant in-app results, or paste a website link. Pages that block in-app display open in one tap through Android’s Custom Tab.</p>
         </div>
         <Section title="Start somewhere">
           <div className="grid grid-cols-2 gap-2">
@@ -154,7 +154,7 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
           <div className="bento-hero flex flex-wrap items-center justify-between gap-2 p-3">
             <div className="min-w-0 flex-1">
               <p className="text-[11.5px] font-bold">Web Search: “{searchQuery || 'DuckDuckGo'}”</p>
-              <p className="text-[9.5px] text-[var(--muted)]">In-app WebView search reader (DuckDuckGo refuses iframe embedding)</p>
+              <p className="text-[9.5px] text-[var(--muted)]">In-app search reader — results stay inside NOVA, no external tab needed</p>
             </div>
             <div className="flex gap-1.5">
               <Btn small variant="grad" onClick={() => void openExternalUrl(activeUrl)}><ExternalLink size={11} /> DuckDuckGo</Btn>
@@ -224,7 +224,7 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
           )}
           {!searchBusy && !searchError && searchResults && !searchResults.abstract && !searchResults.wiki.length && !searchResults.topics.length && (
             <div className="bento p-4 text-center">
-              <p className="text-[11px] text-[var(--muted)]">No instant digest matched directly — open full web search results outside WebView frame:</p>
+              <p className="text-[11px] text-[var(--muted)]">No instant digest matched directly — open full web search results outside NOVA’s reader:</p>
               <div className="mt-2.5 flex justify-center gap-2">
                 <Btn small variant="grad" onClick={() => void openExternalUrl(activeUrl)}><ExternalLink size={12} /> Open in DuckDuckGo</Btn>
                 <Btn small variant="soft" onClick={() => void openExternalUrl(`https://www.google.com/search?q=${encodeURIComponent(searchQuery || '')}`)}><ExternalLink size={12} /> Google Search</Btn>
@@ -255,7 +255,7 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
         <div className="bento mt-2 flex items-center justify-between gap-2 p-2.5">
           <div className="flex min-w-0 flex-1 items-start gap-2">
             <Shield size={13} className="mt-0.5 shrink-0 text-[var(--accent-2)]" />
-            <p className="text-[9px] leading-relaxed text-[var(--muted)]">If this site blocks WebView embedding (“refused to connect”), tap External / Custom Tab to open it directly.</p>
+          <p className="text-[9px] leading-relaxed text-[var(--muted)]">If this site refuses to display inside NOVA, tap External / Custom Tab to open it in your phone’s browser.</p>
           </div>
           <Btn small variant="soft" onClick={() => void openExternalUrl(activeUrl)}><ExternalLink size={11} /> Open</Btn>
         </div>

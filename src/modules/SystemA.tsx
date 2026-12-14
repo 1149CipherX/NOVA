@@ -1,11 +1,11 @@
-import { ArrowDown, ArrowUp, FolderSearch, FolderPlus, Maximize2, Music, GraduationCap, HeartPulse, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2, Video, AlertTriangle } from 'lucide-react';
+import { ArrowDown, ArrowUp, FolderSearch, FolderPlus, Maximize2, Music, GraduationCap, HeartPulse, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2, Video, AlertTriangle, Trophy, ListMusic, CalendarRange, BarChart3, Share2, TrendingUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
-  addMediaFiles, assignTrackPlaylist, createVideoFallbackPoster, deleteOfflinePlaylist,
-  engine, getOfflinePlaylists, getSavedPosition, getTracks, moveTrack, removeTrack,
-  reorderTrack, resolveTrackCategory, saveOfflinePlaylist, scanApkMediaDirectory,
-  scanDirectoryHandle, setTrackCategory, sortTracks, useMediaState, useTrackThumb,
-  wipeMedia, type TrackCategory, type TrackMeta,
+  addMediaFiles, assignTrackPlaylist, buildMediaRecapText, clearMediaStats, createVideoFallbackPoster,
+  deleteOfflinePlaylist, engine, getMediaRecap, getMostPlayed, getOfflinePlaylists, getSavedPosition,
+  getTracks, moveTrack, removeTrack, renameOfflinePlaylist, reorderTrack, resolveTrackCategory,
+  saveOfflinePlaylist, scanApkMediaDirectory, scanDirectoryHandle, setTrackCategory, sortTracks,
+  useMediaState, useTrackThumb, wipeMedia, type RecapPeriod, type TrackCategory, type TrackMeta,
 } from '@/lib/mediaPlayer';
 import {
   getSavedYtPlaylists, lookupYtPlaylistMeta, parseYtInput, removeCustomYtPlaylist,
@@ -14,7 +14,7 @@ import {
 import { detectAndroidCapabilities, lockOrientationNative, openExternalUrl } from '@/lib/androidBridge';
 import { getSettings, saveSettings } from '@/lib/storage';
 import { UNIVERSITIES, AID_CHECKLIST } from '@/data/knowledge/knowledge';
-import { fmtBytes, fmtClock, haptic, timeAgo, toast, weekKey, dayKey } from '@/lib/utils';
+import { fmtBytes, fmtClock, haptic, timeAgo, toast, weekKey, dayKey, copyText } from '@/lib/utils';
 import { addXp } from '@/lib/xp';
 import { Accordion, Btn, Chip, Empty, ModuleShell, Progress, Section, Tabs, Toggle, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
@@ -109,7 +109,14 @@ function ActiveVideoStage({ track, hostRef, hasElement }: { track: TrackMeta; ho
 }
 
 export function MediaPlayer({ onBack, target }: ModuleProps) {
+  type PlayerView = 'library' | 'most' | 'playlists' | 'recaps';
   const [mediaTab, setMediaTab] = useState<'local' | 'yt'>(target === 'yt' ? 'yt' : 'local');
+  const [playerView, setPlayerView] = useState<PlayerView>(
+    target === 'recaps' ? 'recaps' : target === 'most-played' ? 'most' : target === 'playlists' ? 'playlists' : 'library',
+  );
+  const [recapPeriod, setRecapPeriod] = useState<RecapPeriod>('week');
+  const [renameFrom, setRenameFrom] = useState<string | null>(null);
+  const [renameTo, setRenameTo] = useState('');
   const yt = useYtMusicState();
   const [ytUrl, setYtUrl] = useState('');
   const [ytLabel, setYtLabel] = useState('');
@@ -129,7 +136,13 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
     };
   }, []);
   useEffect(() => {
-    if (target === 'yt') setMediaTab('yt');
+    if (target === 'yt') { setMediaTab('yt'); return; }
+    if (target === 'recaps') setPlayerView('recaps');
+    else if (target === 'most-played') setPlayerView('most');
+    else if (target === 'playlists') setPlayerView('playlists');
+    else if (target === 'songs') { setPlayerView('library'); setListKind('song'); }
+    else if (target === 'other') { setPlayerView('library'); setListKind('other'); }
+    else if (target === 'local') setPlayerView('library');
   }, [target]);
   useEffect(() => {
     if (mediaTab === 'yt' && yt.online) ytMusic.prewarm();
@@ -152,6 +165,14 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   const [listQuery, setListQuery] = useState('');
   const [settings, setSettings] = useState(getSettings);
   const [landscapeMode, setLandscapeMode] = useState(false);
+  const [, setStatsRev] = useState(0);
+  useEffect(() => {
+    const bump = (ev: Event) => {
+      if ((ev as CustomEvent<string>).detail === 'nova_media_stats') setStatsRev(n => n + 1);
+    };
+    window.addEventListener('nova:ls', bump);
+    return () => window.removeEventListener('nova:ls', bump);
+  }, []);
   const caps = detectAndroidCapabilities();
   const offlinePlaylists = getOfflinePlaylists();
   useEffect(() => () => { if (landscapeMode) void lockOrientationNative('unlock'); }, [landscapeMode]);
@@ -167,6 +188,9 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
     return playlistOk && kindOk && (!listQuery.trim() || t.name.toLowerCase().includes(listQuery.trim().toLowerCase()));
   });
   const activePlayQueue = selectedPlaylist !== '__all__' ? selectedPlaylist : listKind === 'all' ? '__all__' : listKind;
+  const recap = getMediaRecap(recapPeriod);
+  const mostPlayed = getMostPlayed(12);
+  const recapPeak = Math.max(1, ...recap.buckets.map(b => b.seconds));
   useEffect(() => {
     const sync = () => setSettings(getSettings());
     window.addEventListener('nova:settings', sync);
@@ -678,6 +702,19 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
       ) : (
         tracks.length > 0 && <div className="bento mb-3 p-4 text-center"><p className="text-[12px] text-[var(--muted)]">Pick a track below — one plays at a time, guaranteed.</p></div>
       )}
+      <div className="mb-2">
+        <Tabs
+          tabs={[
+            { id: 'library', label: `Library (${tracks.length})` },
+            { id: 'most', label: 'Most played' },
+            { id: 'playlists', label: `Playlists (${offlinePlaylists.length})` },
+            { id: 'recaps', label: 'Recaps' },
+          ]}
+          active={playerView}
+          onChange={id => setPlayerView(id as PlayerView)}
+        />
+      </div>
+      {playerView === 'library' && (
       <Section
         title={`Playlists & Library (${filteredTracks.length}/${tracks.length})`}
         right={tracks.length > 0 ? (
@@ -847,7 +884,232 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
           );
         })}
       </Section>
-      <p className="text-[9px] leading-relaxed text-[var(--muted)]">Switching tracks forcefully unloads the previous element (pause → src removed → load → revoked URL), so two tracks can never overlap. Background playback depends on your WebView shell.</p>
+      )}
+      {playerView === 'most' && (
+      <Section
+        title="Most played songs & media"
+        right={mostPlayed.length ? (
+          <button
+            type="button"
+            onClick={() => { clearMediaStats(); toast('Listening history reset', { body: 'Play counts and recaps start fresh from the next track.' }); }}
+            className="rounded-md border border-white/10 px-2 py-0.5 text-[9px] font-semibold text-[var(--muted)] hover:text-[var(--bad)]"
+          >
+            Reset stats
+          </button>
+        ) : undefined}
+      >
+        {mostPlayed.length === 0 ? (
+          <Empty icon={<Trophy size={20} />} title="No play counts yet" body="Play a song, movie or lecture and NOVA will rank your most-played files here — fully offline." />
+        ) : mostPlayed.map((r, i) => (
+          <button
+            key={r.track.id}
+            type="button"
+            onClick={() => void engine.play(r.track.id)}
+            className="bento bento-row mb-1.5 w-full text-left"
+          >
+            <span className="w-5 shrink-0 text-center text-[12px] font-black text-[var(--accent-2)]">{i + 1}</span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[12px] font-semibold">{r.track.name}</p>
+              <p className="truncate text-[9px] text-[var(--muted)]">
+                {r.plays} play{r.plays === 1 ? '' : 's'} · {fmtClock(r.seconds)}
+                {r.track.playlist ? ` · ${r.track.playlist}` : ''}
+                {r.lastPlayed ? ` · last ${timeAgo(r.lastPlayed)}` : ''}
+              </p>
+            </div>
+            <Play size={14} className="shrink-0 text-[var(--accent-2)]" />
+          </button>
+        ))}
+      </Section>
+      )}
+      {playerView === 'playlists' && (
+      <Section title={`Offline playlists (${offlinePlaylists.length})`}>
+        <div className="bento mb-2.5 space-y-2 p-2.5">
+          <div className="flex gap-1.5">
+            <input
+              value={newPlaylistName}
+              onChange={e => setNewPlaylistName(e.target.value)}
+              placeholder="New playlist (e.g. Physics Lectures)"
+              aria-label="New playlist name"
+              className="field h-8 flex-1 py-0 text-[10.5px]"
+            />
+            <Btn
+              small
+              disabled={!newPlaylistName.trim()}
+              onClick={() => {
+                const name = newPlaylistName.trim();
+                saveOfflinePlaylist(name);
+                setSelectedPlaylist(name);
+                engine.setActiveQueue(name);
+                setNewPlaylistName('');
+                toast(`Playlist "${name}" created`);
+              }}
+            >
+              <FolderPlus size={12} /> Create
+            </Btn>
+          </div>
+          <p className="text-[9px] leading-relaxed text-[var(--muted)]">
+            Playlists group songs, movies and lectures. Tap play to queue a playlist, rename it, or assign tracks from the Library tab.
+          </p>
+        </div>
+        {offlinePlaylists.length === 0 ? (
+          <Empty icon={<ListMusic size={20} />} title="No playlists yet" body="Create one above, then assign tracks from the Library tab. Everything stays on this phone." />
+        ) : offlinePlaylists.map(name => {
+          const listTracks = tracks.filter(t => t.playlist === name);
+          const totalSec = listTracks.reduce((a, t) => a + (t.duration || 0), 0);
+          return (
+            <div key={name} className="bento bento-row mb-1.5">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12px] font-semibold">{name}</p>
+                <p className="truncate text-[9px] text-[var(--muted)]">
+                  {listTracks.length} track{listTracks.length === 1 ? '' : 's'}
+                  {totalSec > 0 ? ` · ${fmtClock(totalSec)}` : ''}
+                  {selectedPlaylist === name ? ' · active queue' : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label={`Play playlist ${name}`}
+                onClick={() => {
+                  setSelectedPlaylist(name);
+                  engine.setActiveQueue(name);
+                  if (listTracks[0]) void engine.play(listTracks[0].id, name);
+                }}
+                className="grad grid h-8 w-8 shrink-0 place-items-center rounded-lg text-white"
+              >
+                <Play size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => { setRenameFrom(name); setRenameTo(name); }}
+                className="rounded-lg border border-white/10 px-2 py-1 text-[9px] font-semibold text-[var(--muted)]"
+              >
+                Rename
+              </button>
+              <button
+                type="button"
+                aria-label={`Delete playlist ${name}`}
+                onClick={() => {
+                  deleteOfflinePlaylist(name);
+                  if (selectedPlaylist === name) { setSelectedPlaylist('__all__'); engine.setActiveQueue('__all__'); }
+                  toast(`Playlist "${name}" removed`, { body: 'Tracks stay in your library.' });
+                }}
+                className="grid h-8 w-8 shrink-0 place-items-center text-[var(--muted)] hover:text-[var(--bad)]"
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          );
+        })}
+        {renameFrom && (
+          <div className="bento mt-2 flex flex-wrap items-center gap-1.5 p-2">
+            <input
+              value={renameTo}
+              onChange={e => setRenameTo(e.target.value)}
+              aria-label="Rename playlist"
+              className="field h-8 min-w-0 flex-1 py-0 text-[10.5px]"
+            />
+            <Btn
+              small
+              disabled={!renameTo.trim()}
+              onClick={() => {
+                renameOfflinePlaylist(renameFrom, renameTo);
+                if (selectedPlaylist === renameFrom) setSelectedPlaylist(renameTo.trim());
+                toast('Playlist renamed');
+                setRenameFrom(null);
+                setRenameTo('');
+              }}
+            >
+              Save name
+            </Btn>
+            <Btn small variant="ghost" onClick={() => { setRenameFrom(null); setRenameTo(''); }}>Cancel</Btn>
+          </div>
+        )}
+      </Section>
+      )}
+      {playerView === 'recaps' && (
+      <Section title="Weekly, monthly & yearly recaps">
+        <div className="mb-2 flex gap-1">
+          {([['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']] as [RecapPeriod, string][]).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setRecapPeriod(id)}
+              className={cn('h-7 rounded-lg border px-2.5 text-[9.5px] font-bold', recapPeriod === id ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="bento-hero mb-2.5 p-3.5">
+          <p className="micro mb-0.5 flex items-center gap-1"><CalendarRange size={11} /> NOVA listening recap · {recap.label}</p>
+          <p className="text-[28px] font-black leading-tight tabular">{fmtClock(recap.totalSeconds)}</p>
+          <p className="text-[10px] text-[var(--muted)]">
+            {recap.totalPlays} play{recap.totalPlays === 1 ? '' : 's'} · {recap.uniqueTracks} track{recap.uniqueTracks === 1 ? '' : 's'} · {recap.activeDays} active day{recap.activeDays === 1 ? '' : 's'}
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {recap.changePct !== null ? (
+              <Chip tone={recap.changePct >= 0 ? 'ok' : 'warn'}>
+                <TrendingUp size={10} /> {recap.changePct >= 0 ? '+' : ''}{recap.changePct}% vs previous
+              </Chip>
+            ) : (
+              <Chip tone="accent">First period with listening data</Chip>
+            )}
+            <Chip>{recap.topPlaylists.length} playlist{recap.topPlaylists.length === 1 ? '' : 's'}</Chip>
+          </div>
+        </div>
+        {recap.totalPlays === 0 ? (
+          <Empty icon={<BarChart3 size={20} />} title="No listening in this period" body="Play local media and your recap fills itself — plays, minutes, most-played tracks and playlists, all stored offline." />
+        ) : (
+          <>
+            <div className="bento mb-2.5 p-2.5">
+              <p className="micro mb-1.5">Listening by {recapPeriod === 'week' ? 'day' : recapPeriod === 'month' ? 'week' : 'month'}</p>
+              <div className="flex h-20 items-end gap-1">
+                {recap.buckets.map(b => (
+                  <div key={b.key} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-0.5" title={`${b.label}: ${fmtClock(b.seconds)} · ${b.plays} plays`}>
+                    <div className="w-full rounded-t bg-[var(--accent-2)]/70" style={{ height: `${Math.max(2, (b.seconds / recapPeak) * 100)}%` }} />
+                    <span className="max-w-full truncate text-[7px] text-[var(--muted)]">{b.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <p className="micro mb-1.5 flex items-center gap-1"><Trophy size={11} /> Most played this {recapPeriod}</p>
+            {recap.topTracks.map((r, i) => (
+              <button key={r.track.id} type="button" onClick={() => void engine.play(r.track.id)} className="bento bento-row mb-1.5 w-full text-left">
+                <span className="w-5 shrink-0 text-center text-[12px] font-black text-[var(--accent-2)]">{i + 1}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12px] font-semibold">{r.track.name}</p>
+                  <p className="truncate text-[9px] text-[var(--muted)]">{r.plays} play{r.plays === 1 ? '' : 's'} · {fmtClock(r.seconds)}</p>
+                </div>
+                <Play size={13} className="shrink-0 text-[var(--accent-2)]" />
+              </button>
+            ))}
+            {recap.topPlaylists.length > 0 && (
+              <>
+                <p className="micro mb-1.5 mt-2 flex items-center gap-1"><ListMusic size={11} /> Top playlists</p>
+                <div className="mb-2 flex flex-wrap gap-1">
+                  {recap.topPlaylists.map(p => (
+                    <button
+                      key={p.name}
+                      type="button"
+                      onClick={() => { setSelectedPlaylist(p.name); setPlayerView('library'); engine.setActiveQueue(p.name); }}
+                      className="rounded-lg border border-white/10 px-2 py-1 text-[9.5px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+                    >
+                      {p.name} · {p.plays} plays · {fmtClock(p.seconds)}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            <div className="flex gap-1.5">
+              <Btn small variant="soft" className="flex-1" onClick={() => { void copyText(buildMediaRecapText(recapPeriod)); toast('Recap copied', { body: 'Paste it into notes or share it with study friends.' }); }}>
+                <Share2 size={12} /> Copy recap
+              </Btn>
+            </div>
+          </>
+        )}
+      </Section>
+      )}
+      <p className="text-[9px] leading-relaxed text-[var(--muted)]">Switching tracks forcefully unloads the previous element (pause → src removed → load → revoked URL), so two tracks can never overlap. When you stop the player or close NOVA, the lock-screen control and its notification are removed.</p>
         </>
       )}
     </ModuleShell>
@@ -907,8 +1169,13 @@ const DESK_FLOW = [
   { name: 'Standing Spine & Hamstring Stretch', cues: 'Reach overhead cleanly, then fold gently to release lower back.' },
 ];
 
-export function Health({ onBack }: ModuleProps) {
-  const [tab, setTab] = useState<'goals' | 'tools' | 'nutrition' | 'fitness' | 'mind' | 'guides'>('goals');
+export function Health({ onBack, target }: ModuleProps) {
+  const [tab, setTab] = useState<'goals' | 'tools' | 'nutrition' | 'fitness' | 'mind' | 'guides'>(
+    target === 'tools' || target === 'nutrition' || target === 'fitness' || target === 'mind' || target === 'guides' ? target : 'goals',
+  );
+  useEffect(() => {
+    if (target === 'tools' || target === 'nutrition' || target === 'fitness' || target === 'mind' || target === 'guides' || target === 'goals') setTab(target);
+  }, [target]);
   const [goals, setGoals] = useLocalState('nova_health_goals', { pushups: 100, squats: 120, water: 56, sleep: 56, steps: 42000 });
   const [prog, setProg] = useLocalState<HealthProgress>('nova_health_progress', { week: weekKey(), pushups: 0, squats: 0, water: 0, sleep: 0, steps: 0 });
   const [profile, setProfile] = useLocalState<{ weightKg: number; heightCm: number; wakeTime: string; activeDay: boolean }>('nova_health_profile', {

@@ -1,7 +1,7 @@
 # AGENTS.md — NOVA Project Guide & Changelog (v11.50)
 
 **Project:** NOVA (`nova-offline-hub`) — Private, offline-first HSSC-II (FBISE ICS) study & personal productivity super-app  
-**Current Version:** `v11.50` (`package.json`: `11.50.0`; current APK `11.50.997 Glasiar`)  
+**Current Version:** `v11.50` (`package.json`: `11.50.0`; current APK `11.50.998 Glasiar`)  
 **Repository:** `https://github.com/1149CipherX/NOVA` · Single-file build output: `dist/index.html`  
 **Updated:** 2026-12-14
 
@@ -365,6 +365,19 @@
 - **Existing WebView bridge is now backed by native code:** `mediaPlayer.tsx` already registers `window.__novaMediaNotificationAction` and calls `Android.showMediaNotification(json)` / `clearMediaNotification()`. The new service consumes those `play`/`pause`/`previous`/`next`/`stop` callbacks through `MainActivity.dispatchMediaNotificationAction`, including a persisted pending-action path for cold starts from the notification shade.
 - **Hybrid APK build:** Packed the native `classes.dex`, `resources.arsc` (including `drawable/ic_notification`) and manifest from the background-playback APK with the `11.50.996` web bundle, service worker and 512 px `res/kt.png` launcher icon. Manifest patched to `versionCode 1151000` / `11.50.997 Glasiar`, `allowBackup=false`, cleartext preserved; signed v2+v3 with the same certificate. Verified: `resources.arsc (OK)`, `assets/index.html` / `sw.js` / icon hashes match `11.50.996`, and the DEX contains `BackgroundPlaybackService`, `BackgroundPlay`, `AudioFocusManager` and `MediaNotificationActionReceiver`.
 
+### 2.23 Deep-Linked Notifications, Media Intelligence & Release `11.50.998`
+
+- **Central deep-link registry (`src/lib/appLinks.ts`):** One canonical `#module/target` location table for every screen and sub-screen (`LINK_LOCATIONS`, `novaLocations()`, `locationForKey`, `locationsForModule`, `parseAppLink`, `normalizeAppLink`, `appLink`, `currentAppLink`, `openAppLink`, `copyAppLink`, `notificationRoute`, `notificationExtra`). `App.tsx` now resolves hash, query (`?mod=…&t=…`) and `nova://` links through the same registry, and the native launch intent/pending route feed the same route object.
+- **Notifications always open the right place:** all Capacitor / AppMint / WebToApk / Android `scheduleNotification` / Service Worker payloads now carry `novaModule`, `target`, `url` and the canonical `#module/target` route; `MainActivity` does not append extras to the loaded URL, so `rememberPendingRoute()` stores `nova_pending_route` and `App.tsx` consumes it on cold start (and clears it on any manual navigation so it cannot hijack a later launch).
+- **Eight new notification types (`SMART_NUDGE_TOPICS`):** `player-recap` (recaps), `backup-fresh` (settings/backup), `prayer` (quran/prayer), `hydration` (health/tools), `security` (settings/applock), `lingua` (lingua), `winddown` (health/mind) and `exam-datesheet` (examprep/datesheet), each with its own default time, copy, module and target while keeping all 21 `audit-reminders` checks green.
+- **Media intelligence (`src/lib/mediaPlayer.tsx`):** `nova_media_stats` records per-track plays/seconds/last-played and bounded day buckets (400 days, 800 tracks). New `getMediaStats`, `getTrackStat`, `getMostPlayed`, `recordMediaPlay`, `recordMediaListening`, `getMediaRecap` (week/month/year with previous-period delta, day/week/month buckets, top tracks and playlists), `buildMediaRecapText` and `clearMediaStats`, with listening accumulated on `timeupdate` and flushed on pause/ended/stop.
+- **Media Player analytics UI (`src/modules/SystemA.tsx`):** Library / Most played / Playlists / Recaps tabs with play counts, total listening time, offline playlist create-rename-delete-queue, and weekly/monthly/yearly recaps (listening bar chart, top tracks, top playlists, `Copy recap`). Targets `songs`, `other`, `playlists`, `recaps` and `most-played` are honoured.
+- **Transient notifications are cleaned up (`src/lib/notifications.ts`):** Posted alerts are tracked and dismissed via `pagehide` / `beforeunload`, and `stop()` plus the media engine shutdown also call `clearMediaSessionControls()` and `clearMediaNotification()`, so the media control notification disappears when playback stops or the app is closed. An `Android.clearMediaNotification()` runs at boot when nothing is playing to clear stale controls after a crash.
+- **Native-backed toolbox hubs (`src/modules/ToolsC.tsx`):** `toolbox/links` (searchable deep-link explorer with copy/open for every screen), `toolbox/device` (runtime, model, battery, network, bridge report), `toolbox/share` (native share sheet + clipboard), `toolbox/notify` (real deep-linked test alert via `media/recaps`) and `toolbox/haptic` (native vibrator + pattern + keep-awake).
+- **Phone-app copy pass:** Replaced browser/prototype phrasing across Browser, Backup, Settings, Notifications, Experiments, Save-As, Shell, App Lock, MapVault, Tools, Lingua, Media Player, Home and Life OS (`WebView`, `PWA`, `browser preview`, `Install as APK`-style wording) with on-device app language, and pointed the offline-shell note at NOVA’s bundled assets instead of `sw.js`.
+- **Deep-linkable sub-screens:** `System & Habits` (`pomodoro`/`habits`/`activity`/`device`) and `Health` (`goals`/`tools`/`nutrition`/`fitness`/`mind`/`guides`) now react to their `target` prop so notifications land on the exact tab.
+- **Hybrid APK build:** Repacked `11.50.997` native code (`classes.dex`, `resources.arsc`, manifest, `res/`) with the new web bundle, `sw.js` and 512 px `res/kt.png`; manifest patched to `versionCode 1151001` / `11.50.998 Glasiar` with `allowBackup=false` and cleartext preserved, then zipaligned and signed v2+v3 with the existing `nova-release` certificate.
+
 ---
 
 ## 3. Earlier Foundations Retained (from v4.2.0 Upgrade Cycle)
@@ -375,7 +388,15 @@
 
 ---
 
-## 4. Verification Snapshot (v11.50 · 2026-11-28)
+## 4. Verification Snapshot (v11.50 · 2026-12-14)
+
+### 4.1 Release `11.50.998` checks
+
+- `npm run audit` — **PASSED** (`203` TS/TSX files parsed, 0 syntax errors, 0 unresolved imports, all literal `nova_*` keys registered).
+- `npm run typecheck` — **PASSED** (0 errors).
+- `npm run appmint:build` — **PASSED** (`dist/index.html` `8,029,389` bytes inlined cleanly; source/lockfile/meta parity verified).
+- `audit:core` — **PASSED** (`60` unique modules, `60` lazy routes); `audit:nav` — **PASSED** (`60` destinations); `audit:search` — **PASSED**; `audit:reminders` — **PASSED** (`21/21` checks with the new notification types and deep-link payloads).
+- APK `NOVA_11.50.998_Glasiar.apk` — `7,749,587` bytes, SHA-256 `289BF38E053A3DD77C8B514D7A45A56B0EB50DC7C462E96931A4CBF921A604FF`; `versionCode 1151001`, `versionName 11.50.998 Glasiar`, `package nova.sami.app`, `minSdk 26`, `targetSdk 35`, `allowBackup=false`, `usesCleartextTraffic=true`; signed v2+v3 with the unchanged `nova-release` certificate (`SHA-256 F5:BB:53:…:F9:8A`); packaged `assets/index.html`, `assets/sw.js` and `res/kt.png` hashes match `dist/` and the native DEX still contains `BackgroundPlaybackService`, `BackgroundPlay`, `AudioFocusManager` and `MediaNotificationActionReceiver`.
 
 All checks below ran in `Nova/nova/` via `npm run verify` after final `v11.50` edits:
 - `npm run audit` (`audit-project.mjs`) — **PASSED** (`197` TS/TSX files parsed, 0 syntax errors, 0 unresolved imports, all `nova_*` keys registered).
@@ -385,7 +406,7 @@ All checks below ran in `Nova/nova/` via `npm run verify` after final `v11.50` e
   - `test:chapters`: verified all **81** canonical chapters/sections across all **7** HSSC-II subjects (`cs`, `physics`, `math`, `pakstudies`, `english`, `urdu`, `tarjuma`) meet MCQ, Short Q, Long Q, Solved Answer, and Concept Graph coverage (`85` total graphs).
   - `test:chess`: verified FEN round-trips, 20 legal opening moves, kingside/queenside castling, en-passant, all four promotions, checkmate/stalemate/insufficient-material detection, **all 75 curated puzzles are legal mate-in-1**, AI move legality at every difficulty, ELO updates, strict FEN validation, sample puzzle import, and promotion capture accounting.
   - `test:intelligence`: verified multi-signal weak-subject recommendations (`computeSmartStudyPrescription`), `syncMissedQuestionsToSrs()` deduplication, signal source toggles & topic muting (`interestEngine.ts`), 7-day daily bar series (`getDailyUsageSeries`), and pre-decrypt oversized backup rejection.
-  - `audit:core`: `59` unique modules, `59` lazy routes, typed navigation events, centralized `netClient` HTTP enforcement, and namespaced storage keys.
+  - `audit:core`: `60` unique modules, `60` lazy routes, typed navigation events, centralized `netClient` HTTP enforcement, and namespaced storage keys.
   - `audit:reminders`: `21/21` checks passed including `SMART_NUDGE_TOPICS`, `public/sw.js`, `"Wanna learn new things?"` (`#inspire/facts`), `"Want motivation?"` (`#inspire/quotes`), `"Want to practice Python?"`, `"Wanna strengthen math speed?"`, NOVA Engine Beat-Me challenge & Streak Guardian wiring, adaptive timing, Media Player non-overlapping toolbar, Experimental Lab toggles, Event-Triggered Notifications (`ev-bat-26`), and removal of `"Install as APK"` from Settings.
   - `test:net-safety`: verified RFC1918/link-local LAN probe boundary enforcement (`isPrivateLanIp` & `netRequest`), `ReadableStream` chunk size-limit cancellation (`size-limit`), and active timeout enforcement across stalled response body reads after headers arrive.
   - `audit:apk`: inspected `Nova/Nova_v11.49.00.apk` (`nova.sami.app`, `ENCF` encrypted payload, Capacitor `native-bridge.js`, biometric & notification permissions, flagging `cleartextTrafficPermitted="true"` in template manifest config).

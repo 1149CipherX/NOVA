@@ -4,6 +4,17 @@ import { emitNovaEvent } from './events';
 import { detectAndroidCapabilities, getNativeBatteryInfo, subscribeNativeNetwork } from './androidBridge';
 import { buildPersonalizedNudge, getInterestProfile, getInterestSnapshot } from './interestEngine';
 import { pickNovaChallenge, resolveAdaptiveTopicTime, runStreakGuardianCheck } from './novaEngine';
+import { trackNotification } from './notifications';
+import { notificationRoute } from './appLinks';
+
+/**
+ * Remember the destination of the alert the user is most likely to tap, so a
+ * cold start can restore the exact screen even when the native shell only
+ * reopens `index.html`.
+ */
+export function rememberPendingRoute(moduleId?: string, target?: string): void {
+  try { lsSet('nova_pending_route', { module: moduleId || 'home', target: target || undefined }); } catch { /* storage blocked */ }
+}
 
 export interface Reminder {
   id: string;
@@ -254,6 +265,101 @@ export const SMART_NUDGE_TOPICS: SmartNudgeTopic[] = [
     bodies: [
       'Challenge Recall or Apply mode across 400 formulas & 47 memory techniques.',
       'Turn weak formulas into instant exam muscle memory.',
+    ],
+  },
+  {
+    id: 'player-recap',
+    label: 'Listening recap & most played',
+    defaultTime: '21:30',
+    moduleId: 'media',
+    target: 'recaps',
+    titles: ['Your listening recap is ready', 'See what you played most this week'],
+    bodies: [
+      'Open Media Player → Recaps for weekly, monthly and yearly listening totals, top songs and playlists.',
+      'Your most-played tracks from the last 7 days are waiting in Media Player.',
+    ],
+  },
+  {
+    id: 'backup-fresh',
+    label: 'Backup & restore check',
+    defaultTime: '12:30',
+    moduleId: 'settings',
+    target: 'backup',
+    titles: ['Back up your NOVA progress', 'Your notes deserve a fresh backup'],
+    bodies: [
+      'Export a checksum-verified backup so XP, flashcards and notes survive a reinstall.',
+      'One tap creates an AES-256-GCM encrypted backup on this phone.',
+    ],
+  },
+  {
+    id: 'prayer',
+    label: 'Prayer times & Quran goal',
+    defaultTime: '05:15',
+    moduleId: 'quran',
+    target: 'prayer',
+    titles: ['Prayer times for today', 'A quiet minute with the Quran'],
+    bodies: [
+      'Check today’s prayer times and qibla, then set your reading goal.',
+      'Open Quran & Islamic Studies for verses, duas and prayer reminders.',
+    ],
+  },
+  {
+    id: 'hydration',
+    label: 'Hydration & desk reset',
+    defaultTime: '12:45',
+    moduleId: 'health',
+    target: 'tools',
+    titles: ['Water break & 5-minute desk reset', 'Stand up, stretch, drink water'],
+    bodies: [
+      'Use the 5-minute desk reset timer and log today’s hydration estimate.',
+      'A short movement break keeps your focus sharp for the next study block.',
+    ],
+  },
+  {
+    id: 'security',
+    label: 'App Lock & privacy check',
+    defaultTime: '08:15',
+    moduleId: 'settings',
+    target: 'applock',
+    titles: ['Lock NOVA before you hand over your phone', 'Your private notes stay private'],
+    bodies: [
+      'Set or verify the App Lock PIN, pattern or biometric barrier in Settings.',
+      'A 30-second privacy check protects your notes, backups and study history.',
+    ],
+  },
+  {
+    id: 'lingua',
+    label: 'Learn 3 new language phrases',
+    defaultTime: '19:00',
+    moduleId: 'lingua',
+    titles: ['3 new phrases await in Lingua', 'A tiny language win for today'],
+    bodies: [
+      'Open Lingua Studio and practise a phrase pack in Arabic, Spanish, French or a heritage language.',
+      'Save a phrase as a flashcard so Review brings it back tomorrow.',
+    ],
+  },
+  {
+    id: 'winddown',
+    label: 'Night wind-down & sleep plan',
+    defaultTime: '22:15',
+    moduleId: 'health',
+    target: 'mind',
+    titles: ['Wind down for tomorrow', 'Plan sleep, protect your streak'],
+    bodies: [
+      'Check the sleep-cycle bedtime planner, close today’s habits and pick one task for tomorrow.',
+      'A calm 5-minute close-out beats another late-night scroll.',
+    ],
+  },
+  {
+    id: 'exam-datesheet',
+    label: 'Date sheet & board countdown',
+    defaultTime: '07:30',
+    moduleId: 'examprep',
+    target: 'datesheet',
+    titles: ['Board countdown & date sheet check', 'One paper closer — check your dates'],
+    bodies: [
+      'Review your saved date sheet, paper countdown and queued reminders in Exam Prep.',
+      'Confirm the next paper date, then plan two focused study blocks around it.',
     ],
   },
 ];
@@ -533,6 +639,7 @@ export function setAllSmartNudges(enabled: boolean): Record<string, SmartNudgePr
 
 export function firePersonalizedInterestAlert(): ReturnType<typeof buildPersonalizedNudge> {
   const nudge = buildPersonalizedNudge();
+  rememberPendingRoute(nudge.moduleId, nudge.target);
   toast(nudge.title, { body: nudge.body, moduleId: nudge.moduleId, target: nudge.target, urgency: 'soft' });
   showWebOrSwNotification(nudge.title, nudge.body, 'nova-interest-nudge', nudge.moduleId, nudge.target);
   return nudge;
@@ -614,6 +721,7 @@ export function fireSampleSmartNudge(topicId?: string): SmartNudgeTopic {
   const daySeed = Math.floor(Date.now() / 86400000);
   if (topic.id === 'personalized' || (!topicId && getInterestProfile().enabled && Math.random() < 0.35)) {
     const p = buildPersonalizedNudge();
+    rememberPendingRoute(p.moduleId, p.target);
     toast(p.title, { body: p.body, moduleId: p.moduleId, target: p.target, urgency: 'soft' });
     showWebOrSwNotification(p.title, p.body, `nova-nudge-sample-${topic.id}`, p.moduleId, p.target);
     return topic;
@@ -730,46 +838,87 @@ export async function syncNativeReminders(): Promise<BridgeKind> {
   try {
     if (kind === 'capacitor') {
       const notifications = [
-        ...pending.map(r => ({
-          id: Math.abs(hashCode(r.id)) % 100000,
-          title: r.title,
-          body: r.body || 'Scheduled by our NOVA notification engine.',
-          schedule: { at: new Date(r.at), allowWhileIdle: true },
-          smallIcon: 'ic_stat_icon',
-          channelId: 'nova',
-          extra: { novaTarget: JSON.stringify({ module: r.moduleId ?? 'home', target: r.target ?? '' }) },
-        })),
-        ...smartSlots.map(s => ({
-          id: s.capId,
-          title: s.title,
-          body: s.body,
-          schedule: { at: new Date(s.atMs), allowWhileIdle: true },
-          smallIcon: 'ic_stat_icon',
-          channelId: 'nova',
-          extra: { novaTarget: JSON.stringify({ module: s.moduleId, target: s.target ?? '' }) },
-        })),
+        ...pending.map(r => {
+          const route = notificationRoute(r.moduleId ?? 'home', r.target);
+          return {
+            id: Math.abs(hashCode(r.id)) % 100000,
+            title: r.title,
+            body: r.body || 'Scheduled by our NOVA notification engine.',
+            schedule: { at: new Date(r.at), allowWhileIdle: true },
+            smallIcon: 'ic_stat_icon',
+            channelId: 'nova',
+            extra: {
+              novaTarget: JSON.stringify({ module: route.module, target: route.target ?? '' }),
+              novaModule: route.module,
+              target: route.target ?? '',
+              url: route.url,
+            },
+          };
+        }),
+        ...smartSlots.map(s => {
+          const route = notificationRoute(s.moduleId, s.target);
+          return {
+            id: s.capId,
+            title: s.title,
+            body: s.body,
+            schedule: { at: new Date(s.atMs), allowWhileIdle: true },
+            smallIcon: 'ic_stat_icon',
+            channelId: 'nova',
+            extra: {
+              novaTarget: JSON.stringify({ module: route.module, target: route.target ?? '' }),
+              novaModule: route.module,
+              target: route.target ?? '',
+              url: route.url,
+            },
+          };
+        }),
       ];
       if (notifications.length) await window.Capacitor!.Plugins!.LocalNotifications!.schedule!({ notifications });
     } else if (kind === 'appmint') {
       for (const r of pending) {
-        const payload = { title: r.title, body: r.body || 'NOVA reminder', at: r.at, timestamp: new Date(r.at).getTime(), extra: { novaTarget: JSON.stringify({ module: r.moduleId, target: r.target }) } };
+        const route = notificationRoute(r.moduleId ?? 'home', r.target);
+        const payload = {
+          title: r.title,
+          body: r.body || 'NOVA reminder',
+          at: r.at,
+          timestamp: new Date(r.at).getTime(),
+          extra: { novaTarget: JSON.stringify({ module: route.module, target: route.target ?? '' }), novaModule: route.module, target: route.target ?? '', url: route.url },
+        };
         if (window.AppMint?.notifications?.schedule) window.AppMint.notifications.schedule(payload);
         else window.AppMint?.notifications?.show?.(payload);
       }
       for (const s of smartSlots.slice(0, 12)) {
-        const payload = { title: s.title, body: s.body, at: new Date(s.atMs).toISOString(), timestamp: s.atMs, extra: { novaTarget: JSON.stringify({ module: s.moduleId, target: s.target ?? '' }) } };
+        const route = notificationRoute(s.moduleId, s.target);
+        const payload = {
+          title: s.title, body: s.body, at: new Date(s.atMs).toISOString(), timestamp: s.atMs,
+          extra: { novaTarget: JSON.stringify({ module: route.module, target: route.target ?? '' }), novaModule: route.module, target: route.target ?? '', url: route.url },
+        };
         if (window.AppMint?.notifications?.schedule) window.AppMint.notifications.schedule(payload);
       }
     } else if (kind === 'webtoapk') {
-      for (const r of pending) window.WebToApk!.notify!({ title: r.title, body: r.body, at: r.at });
+      for (const r of pending) {
+        const route = notificationRoute(r.moduleId ?? 'home', r.target);
+        window.WebToApk!.notify!({ title: r.title, body: r.body, at: r.at, url: route.url, module: route.module, target: route.target ?? '' });
+      }
     } else if (kind === 'android') {
       for (const r of pending) {
-        const payload = { id: Math.abs(hashCode(r.id)) % 100000, key: r.id, title: r.title, body: r.body || 'NOVA reminder', atMs: new Date(r.at).getTime(), module: r.moduleId ?? 'home', target: r.target ?? '' };
+        const route = notificationRoute(r.moduleId ?? 'home', r.target);
+        const payload = {
+          id: Math.abs(hashCode(r.id)) % 100000,
+          key: r.id, title: r.title, body: r.body || 'NOVA reminder',
+          atMs: new Date(r.at).getTime(),
+          module: route.module, novaModule: route.module,
+          target: route.target ?? '', url: route.url,
+        };
         window.NovaNotificationBridge?.schedule?.(payload);
         window.Android?.scheduleNotification?.(JSON.stringify(payload));
       }
       for (const s of smartSlots) {
-        const payload = { id: s.capId, key: s.tag, title: s.title, body: s.body, atMs: s.atMs, module: s.moduleId, target: s.target ?? '' };
+        const route = notificationRoute(s.moduleId, s.target);
+        const payload = {
+          id: s.capId, key: s.tag, title: s.title, body: s.body, atMs: s.atMs,
+          module: route.module, novaModule: route.module, target: route.target ?? '', url: route.url,
+        };
         window.NovaNotificationBridge?.schedule?.(payload);
         window.Android?.scheduleNotification?.(JSON.stringify(payload));
       }
@@ -780,12 +929,13 @@ export async function syncNativeReminders(): Promise<BridgeKind> {
       }
       if (kind === 'trigger' && reg && typeof reg.showNotification === 'function' && window.TimestampTrigger) {
         for (const r of pending) {
+          const route = notificationRoute(r.moduleId ?? 'home', r.target);
           await reg.showNotification(r.title, {
             body: r.body || 'A gentle nudge from NOVA.',
             tag: `nova-rem-${r.id}`,
             // @ts-expect-error experimental Web Notification Triggers API
             showTrigger: new window.TimestampTrigger(new Date(r.at).getTime()),
-            data: { module: r.moduleId ?? 'home', target: r.target },
+            data: { module: route.module, target: route.target, url: route.url },
           }).catch(() => undefined);
         }
       }
@@ -804,6 +954,7 @@ function safeDirectNotification(title: string, body: string, tag: string, module
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const n = new Notification(title, { body, tag });
+    trackNotification(n);
     n.onclick = () => {
       try { window.focus(); } catch { /* ignore */ }
       emitNovaEvent('nova:open-target', { module: moduleId ?? 'home', target });
@@ -833,12 +984,14 @@ export function showWebOrSwNotification(title: string, body: string, tag: string
 
 /** Fires an immediate in-app toast + web/SW/native notification for study/exam lifecycle events. */
 export function firePhaseNotification(title: string, body: string, tag: string, moduleId = 'examprep', target?: string): void {
+  rememberPendingRoute(moduleId, target);
   toast(title, { body, moduleId, target, urgency: 'hard' });
   showWebOrSwNotification(title, body, tag, moduleId, target);
 }
 
 function fire(r: Reminder) {
   const copy = escalate(r);
+  rememberPendingRoute(r.moduleId ?? 'home', r.target);
   toast(copy.title, { body: copy.body, moduleId: r.moduleId, target: r.target, urgency: r.urgency });
   emitNovaEvent('nova:reminder', r);
   showWebOrSwNotification(copy.title, copy.body, r.id, r.moduleId, r.target);
@@ -870,6 +1023,7 @@ function checkSmartNudgesDue() {
       if (firedCount < 1) {
         const dayIdx = Math.floor(now.getTime() / 86400000);
         const resolved = resolveTopicPayload(topic, dayIdx);
+        rememberPendingRoute(resolved.moduleId, resolved.target);
         toast(resolved.title, { body: resolved.body, moduleId: resolved.moduleId, target: resolved.target, urgency: 'soft' });
         showWebOrSwNotification(resolved.title, resolved.body, `nova-nudge-${topic.id}-${todayKey}`, resolved.moduleId, resolved.target);
       }

@@ -525,7 +525,7 @@ export default function Home({ onNavigate }: ModuleProps) {
           <AlertTriangle size={14} className="shrink-0 text-[var(--warn)]" />
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-bold text-[var(--warn)]">Device storage {quota.pctUsed}% full ({fmtBytes(quota.usedBytes)})</p>
-            <p className="truncate text-[9px] text-[var(--muted)]">Tap to export a verified backup before hitting WebView storage limits.</p>
+            <p className="truncate text-[9px] text-[var(--muted)]">Tap to export a verified backup before hitting on-device storage limits.</p>
           </div>
         </button>
       )}

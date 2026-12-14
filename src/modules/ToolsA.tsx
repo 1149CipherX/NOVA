@@ -262,7 +262,7 @@ export function QRStudio({ onBack }: ModuleProps) {
         rafRef.current = requestAnimationFrame(loop);
       }, 60);
     } catch {
-      toast('Camera unavailable', { body: 'Permission denied or blocked in WebView. Use “From image” instead — fully offline too.' });
+      toast('Camera unavailable', { body: 'Permission denied or blocked by Android. Use "From image" instead — fully offline too.' });
     }
   };
   const scanFile = async (f: File) => {

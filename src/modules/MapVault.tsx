@@ -27,7 +27,7 @@ export function MapVault({ onBack }: ModuleProps) {
       const point = { id: `p-${Date.now()}`, name: 'Current location', lat: coords.latitude, lon: coords.longitude, savedAt: new Date().toISOString() };
       setPosition(point);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Location could not be read in this WebView.');
+      setError(e instanceof Error ? e.message : 'Location could not be read on this device.');
     } finally {
       setBusy(false);
     }
@@ -60,6 +60,6 @@ export function MapVault({ onBack }: ModuleProps) {
     <Section title={`Saved places · ${pins.length}`}>
       {pins.length ? <div className="space-y-2">{pins.map(p=><div key={p.id} className="bento flex items-center gap-2 p-3"><MapPin size={16} className="text-[var(--accent-2)]"/><div className="min-w-0 flex-1"><p className="truncate text-[12px] font-semibold">{p.name}</p><p className="text-[9px] text-[var(--muted)] tabular">{p.lat.toFixed(5)}, {p.lon.toFixed(5)}</p></div><button aria-label={`Delete ${p.name}`} onClick={()=>setPins(old=>old.filter(x=>x.id!==p.id))} className="p-2 text-[var(--muted)]"><Trash2 size={14}/></button></div>)}</div> : <Empty icon={<MapPin/>} title="No saved places yet" body="Capture a GPS location and save it here. Your list is stored locally."/>}
     </Section>
-    <p className="px-1 text-[9px] leading-relaxed text-[var(--muted)]"><Ruler size={10} className="mr-1 inline"/>MapVault currently provides GPS and compass utilities, not downloadable map tiles or turn-by-turn navigation. GPS and sensors may require a secure origin or native Android WebView permissions.</p>
+    <p className="px-1 text-[9px] leading-relaxed text-[var(--muted)]"><Ruler size={10} className="mr-1 inline"/>MapVault currently provides GPS and compass utilities, not downloadable map tiles or turn-by-turn navigation. GPS and sensors require location permission granted to NOVA on Android.</p>
   </ModuleShell>;
 }

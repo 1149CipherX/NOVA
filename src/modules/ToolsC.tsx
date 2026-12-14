@@ -3,6 +3,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { copyText, sha256Hex, toast, uuidV4 } from '@/lib/utils';
 import { Btn, ModuleShell, Slider, Toggle, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
+import { copyAppLink, novaLocations, openAppLink } from '@/lib/appLinks';
+import { detectAndroidCapabilities, getNativeBatteryInfo, getNativeDeviceInfo, getNativeNetworkStatus, nativeShareText, triggerNativeHaptic } from '@/lib/androidBridge';
+import { showWebOrSwNotification } from '@/lib/reminders';
 
 /* ================= Utility Toolbox ================= */
 function Out({ value, label }: { value: string; label?: string }) {
@@ -284,11 +287,169 @@ const TOOLS: { id: string; name: string; cat: string; el: () => ReactNode }[] = 
   { id: 'marks', name: 'Marks aggregate', cat: 'Calculate', el: () => <ToolMarks /> },
 ];
 
+type HubId = 'links' | 'device' | 'share' | 'notify' | 'haptic';
+const HUB_IDS: HubId[] = ['links', 'device', 'share', 'notify', 'haptic'];
+const HUB_META: Record<HubId, { title: string; sub: string }> = {
+  links: { title: 'Deep-Link Explorer', sub: 'Every NOVA screen has a copyable link' },
+  device: { title: 'Device Pulse', sub: 'Battery, network & native bridge health' },
+  share: { title: 'Share & Clipboard', sub: 'Native share sheet and clean copy' },
+  notify: { title: 'Notification Tester', sub: 'Send a real, deep-linked alert' },
+  haptic: { title: 'Sensors & Haptics', sub: 'Vibration, sensors and keep-awake' },
+};
+
+function DeepLinkExplorer() {
+  const [q, setQ] = useState('');
+  const [group, setGroup] = useState<string>('All');
+  const all = novaLocations();
+  const groups = ['All', ...Array.from(new Set(all.map(l => l.group)))];
+  const list = all.filter(l =>
+    (group === 'All' || l.group === group) &&
+    (!q.trim() || `${l.label} ${l.hint} ${l.key}`.toLowerCase().includes(q.trim().toLowerCase())),
+  );
+  return (
+    <div>
+      <div className="relative mb-2">
+        <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search every screen & sub-screen…" aria-label="Search app links" className="field pl-8" />
+      </div>
+      <div className="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto">
+        {groups.map(g => (
+          <button key={g} type="button" onClick={() => setGroup(g)} className={cn('min-h-8 shrink-0 rounded-lg border px-2.5 text-[10px] font-bold', group === g ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>{g}</button>
+        ))}
+      </div>
+      <p className="mb-2 text-[9.5px] text-[var(--muted)]">Tap a screen to jump there, or copy its canonical <code>#module/target</code> link for notifications, notes and sharing.</p>
+      {list.map(l => (
+        <div key={l.key} className="bento bento-row mb-1.5">
+          <button type="button" onClick={() => openAppLink(l.module, l.target)} className="min-w-0 flex-1 text-left">
+            <p className="truncate text-[11.5px] font-semibold">{l.label}</p>
+            <p className="truncate text-[9px] text-[var(--muted)]"><code>#{l.key}</code> · {l.hint}</p>
+          </button>
+          <button type="button" aria-label={`Copy link to ${l.label}`} onClick={() => void copyAppLink(l.module, l.target)} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 text-[var(--muted)] hover:text-[var(--accent-2)]">
+            <Copy size={12} />
+          </button>
+        </div>
+      ))}
+      {list.length === 0 && <p className="bento p-3 text-center text-[10.5px] text-[var(--muted)]">No screen matches “{q}”.</p>}
+    </div>
+  );
+}
+
+function DevicePulse() {
+  const caps = detectAndroidCapabilities();
+  const [battery, setBattery] = useState<{ levelPct: number; charging: boolean } | null>(null);
+  const [network, setNetwork] = useState<{ connected: boolean; connectionType: string } | null>(null);
+  const [device, setDevice] = useState<{ model?: string; manufacturer?: string; osVersion?: string; platform?: string; webViewVersion?: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void getNativeBatteryInfo().then(b => { if (alive) setBattery(b); });
+    void getNativeNetworkStatus().then(n => { if (alive) setNetwork(n); });
+    void getNativeDeviceInfo().then(d => { if (alive) setDevice(d); });
+    return () => { alive = false; };
+  }, []);
+  const rows: [string, string][] = [
+    ['Runtime', caps.hasCapacitor ? 'Capacitor Android app' : caps.hasAppMint ? 'AppMint Android app' : caps.hasWebToApk ? 'WebToApk hybrid app' : caps.isAndroidWebView ? 'NOVA Android app' : 'Desktop / mobile app'],
+    ['Device', device?.model ? `${device.manufacturer ? `${device.manufacturer} ` : ''}${device.model}${device.osVersion ? ` · Android ${device.osVersion}` : ''}` : 'Native bridge not detected'],
+    ['Battery', battery ? `${battery.levelPct}%${battery.charging ? ' · charging' : ''}` : 'Unavailable'],
+    ['Network', network ? `${network.connected ? 'Online' : 'Offline'}${network.connectionType ? ` · ${network.connectionType}` : ''}` : (typeof navigator !== 'undefined' && navigator.onLine ? 'Online (browser signal)' : 'Offline')],
+    ['Native share', caps.hasFilesystem || caps.hasShare ? 'Native file & share bridges ready' : 'Web Share / clipboard fallback'],
+  ];
+  return (
+    <div>
+      {rows.map(([k, v]) => (
+        <div key={k} className="bento bento-row mb-1.5">
+          <div className="min-w-0 flex-1"><p className="text-[9px] uppercase tracking-wider text-[var(--muted)]">{k}</p><p className="truncate text-[11.5px] font-semibold">{v}</p></div>
+        </div>
+      ))}
+      <div className="mt-2 flex gap-1.5">
+        <Btn small className="flex-1" onClick={() => { void copyText(rows.map(([k, v]) => `${k}: ${v}`).join('\n')); toast('Device report copied'); }}><Copy size={12} /> Copy report</Btn>
+        <Btn small variant="ghost" onClick={() => triggerNativeHaptic(30)}>Test haptic</Btn>
+      </div>
+    </div>
+  );
+}
+
+function ShareClipboard() {
+  const [text, setText] = useState('NOVA · every screen has a link. Open Media Player → Recaps.');
+  return (
+    <div>
+      <textarea value={text} onChange={e => setText(e.target.value)} rows={4} className="field mb-2" aria-label="Text to share" />
+      <div className="flex gap-1.5">
+        <Btn small variant="grad" className="flex-1" onClick={() => { void nativeShareText({ title: 'NOVA', text }).then(r => toast(r === 'failed' ? 'Share cancelled' : 'Shared')); }}>Share</Btn>
+        <Btn small className="flex-1" onClick={() => { void copyText(text); toast('Copied'); }}><Copy size={12} /> Copy</Btn>
+      </div>
+      <p className="mt-2 text-[9px] leading-relaxed text-[var(--muted)]">Uses the Android share sheet when the APK exposes it, otherwise the system Web Share API and clipboard.</p>
+    </div>
+  );
+}
+
+function NotificationTester() {
+  const [title, setTitle] = useState('NOVA test alert');
+  const [body, setBody] = useState('Tap to open Media Player → Recaps.');
+  return (
+    <div>
+      <input value={title} onChange={e => setTitle(e.target.value)} className="field mb-2" aria-label="Notification title" />
+      <textarea value={body} onChange={e => setBody(e.target.value)} rows={3} className="field mb-2" aria-label="Notification body" />
+      <div className="flex gap-1.5">
+        <Btn small variant="grad" className="flex-1" onClick={async () => {
+          try { if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); } catch { /* WebView */ }
+          showWebOrSwNotification(title || 'NOVA test alert', body || 'Tap to open.', 'nova-toolbox-test', 'media', 'recaps');
+          toast('Test notification posted', { body: 'Tapping it opens Media Player → Recaps.' });
+        }}>Send deep-linked alert</Btn>
+        <Btn small className="flex-1" onClick={() => openAppLink('settings', 'reminders')}>Notification settings</Btn>
+      </div>
+      <p className="mt-2 text-[9px] leading-relaxed text-[var(--muted)]">Alerts carry <code>#media/recaps</code> so a tap always lands on the recap screen, even after a cold start.</p>
+    </div>
+  );
+}
+
+function SensorHaptics() {
+  const [kept, setKept] = useState(false);
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-1.5">
+        {[12, 30, 60, 120].map(ms => (
+          <Btn key={ms} small onClick={() => { triggerNativeHaptic(ms); try { navigator.vibrate?.(ms); } catch { /* ignore */ } }}>{ms} ms</Btn>
+        ))}
+      </div>
+      <Btn small onClick={() => { try { navigator.vibrate?.([30, 60, 30, 60, 120]); } catch { /* ignore */ } triggerNativeHaptic(80); }}>Pattern pulse</Btn>
+      <Toggle checked={kept} onChange={async v => {
+        setKept(v);
+        try {
+          const w = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } };
+          if (v && w.wakeLock) { const lock = await w.wakeLock.request('screen'); toast('Screen stay-awake on'); setTimeout(() => { void lock.release().catch(() => undefined); }, 30000); }
+        } catch { toast('Keep-awake is unavailable on this device'); }
+      }} label="Keep screen awake for 30s" />
+      <p className="text-[9px] text-[var(--muted)]">Haptics route through the native Android vibrator when present, then the Web Vibration API.</p>
+    </div>
+  );
+}
+
+function ToolboxHub({ hub }: { hub: HubId }) {
+  if (hub === 'links') return <DeepLinkExplorer />;
+  if (hub === 'device') return <DevicePulse />;
+  if (hub === 'share') return <ShareClipboard />;
+  if (hub === 'notify') return <NotificationTester />;
+  return <SensorHaptics />;
+}
+
 export function Toolbox({ onBack, target }: ModuleProps) {
+  const hub = target && (HUB_IDS as string[]).includes(target) ? (target as HubId) : null;
   const [sel, setSel] = useState<string | null>(target && TOOLS.some(t => t.id === target) ? target : null);
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
   const tool = TOOLS.find(t => t.id === sel);
+  if (hub) {
+    return (
+      <ModuleShell title={HUB_META[hub].title} sub={HUB_META[hub].sub} onBack={onBack} icon={<Wrench size={17} />}>
+        <ToolboxHub hub={hub} />
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {HUB_IDS.filter(h => h !== hub).map(h => (
+            <button key={h} type="button" onClick={() => openAppLink('toolbox', h)} className="rounded-lg border border-white/10 px-2 py-1 text-[9.5px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]">{HUB_META[h].title}</button>
+          ))}
+        </div>
+      </ModuleShell>
+    );
+  }
   if (tool) {
     return (
       <ModuleShell title={tool.name} sub={`Toolbox · ${tool.cat}`} onBack={() => setSel(null)} icon={<Wrench size={17} />}>
@@ -299,6 +460,14 @@ export function Toolbox({ onBack, target }: ModuleProps) {
   const list = TOOLS.filter(t => (cat === 'All' || t.cat === cat) && t.name.toLowerCase().includes(q.toLowerCase()));
   return (
     <ModuleShell title="Utility Toolbox" sub={`${TOOLS.length} tools · all offline`} onBack={onBack} icon={<Wrench size={17} />}>
+      <div className="mb-2 grid grid-cols-2 gap-1.5">
+        {HUB_IDS.map(h => (
+          <button key={h} type="button" onClick={() => openAppLink('toolbox', h)} className="bento bento-tile p-2.5 text-left">
+            <p className="text-[10.5px] font-semibold">{HUB_META[h].title}</p>
+            <p className="text-[8px] uppercase tracking-wider text-[var(--muted)]">{HUB_META[h].sub}</p>
+          </button>
+        ))}
+      </div>
       <div className="relative mb-2">
         <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search tools…" className="field pl-8" aria-label="Search tools" />

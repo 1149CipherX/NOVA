@@ -300,7 +300,7 @@ export function AppLockGate({
           </button>
         )}
         <p className="mt-3 text-[9px] leading-relaxed text-[var(--muted)]">
-          Application access barrier (does not encrypt local WebView storage; use AES-256-GCM passphrase in Backup for storage-level protection).
+          Application access barrier (does not encrypt on-device storage; use the AES-256-GCM passphrase in Backup for storage-level protection).
         </p>
       </div>
     </div>

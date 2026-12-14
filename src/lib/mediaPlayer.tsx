@@ -3,6 +3,7 @@ import { Pause, Play, RotateCcw, SkipBack, SkipForward, X, Video, Music2 } from 
 import { useEffect, useState } from 'react';
 import { lsGet, lsRemove, lsSet } from './storage';
 import { uid, fmtClock, toast } from './utils';
+import { dismissPostedNotifications } from './notifications';
 
 export type TrackCategory = 'song' | 'other';
 export interface TrackMeta {
@@ -17,6 +18,324 @@ export interface TrackMeta {
   size: number;
   added: string;
 }
+
+/* ── Listening intelligence ─────────────────────────────────────────────── */
+export interface MediaTrackStat {
+  plays: number;
+  seconds: number;
+  lastPlayed?: string;
+}
+export interface MediaDayTrackStat {
+  plays: number;
+  seconds: number;
+}
+export interface MediaDayStat {
+  plays: number;
+  seconds: number;
+  tracks: Record<string, MediaDayTrackStat>;
+}
+export interface MediaStats {
+  version: 2;
+  tracks: Record<string, MediaTrackStat>;
+  days: Record<string, MediaDayStat>;
+}
+export type RecapPeriod = 'week' | 'month' | 'year';
+export interface RecapTrack {
+  track: TrackMeta;
+  plays: number;
+  seconds: number;
+  lastPlayed?: string;
+}
+export interface RecapPlaylist {
+  name: string;
+  plays: number;
+  seconds: number;
+  tracks: number;
+}
+export interface RecapBucket {
+  key: string;
+  label: string;
+  seconds: number;
+  plays: number;
+}
+export interface MediaRecap {
+  period: RecapPeriod;
+  label: string;
+  start: string;
+  end: string;
+  totalSeconds: number;
+  totalPlays: number;
+  uniqueTracks: number;
+  activeDays: number;
+  topTracks: RecapTrack[];
+  topPlaylists: RecapPlaylist[];
+  buckets: RecapBucket[];
+  previousSeconds: number;
+  changePct: number | null;
+}
+
+const MEDIA_STATS_KEY = 'nova_media_stats';
+const DAY_MS = 86_400_000;
+const dayStamp = (d: Date | number = new Date()): string => {
+  const date = typeof d === 'number' ? new Date(d) : d;
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+};
+const clampSeconds = (n: number): number => (Number.isFinite(n) ? Math.max(0, Math.min(3600, Math.round(n))) : 0);
+
+function emptyStats(): MediaStats {
+  return { version: 2, tracks: {}, days: {} };
+}
+
+export function getMediaStats(): MediaStats {
+  const raw = lsGet<Partial<MediaStats> | null>(MEDIA_STATS_KEY, null);
+  if (!raw || typeof raw !== 'object') return emptyStats();
+  const tracks: Record<string, MediaTrackStat> = {};
+  for (const [id, stat] of Object.entries(raw.tracks ?? {})) {
+    if (!stat || typeof stat !== 'object') continue;
+    tracks[id] = {
+      plays: Math.max(0, Math.floor(Number(stat.plays) || 0)),
+      seconds: clampSeconds(Number(stat.seconds) || 0),
+      lastPlayed: typeof stat.lastPlayed === 'string' ? stat.lastPlayed : undefined,
+    };
+  }
+  const days: Record<string, MediaDayStat> = {};
+  for (const [day, stat] of Object.entries(raw.days ?? {})) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !stat || typeof stat !== 'object') continue;
+    const dayTracks: Record<string, MediaDayTrackStat> = {};
+    for (const [id, t] of Object.entries(stat.tracks ?? {})) {
+      if (!t || typeof t !== 'object') continue;
+      dayTracks[id] = { plays: Math.max(0, Math.floor(Number(t.plays) || 0)), seconds: clampSeconds(Number(t.seconds) || 0) };
+    }
+    days[day] = {
+      plays: Math.max(0, Math.floor(Number(stat.plays) || 0)),
+      seconds: clampSeconds(Number(stat.seconds) || 0),
+      tracks: dayTracks,
+    };
+  }
+  return { version: 2, tracks, days };
+}
+
+function saveMediaStats(stats: MediaStats): void {
+  // Keep the dataset bounded: 400 days of history and 800 tracked files.
+  const cutoff = dayStamp(Date.now() - 400 * DAY_MS);
+  for (const day of Object.keys(stats.days)) if (day < cutoff) delete stats.days[day];
+  const trackIds = Object.keys(stats.tracks);
+  if (trackIds.length > 800) {
+    trackIds
+      .sort((a, b) => String(stats.tracks[b]?.lastPlayed ?? '').localeCompare(String(stats.tracks[a]?.lastPlayed ?? '')))
+      .slice(800)
+      .forEach(id => { delete stats.tracks[id]; });
+  }
+  lsSet(MEDIA_STATS_KEY, stats);
+}
+
+function ensureDay(stats: MediaStats, day: string): MediaDayStat {
+  stats.days[day] ??= { plays: 0, seconds: 0, tracks: {} };
+  return stats.days[day];
+}
+
+export function recordMediaPlay(trackId: string): void {
+  if (!trackId) return;
+  const stats = getMediaStats();
+  const nowIso = new Date().toISOString();
+  const day = dayStamp();
+  const track = stats.tracks[trackId] ?? { plays: 0, seconds: 0 };
+  track.plays += 1;
+  track.lastPlayed = nowIso;
+  stats.tracks[trackId] = track;
+  const dayStat = ensureDay(stats, day);
+  dayStat.plays += 1;
+  const dayTrack = dayStat.tracks[trackId] ?? { plays: 0, seconds: 0 };
+  dayTrack.plays += 1;
+  dayStat.tracks[trackId] = dayTrack;
+  saveMediaStats(stats);
+}
+
+export function recordMediaListening(trackId: string, seconds: number): void {
+  const secs = clampSeconds(seconds);
+  if (!trackId || secs <= 0) return;
+  const stats = getMediaStats();
+  const day = dayStamp();
+  const track = stats.tracks[trackId] ?? { plays: 0, seconds: 0 };
+  track.seconds = clampSeconds(track.seconds + secs);
+  stats.tracks[trackId] = track;
+  const dayStat = ensureDay(stats, day);
+  dayStat.seconds = clampSeconds(dayStat.seconds + secs);
+  const dayTrack = dayStat.tracks[trackId] ?? { plays: 0, seconds: 0 };
+  dayTrack.seconds = clampSeconds(dayTrack.seconds + secs);
+  dayStat.tracks[trackId] = dayTrack;
+  saveMediaStats(stats);
+}
+
+export function clearMediaStats(): void {
+  lsSet(MEDIA_STATS_KEY, emptyStats());
+  emit();
+}
+
+export function getTrackStat(trackId: string): MediaTrackStat | undefined {
+  return getMediaStats().tracks[trackId];
+}
+
+export function getMostPlayed(limit = 5): RecapTrack[] {
+  const stats = getMediaStats();
+  const byId = new Map(getTracks().map(t => [t.id, t] as const));
+  return Object.entries(stats.tracks)
+    .map<RecapTrack | null>(([id, stat]) => {
+      const track = byId.get(id);
+      return track ? { track, plays: stat.plays, seconds: stat.seconds, lastPlayed: stat.lastPlayed } : null;
+    })
+    .filter((x): x is RecapTrack => !!x && x.plays > 0)
+    .sort((a, b) => b.plays - a.plays || b.seconds - a.seconds)
+    .slice(0, Math.max(1, limit));
+}
+
+const RECAP_META: Record<RecapPeriod, { days: number; label: string; bucket: 'day' | 'week' | 'month' }> = {
+  week: { days: 7, label: 'Past 7 days', bucket: 'day' },
+  month: { days: 30, label: 'Past 30 days', bucket: 'week' },
+  year: { days: 365, label: 'Past 365 days', bucket: 'month' },
+};
+
+/** Weekly / monthly / yearly listening recap built from the bounded local history. */
+export function getMediaRecap(period: RecapPeriod = 'week', now = Date.now()): MediaRecap {
+  const meta = RECAP_META[period];
+  const stats = getMediaStats();
+  const byId = new Map(getTracks().map(t => [t.id, t] as const));
+  const startDay = dayStamp(now - (meta.days - 1) * DAY_MS);
+  const endDay = dayStamp(now);
+  const prevStartDay = dayStamp(now - (meta.days * 2 - 1) * DAY_MS);
+  const prevEndDay = dayStamp(now - meta.days * DAY_MS);
+
+  const trackAgg = new Map<string, { plays: number; seconds: number; lastPlayed?: string }>();
+  const playlistAgg = new Map<string, { plays: number; seconds: number; tracks: Set<string> }>();
+  let totalSeconds = 0;
+  let totalPlays = 0;
+  let activeDays = 0;
+  let previousSeconds = 0;
+  const bucketMap = new Map<string, { seconds: number; plays: number }>();
+
+  const bucketKeyFor = (day: string): string => {
+    const d = new Date(`${day}T00:00:00`);
+    if (meta.bucket === 'day') return day;
+    if (meta.bucket === 'week') {
+      const monday = new Date(d);
+      const shift = (monday.getDay() + 6) % 7;
+      monday.setDate(monday.getDate() - shift);
+      return dayStamp(monday);
+    }
+    return day.slice(0, 7);
+  };
+  const bucketLabel = (key: string): string => {
+    if (meta.bucket === 'month') {
+      const [y, m] = key.split('-').map(Number);
+      return new Date(y, (m || 1) - 1, 1).toLocaleDateString(undefined, { month: 'short' });
+    }
+    const d = new Date(`${key}T00:00:00`);
+    return meta.bucket === 'week'
+      ? `W${Math.ceil(d.getDate() / 7)} ${d.toLocaleDateString(undefined, { month: 'short' })}`
+      : d.toLocaleDateString(undefined, { weekday: 'short' });
+  };
+
+  for (const [day, dayStat] of Object.entries(stats.days)) {
+    if (day >= prevStartDay && day <= prevEndDay) {
+      previousSeconds += dayStat.seconds;
+      continue;
+    }
+    if (day < startDay || day > endDay) continue;
+    totalSeconds += dayStat.seconds;
+    totalPlays += dayStat.plays;
+    if (dayStat.seconds > 0 || dayStat.plays > 0) activeDays++;
+    const bk = bucketKeyFor(day);
+    const bucket = bucketMap.get(bk) ?? { seconds: 0, plays: 0 };
+    bucket.seconds += dayStat.seconds;
+    bucket.plays += dayStat.plays;
+    bucketMap.set(bk, bucket);
+    for (const [id, trackDay] of Object.entries(dayStat.tracks)) {
+      const agg = trackAgg.get(id) ?? { plays: 0, seconds: 0 };
+      agg.plays += trackDay.plays;
+      agg.seconds += trackDay.seconds;
+      trackAgg.set(id, agg);
+      const track = byId.get(id);
+      if (track?.playlist) {
+        const pl = playlistAgg.get(track.playlist) ?? { plays: 0, seconds: 0, tracks: new Set<string>() };
+        pl.plays += trackDay.plays;
+        pl.seconds += trackDay.seconds;
+        pl.tracks.add(id);
+        playlistAgg.set(track.playlist, pl);
+      }
+    }
+  }
+  for (const [id, agg] of trackAgg) {
+    const track = byId.get(id);
+    if (track) {
+      agg.lastPlayed = stats.tracks[id]?.lastPlayed;
+    }
+  }
+
+  const topTracks: RecapTrack[] = [...trackAgg.entries()]
+    .map<RecapTrack | null>(([id, agg]) => {
+      const track = byId.get(id);
+      return track ? { track, plays: agg.plays, seconds: agg.seconds, lastPlayed: agg.lastPlayed } : null;
+    })
+    .filter((x): x is RecapTrack => !!x)
+    .sort((a, b) => b.plays - a.plays || b.seconds - a.seconds)
+    .slice(0, 8);
+
+  const topPlaylists: RecapPlaylist[] = [...playlistAgg.entries()]
+    .map(([name, agg]) => ({ name, plays: agg.plays, seconds: agg.seconds, tracks: agg.tracks.size }))
+    .sort((a, b) => b.plays - a.plays || b.seconds - a.seconds)
+    .slice(0, 5);
+
+  const buckets: RecapBucket[] = [];
+  if (meta.bucket === 'day') {
+    for (let i = meta.days - 1; i >= 0; i--) {
+      const key = dayStamp(now - i * DAY_MS);
+      const b = bucketMap.get(key) ?? { seconds: 0, plays: 0 };
+      buckets.push({ key, label: bucketLabel(key), ...b });
+    }
+  } else {
+    const keys = [...bucketMap.keys()].sort();
+    for (const key of keys) {
+      const b = bucketMap.get(key) ?? { seconds: 0, plays: 0 };
+      buckets.push({ key, label: bucketLabel(key), ...b });
+    }
+  }
+
+  return {
+    period,
+    label: meta.label,
+    start: new Date(`${startDay}T00:00:00`).toISOString(),
+    end: new Date(`${endDay}T23:59:59`).toISOString(),
+    totalSeconds,
+    totalPlays,
+    uniqueTracks: trackAgg.size,
+    activeDays,
+    topTracks,
+    topPlaylists,
+    buckets,
+    previousSeconds,
+    changePct: previousSeconds > 0 ? Math.round(((totalSeconds - previousSeconds) / previousSeconds) * 100) : null,
+  };
+}
+
+export function buildMediaRecapText(period: RecapPeriod = 'week'): string {
+  const recap = getMediaRecap(period);
+  const lines = [
+    `NOVA Media Recap · ${recap.label}`,
+    `Listening: ${fmtClock(recap.totalSeconds)} · ${recap.totalPlays} play${recap.totalPlays === 1 ? '' : 's'} · ${recap.uniqueTracks} track${recap.uniqueTracks === 1 ? '' : 's'}`,
+    recap.changePct !== null ? `vs previous period: ${recap.changePct >= 0 ? '+' : ''}${recap.changePct}%` : 'First listening period with data',
+  ];
+  if (recap.topTracks.length) {
+    lines.push('', 'Most played:');
+    recap.topTracks.slice(0, 5).forEach((t, i) => lines.push(`${i + 1}. ${t.track.name} — ${t.plays} play${t.plays === 1 ? '' : 's'} · ${fmtClock(t.seconds)}`));
+  }
+  if (recap.topPlaylists.length) {
+    lines.push('', 'Top playlists:');
+    recap.topPlaylists.forEach(p => lines.push(`• ${p.name} — ${p.plays} play${p.plays === 1 ? '' : 's'} · ${fmtClock(p.seconds)}`));
+  }
+  return lines.join('\n');
+}
+
 const store = createStore('nova_media_db', 'files');
 const thumbStore = createStore('nova_media_thumbs', 'thumbs');
 
@@ -270,6 +589,18 @@ export function deleteOfflinePlaylist(name: string): void {
   lsSet('nova_media_meta', nextTracks);
   if (engine.activeQueue === name) engine.setActiveQueue('__all__');
   emit();
+}
+
+export function renameOfflinePlaylist(from: string, to: string): string[] {
+  const clean = to.trim();
+  if (!clean || clean === from) return getOfflinePlaylists();
+  const nextLists = getOfflinePlaylists().map(p => (p === from ? clean : p));
+  lsSet('nova_media_playlists', Array.from(new Set(nextLists)));
+  const nextTracks = getTracks().map(t => (t.playlist === from ? { ...t, playlist: clean } : t));
+  lsSet('nova_media_meta', nextTracks);
+  if (engine.activeQueue === from) engine.setActiveQueue(clean);
+  emit();
+  return getOfflinePlaylists();
 }
 
 export function assignTrackPlaylist(id: string, playlist: string | undefined): void {
@@ -868,6 +1199,9 @@ class MediaEngine {
   private sleepTimer: number | null = null;
   private lastPositionSync = 0;
   private lastPosPersist = 0;
+  private statTick = 0;
+  private statPending = 0;
+  private recordNextPlay = false;
 
   constructor() {
     this.restoreLastTrack();
@@ -880,6 +1214,20 @@ class MediaEngine {
           this.syncNotification(true);
         }
       });
+      // Closing/leaving the app must never leave a ghost media notification in the
+      // shade. Stop local audio and hand the shade back to the system.
+      const shutdown = () => {
+        try { this.el?.pause(); } catch { /* already gone */ }
+        this.playing = false;
+        try { clearMediaSessionControls(); } catch { /* bridge absent */ }
+        dismissPostedNotifications();
+      };
+      window.addEventListener('pagehide', shutdown);
+      window.addEventListener('beforeunload', shutdown);
+      // A previous session may have crashed mid-play: start with a clean shade.
+      if (!this.playing) {
+        try { (window as unknown as { Android?: { clearMediaNotification?: () => void } }).Android?.clearMediaNotification?.(); } catch { /* no bridge */ }
+      }
     }
   }
 
@@ -991,6 +1339,9 @@ class MediaEngine {
     this.currentId = id;
     this.loopA = null;
     this.loopB = null;
+    this.statTick = 0;
+    this.statPending = 0;
+    this.recordNextPlay = true;
     this.persistLastTrack(true);
     this.url = URL.createObjectURL(blob);
     const el = meta.kind === 'video' ? document.createElement('video') : new Audio();
@@ -1010,6 +1361,19 @@ class MediaEngine {
     el.addEventListener('timeupdate', () => {
       this.time = el.currentTime;
       this.duration = Number.isFinite(el.duration) ? el.duration : 0;
+      // Listening intelligence: only count real forward progress (< 5 s steps),
+      // so seeking forward never inflates the recap numbers.
+      if (!el.paused) {
+        const delta = el.currentTime - this.statTick;
+        if (delta > 0 && delta < 5) {
+          this.statPending += delta;
+          if (this.statPending >= 10) {
+            recordMediaListening(id, this.statPending);
+            this.statPending = 0;
+          }
+        }
+      }
+      this.statTick = el.currentTime;
       if (this.loopA !== null && this.loopB !== null && this.loopB > this.loopA + 0.5 && el.currentTime >= this.loopB) {
         el.currentTime = this.loopA;
         this.time = this.loopA;
@@ -1023,12 +1387,25 @@ class MediaEngine {
       emit();
     });
     el.addEventListener('ended', () => {
+      if (this.statPending > 0) { recordMediaListening(id, this.statPending); this.statPending = 0; }
       savePosition(id, 0, this.duration);
       this.onEnded();
     });
-    el.addEventListener('play', () => { this.playing = true; this.error = null; this.persistLastTrack(true); this.syncNotification(true); emit(); });
+    el.addEventListener('play', () => {
+      this.playing = true;
+      this.error = null;
+      this.statTick = el.currentTime;
+      if (this.recordNextPlay) {
+        this.recordNextPlay = false;
+        recordMediaPlay(id);
+      }
+      this.persistLastTrack(true);
+      this.syncNotification(true);
+      emit();
+    });
     el.addEventListener('pause', () => {
       this.playing = false;
+      if (this.statPending > 0) { recordMediaListening(id, this.statPending); this.statPending = 0; }
       savePosition(id, el.currentTime, el.duration || 0);
       this.persistLastTrack(true);
       this.syncNotification(true);
@@ -1037,7 +1414,7 @@ class MediaEngine {
     el.addEventListener('error', () => {
       this.playing = false;
       this.error = meta.kind === 'video'
-        ? 'Video codec/container could not be decoded in this WebView (try MP4/WebM H.264).'
+        ? 'This video’s codec/container cannot be decoded on this phone (try MP4/WebM H.264).'
         : 'Audio track failed to decode.';
       toast('Playback error', { body: this.error });
       emit();
@@ -1150,10 +1527,17 @@ class MediaEngine {
     }
   }
   stop() {
+    if (this.currentId && this.statPending > 0) {
+      recordMediaListening(this.currentId, this.statPending);
+    }
+    this.statPending = 0;
+    this.statTick = 0;
+    this.recordNextPlay = false;
     this.unload();
     this.currentId = null; this.playing = false; this.time = 0; this.duration = 0; this.error = null;
     saveLastTrack(null);
     clearMediaSessionControls();
+    dismissPostedNotifications();
     emit();
   }
   snapshot(): MediaSnapshot {

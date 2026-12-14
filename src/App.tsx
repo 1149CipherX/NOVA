@@ -16,6 +16,7 @@ import { checkExamLifecycleAlerts } from '@/lib/examModes';
 import { hideNativeSplash, registerNativeBackButtonBridge, registerNativeLifecycleBridge, setKeepAwakeNative, setPrivacyScreenNative, syncNativeSystemBars } from '@/lib/androidBridge';
 import { markModuleVisit, recordModuleSeconds } from '@/lib/usageTracker';
 import { isNovaModuleTarget, onNovaEvent } from '@/lib/events';
+import { parseAppLink } from '@/lib/appLinks';
 import { PURPOSE_CHANGED_EVENT } from '@/lib/purposeVault';
 import { applySettings, getSettings, lsGet, lsSet, runMigrations, saveSettings, setLifeAudioBackupHooks, setMediaBackupHooks, setProfileBackupHooks, setSubjectFileBackupHooks } from '@/lib/storage';
 import { uid } from '@/lib/utils';
@@ -140,14 +141,15 @@ const DEEP_LINK_ALIAS: Record<string, [string, string?]> = {
   hacklab: ['cyber'],
   verified: ['links'],
   reader: ['worlddesk'],
-  yt: ['arroxy'],
-  youtube: ['arroxy'],
+  yt: ['media', 'yt'],
+  youtube: ['media', 'yt'],
   download: ['arroxy'],
   lock: ['settings', 'applock'],
   applock: ['settings', 'applock'],
   themes: ['settings', 'theme'],
   backup: ['settings', 'backup'],
   modes: ['settings', 'modes'],
+  notifications: ['settings', 'reminders'],
   blocksmash: ['arcade', 'blocksmash'],
 };
 
@@ -156,26 +158,22 @@ interface ParsedDeepLink { route: Route | null; invalidSlug?: string }
 function parseHashOrQuery(): ParsedDeepLink {
   try {
     const rawHash = decodeURIComponent(location.hash.replace(/^#\/?/, '')).trim();
-    if (rawHash) {
-      const parts = rawHash.split('/').filter(Boolean);
-      const head = parts[0].toLowerCase();
-      const aliased = DEEP_LINK_ALIAS[head];
-      if (aliased) {
-        return { route: { id: aliased[0], target: parts.slice(1).join('/') || aliased[1], nonce: uid() } };
-      }
-      if (!moduleById(head)) return { route: null, invalidSlug: rawHash };
-      return { route: { id: head, target: parts.slice(1).join('/') || undefined, nonce: uid() } };
+    const rawQuery = decodeURIComponent(location.search.replace(/^\?/, '')).trim();
+    // `nova://module/target`, full links, `#module/target` and `?mod=…&t=…`
+    // all resolve through the central registry so every alert lands correctly.
+    const parsed = parseAppLink(rawHash ? `#${rawHash}` : rawQuery ? `?${rawQuery}` : null);
+    if (parsed) {
+      if (!parsed.valid) return { route: null, invalidSlug: parsed.key || rawHash || rawQuery };
+      return { route: { id: parsed.module, target: parsed.target, nonce: uid() } };
     }
-    const qs = new URLSearchParams(location.search);
-    const qMod = (qs.get('module') || qs.get('mod') || '').trim().toLowerCase();
-    const qTarget = (qs.get('target') || qs.get('t') || '').trim() || undefined;
-    if (qMod) {
-      const aliased = DEEP_LINK_ALIAS[qMod];
-      if (aliased) return { route: { id: aliased[0], target: qTarget ?? aliased[1], nonce: uid() } };
-      if (!moduleById(qMod)) return { route: null, invalidSlug: qMod };
-      return { route: { id: qMod, target: qTarget, nonce: uid() } };
+    if (!rawHash && !rawQuery) return { route: null };
+    const parts = (rawHash || rawQuery).split('/').filter(Boolean);
+    const head = parts[0].toLowerCase();
+    const aliased = DEEP_LINK_ALIAS[head];
+    if (aliased) {
+      return { route: { id: aliased[0], target: parts.slice(1).join('/') || aliased[1], nonce: uid() } };
     }
-    return { route: null };
+    return { route: null, invalidSlug: rawHash || rawQuery };
   } catch {
     return { route: null, invalidSlug: 'malformed-link' };
   }
@@ -238,6 +236,9 @@ export default function App() {
     const next: Route = { id: valid, target, nonce: uid(), dir };
     setRoute(next);
     setHashSilently(valid, target);
+    // A manual/typed navigation consumes any pending notification destination
+    // so it cannot hijack a later cold start.
+    try { if (lsGet('nova_pending_route', null)) lsSet('nova_pending_route', null); } catch { /* blocked */ }
     // continue-where-you-left-off (record only modules active in current workspace so paused groups keep zero trace)
     if (isModuleAllowedInMode(valid, s.contentMode, s)) {
       const last = lsGet<{ id: string; target?: string; at: string }[]>('nova_last_open', []);

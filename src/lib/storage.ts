@@ -41,7 +41,7 @@ export const ALL_LS_KEYS = [
   'nova_last_backup_at', 'nova_last_backup_filename', 'nova_backup_overwrite_mode', 'nova_backup_include_media', 'nova_faith_lang',
   'nova_subject_files', 'nova_earth_custom', 'nova_idb_failed_writes',
   'nova_arroxy_endpoint', 'nova_nudge_prefs', 'nova_nudge_last',
-  'nova_usage_history', 'nova_event_triggers', 'nova_media_positions', 'nova_media_last_track',
+  'nova_usage_history', 'nova_event_triggers', 'nova_media_positions', 'nova_media_last_track', 'nova_media_stats',
   'nova_interest_profile', 'nova_streak_shield', 'nova_nexus_history',
 ] as const;
 

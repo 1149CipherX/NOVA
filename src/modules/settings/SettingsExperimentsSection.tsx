@@ -56,7 +56,7 @@ export function SettingsExperimentsSection({
       defaultOpen={defaultOpen}
     >
       <p className="mb-2.5 text-[10px] leading-relaxed text-[var(--muted)]">
-        Opt-in experimental workflow upgrades &amp; Android WebView/APK integrations. All 29 toggles run locally with zero network overhead.
+        Opt-in experimental workflow upgrades &amp; Android app integrations. All 29 toggles run locally with zero network overhead.
       </p>
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -81,7 +81,7 @@ export function SettingsExperimentsSection({
                 ? 'APK KeepAwake ready — keeps screen awake during active revision'
                 : caps.supportsWakeLock
                   ? 'Supported — keeps screen awake during active revision'
-                  : 'Unsupported in this WebView'}
+                  : 'Unsupported on this device'}
             </span>
           </div>
           <Toggle checked={exp.studyWakeLock} onChange={v => updateExp({ studyWakeLock: v })} label="Screen Wake Lock during study" />
@@ -103,7 +103,7 @@ export function SettingsExperimentsSection({
         <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
           <div>
             <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Cpu size={12} className="text-[var(--accent-2)]" /> Android Low-Power Lite Rendering</span>
-            <span className="text-[9.5px] text-[var(--muted)]">Disables decorative blur glows &amp; heavy shadows for smooth budget WebViews</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Disables decorative blur glows &amp; heavy shadows for budget Android devices</span>
           </div>
           <Toggle checked={!!exp.lowPowerMode} onChange={v => updateExp({ lowPowerMode: v })} label="Android Low-Power Lite Mode" />
         </div>
@@ -329,7 +329,7 @@ export function SettingsExperimentsSection({
             <Btn small onClick={async () => {
               const granted = await requestPersistentStorage();
               setPersistInfo(await getStoragePersistenceInfo());
-              toast(granted ? 'Persistent storage granted by browser' : 'Browser declined persistence lock (install PWA for priority)');
+              toast(granted ? 'Persistent storage granted' : 'Persistence declined (keep NOVA installed for priority)');
             }}>Lock storage</Btn>
           )}
         </div>

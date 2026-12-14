@@ -169,7 +169,7 @@ export default function LifeOS({ onBack, onNavigate, target: initTarget }: Modul
 
   const startRecording = async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      toast('Microphone unavailable', { body: 'Your WebView does not expose live audio recording — attach an .mp3/.m4a/.wav audio file instead.' });
+      toast('Microphone unavailable', { body: 'This app build does not expose live audio recording — attach an .mp3/.m4a/.wav audio file instead.' });
       return;
     }
     try {

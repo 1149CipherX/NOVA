@@ -60,7 +60,7 @@ function speakPhrase(text: string, speechLang?: string) {
     u.onerror = () => toast('Voice pack unavailable', { body: 'Install text-to-speech voice in Android Settings or read the phonetic guide.' });
     window.speechSynthesis.speak(u);
   } catch {
-    toast('Speech engine unavailable on this WebView', { body: 'Use the romanized phonetic spelling shown.' });
+    toast('Speech engine unavailable on this device', { body: 'Use the romanized phonetic spelling shown.' });
   }
 }
 
@@ -468,7 +468,7 @@ export default function Lingua({ onBack, target }: ModuleProps) {
           </Section>
           <div className="bento flex items-center gap-2 p-3 text-[9.5px] text-[var(--muted)]">
             <Globe2 size={14} className="shrink-0 text-[var(--accent-2)]" />
-            <span>Every phrase, phonetic guide, and script card works 100% offline inside WebView.</span>
+            <span>Every phrase, phonetic guide, and script card works 100% offline inside NOVA.</span>
           </div>
         </div>
       )}

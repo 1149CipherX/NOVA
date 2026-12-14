@@ -28,6 +28,9 @@ export { LiveEarth } from './LiveEarth';
 /* ================= System & Habits ================= */
 export function SystemHabits({ onBack, target }: ModuleProps) {
   const [tab, setTab] = useState<'pomodoro' | 'habits' | 'activity' | 'device'>(target === 'activity' ? 'activity' : 'pomodoro');
+  useEffect(() => {
+    if (target === 'pomodoro' || target === 'habits' || target === 'activity' || target === 'device') setTab(target);
+  }, [target]);
   return (
     <ModuleShell title="System & Habits" sub="Focus timer · habit matrix · device" onBack={onBack} icon={<Settings2 size={17} />}>
       <Tabs tabs={[{ id: 'pomodoro', label: 'Pomodoro' }, { id: 'habits', label: 'Habits' }, { id: 'activity', label: 'Activity' }, { id: 'device', label: 'Device' }]} active={tab} onChange={setTab} />
@@ -223,10 +226,10 @@ function DeviceInfo() {
   const rows: [string, string][] = [
     ['App version', `v${(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')}`],
     ['Content bank', `${contentHealth.stats.mcqs} MCQs · ${contentHealth.stats.shortQ + contentHealth.stats.longQ} written · ${contentHealth.ok ? 'verified' : `${contentHealth.issues.length} issue(s)`}`],
-    ['Runtime host', caps.hasCapacitor ? 'Capacitor Android WebView APK' : caps.hasAppMint ? 'AppMint Android APK' : caps.hasWebToApk ? 'WebToApk Hybrid APK' : caps.isAndroidWebView ? 'Android WebView' : 'Desktop / Mobile Browser'],
+    ['Runtime host', caps.hasCapacitor ? 'Capacitor Android app' : caps.hasAppMint ? 'AppMint Android app' : caps.hasWebToApk ? 'WebToApk hybrid app' : caps.isAndroidWebView ? 'NOVA Android app' : 'Desktop / mobile app'],
     ['Device / OS', nativeDev?.model ? `${nativeDev.manufacturer ? `${nativeDev.manufacturer} ` : ''}${nativeDev.model} · Android ${nativeDev.osVersion ?? ''}${nativeDev.webViewVersion ? ` (WV ${nativeDev.webViewVersion})` : ''}` : navigator.platform || 'unknown'],
     ['Battery telemetry', nativeBat ? `${nativeBat.levelPct}%${nativeBat.charging ? ' · charging' : ''}` : 'Managed via Event Triggers / Web API'],
-    ['Native APK bridges', activeBridges.length ? activeBridges.join(' · ') : 'WebView / Browser fallbacks'],
+    ['Native APK bridges', activeBridges.length ? activeBridges.join(' · ') : 'On-device fallbacks'],
     ['Device memory / Save-Data', `${caps.deviceMemoryGb ? `${caps.deviceMemoryGb} GB RAM` : 'not reported'}${caps.saveData ? ' · Save-Data ON' : ''}${caps.isLowEndDevice ? ' · Lite suggested' : ''}`],
     ['Network', nativeNet ? `${nativeNet.connected ? 'connected' : 'offline'} (${nativeNet.connectionType})` : online ? 'available · used by online features only' : 'offline · local features still work'],
     ['Language', navigator.language],
@@ -236,7 +239,7 @@ function DeviceInfo() {
     ['NOVA localStorage', fmtBytes(lsTotal)],
     ['Persistence mode', localHealth.mode === 'persistent' ? 'persistent on this device' : 'session-only fallback'],
     ['In-memory fallback keys', String(localHealth.memoryKeys)],
-    ['Origin storage estimate', estimate ? `${fmtBytes(estimate.usage)} of ${fmtBytes(estimate.quota)}` : 'unavailable in this WebView'],
+    ['Origin storage estimate', estimate ? `${fmtBytes(estimate.usage)} of ${fmtBytes(estimate.quota)}` : 'unavailable on this device'],
     ['Touch points', String(navigator.maxTouchPoints)],
     ['Cookies', 'none used'],
   ];
@@ -761,7 +764,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
               <div className="flex items-center justify-between gap-2 py-2">
                 <div>
                   <span className="flex items-center gap-1 text-[11px] font-semibold"><Fingerprint size={13} className="text-[var(--accent-2)]" /> Fingerprint / Biometric unlock</span>
-                  <span className="text-[9px] text-[var(--muted)]">{bioAvail ? 'Hardware platform biometric supported on this device' : 'Unavailable in this WebView — PIN/Pattern stays primary'}</span>
+                  <span className="text-[9px] text-[var(--muted)]">{bioAvail ? 'Hardware platform biometric supported on this device' : 'Not available on this device — PIN/Pattern stays primary'}</span>
                 </div>
                 <Btn
                   small

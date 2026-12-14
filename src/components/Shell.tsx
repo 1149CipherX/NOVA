@@ -657,7 +657,7 @@ function XpSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
       </div>
       <p className="text-[10px] leading-relaxed text-[var(--muted)]">
         Every point here comes from your own reviews, drills, games and check-ins on this device. Level = ⌊√(XP ÷ 100)⌋ + 1. Missed days never subtract anything — streaks encourage, they don’t punish.
-        {storageBlocked() && ' Storage is blocked in this WebView, so progress lasts for this session only.'}
+        {storageBlocked() && ' Storage is blocked on this device, so progress lasts for this session only.'}
       </p>
     </Modal>
   );
