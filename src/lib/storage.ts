@@ -41,7 +41,7 @@ export const ALL_LS_KEYS = [
   'nova_last_backup_at', 'nova_last_backup_filename', 'nova_backup_overwrite_mode', 'nova_backup_include_media', 'nova_faith_lang',
   'nova_subject_files', 'nova_earth_custom', 'nova_idb_failed_writes',
   'nova_arroxy_endpoint', 'nova_nudge_prefs', 'nova_nudge_last',
-  'nova_usage_history', 'nova_event_triggers', 'nova_media_positions', 'nova_media_last_track', 'nova_media_stats',
+  'nova_usage_history', 'nova_event_triggers', 'nova_media_positions', 'nova_media_last_track', 'nova_media_stats', 'nova_media_liked',
   'nova_interest_profile', 'nova_streak_shield', 'nova_nexus_history',
 ] as const;
 
@@ -843,7 +843,7 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     }
     if (data.nova_settings.experimental !== undefined) {
       if (!isPlainObj(data.nova_settings.experimental)) return 'Invalid experimental flags in settings.';
-      for (const flag of ['swipeNav', 'slideTransitions', 'studyWakeLock', 'smartWeakRadar', 'autoPersistStorage', 'lowPowerMode', 'adaptiveHomeFeed', 'batteryAwareLite', 'readingRuler', 'zenStudyChrome', 'dyslexiaFont', 'compactCards', 'showExamCountdownPill', 'showFloatingFab', 'quietStudyAlerts', 'streakShield', 'adaptiveTiming', 'novaChallenges', 'vibrantCategoryColors', 'largeTouchTargets', 'focusDimInactive', 'smartDailyCourseNudge', 'soundFx', 'privacyScreenGuard', 'nativeStatusBarSync', 'autoQueueWrongMcqs', 'studyScratchpad', 'focusAmbientNoise', 'pomodoroMicroBreak']) {
+      for (const flag of ['swipeNav', 'slideTransitions', 'studyWakeLock', 'smartWeakRadar', 'autoPersistStorage', 'lowPowerMode', 'adaptiveHomeFeed', 'batteryAwareLite', 'readingRuler', 'zenStudyChrome', 'dyslexiaFont', 'compactCards', 'showExamCountdownPill', 'showFloatingFab', 'quietStudyAlerts', 'streakShield', 'adaptiveTiming', 'novaChallenges', 'vibrantCategoryColors', 'largeTouchTargets', 'focusDimInactive', 'smartDailyCourseNudge', 'soundFx', 'privacyScreenGuard', 'nativeStatusBarSync', 'autoQueueWrongMcqs', 'studyScratchpad', 'focusAmbientNoise', 'pomodoroMicroBreak', 'musicImmersivePlayer', 'musicQueueShelf', 'musicArtworkGlow', 'formulaSignColors', 'studyVisualZoom']) {
         const val = data.nova_settings.experimental[flag];
         if (val !== undefined && typeof val !== 'boolean') return `Invalid experimental.${flag} setting.`;
       }
@@ -1766,6 +1766,11 @@ export interface ExperimentalPrefs {
   studyScratchpad?: boolean;   // floating rough-work sketchpad & formula pad across study screens
   focusAmbientNoise?: boolean; // synthesizes offline WebAudio brown focus noise with zero audio files
   pomodoroMicroBreak?: boolean; // 25-min study 20-20-20 eye & posture reminder while studying
+  musicImmersivePlayer?: boolean; // YouTube Music-style home shelves + full Now Playing sheet
+  musicQueueShelf?: boolean;      // Up Next queue inside the full Now Playing sheet
+  musicArtworkGlow?: boolean;     // ambient rotating glow + animated equaliser bars behind artwork
+  formulaSignColors?: boolean;    // colour-code positive (green) vs negative (rose) trig derivative signs
+  studyVisualZoom?: boolean;      // enlarge button on visual formula infographics for small phones
 }
 
 export const DEFAULT_EXPERIMENTAL: ExperimentalPrefs = {
@@ -1798,6 +1803,11 @@ export const DEFAULT_EXPERIMENTAL: ExperimentalPrefs = {
   studyScratchpad: false,
   focusAmbientNoise: false,
   pomodoroMicroBreak: false,
+  musicImmersivePlayer: true,
+  musicQueueShelf: true,
+  musicArtworkGlow: true,
+  formulaSignColors: true,
+  studyVisualZoom: true,
 };
 
 export interface NovaSettings {
@@ -2024,6 +2034,10 @@ export function applySettings(s: NovaSettings) {
   else d.removeAttribute?.('data-touch');
   if (s.experimental?.focusDimInactive) d.setAttribute('data-dim', '1');
   else d.removeAttribute?.('data-dim');
+  if (s.experimental?.musicArtworkGlow !== false) d.setAttribute('data-eq', '1');
+  else d.removeAttribute?.('data-eq');
+  if (s.experimental?.formulaSignColors !== false) d.setAttribute('data-signcolors', '1');
+  else d.removeAttribute?.('data-signcolors');
   d.style.setProperty('--font-scale', String(s.fontScale / 100));
   applyStudioPrefs(getStudioPrefs(), s.theme);
 }

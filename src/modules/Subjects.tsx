@@ -1,5 +1,5 @@
 import { BarChart2, CheckCircle2, Circle, ClipboardList, Download, Eye, FilePlus2, FileText, Languages, BookOpen, Lightbulb, ListChecks, Pencil, Sparkles, Trash2 } from 'lucide-react';
-import { FormulaMemoryVisuals, SubjectVisualBoard } from '@/components/StudyVisuals';
+import { FormulaMemoryVisuals, SubjectVisualBoard, TrigDerivativeVisual } from '@/components/StudyVisuals';
 import { emitNovaEvent } from '@/lib/events';
 import { openExternalUrl } from '@/lib/androidBridge';
 import { useEffect, useMemo, useState } from 'react';
@@ -943,6 +943,7 @@ export default function Subjects({ onBack, onNavigate, target }: ModuleProps) {
         </div>}
         {tab === 'formulas' && <>
           <FormulaMemoryVisuals />
+          <TrigDerivativeVisual />
           {subject.id === 'physics' && (
             <Accordion title={<span className="flex items-center gap-1.5"><Sparkles size={13} className="text-[var(--accent-2)]" /><span>Key Physical Constants ({PHYSICS_CONSTANTS.length} FBISE Values)</span></span>}>
               <div className="space-y-1">

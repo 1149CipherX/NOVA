@@ -1,12 +1,13 @@
-import { ArrowDown, ArrowUp, FolderSearch, FolderPlus, Maximize2, Music, GraduationCap, HeartPulse, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2, Video, AlertTriangle, Trophy, ListMusic, CalendarRange, BarChart3, Share2, TrendingUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, FolderSearch, FolderPlus, Maximize2, Music, GraduationCap, HeartPulse, Heart, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2, Video, AlertTriangle, Trophy, ListMusic, CalendarRange, BarChart3, Share2, TrendingUp, Clapperboard } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   addMediaFiles, assignTrackPlaylist, buildMediaRecapText, clearMediaStats, createVideoFallbackPoster,
-  deleteOfflinePlaylist, engine, getMediaRecap, getMostPlayed, getOfflinePlaylists, getSavedPosition,
+  deleteOfflinePlaylist, engine, getLikedTrackIds, getMediaRecap, getMostPlayed, getOfflinePlaylists, getSavedPosition,
   getTracks, moveTrack, removeTrack, renameOfflinePlaylist, reorderTrack, resolveTrackCategory,
   saveOfflinePlaylist, scanApkMediaDirectory, scanDirectoryHandle, setTrackCategory, sortTracks,
-  useMediaState, useTrackThumb, wipeMedia, type RecapPeriod, type TrackCategory, type TrackMeta,
+  toggleLikedTrack, useMediaState, useTrackThumb, wipeMedia, type RecapPeriod, type TrackCategory, type TrackMeta,
 } from '@/lib/mediaPlayer';
+import { NowPlayingSheet } from '@/components/NowPlayingSheet';
 import {
   getSavedYtPlaylists, lookupYtPlaylistMeta, parseYtInput, removeCustomYtPlaylist,
   saveCustomYtPlaylist, useYtMusicState, YT_DEFAULT_PLAYLISTS, ytMusic, type YtPlaylistItem,
@@ -109,11 +110,13 @@ function ActiveVideoStage({ track, hostRef, hasElement }: { track: TrackMeta; ho
 }
 
 export function MediaPlayer({ onBack, target }: ModuleProps) {
-  type PlayerView = 'library' | 'most' | 'playlists' | 'recaps';
+  type PlayerView = 'library' | 'liked' | 'most' | 'playlists' | 'recaps';
   const [mediaTab, setMediaTab] = useState<'local' | 'yt'>(target === 'yt' ? 'yt' : 'local');
   const [playerView, setPlayerView] = useState<PlayerView>(
-    target === 'recaps' ? 'recaps' : target === 'most-played' ? 'most' : target === 'playlists' ? 'playlists' : 'library',
+    target === 'recaps' ? 'recaps' : target === 'most-played' ? 'most' : target === 'playlists' ? 'playlists' : target === 'liked' ? 'liked' : 'library',
   );
+  const [fullPlayerOpen, setFullPlayerOpen] = useState(false);
+  const [likedIds, setLikedIds] = useState<string[]>(() => getLikedTrackIds());
   const [recapPeriod, setRecapPeriod] = useState<RecapPeriod>('week');
   const [renameFrom, setRenameFrom] = useState<string | null>(null);
   const [renameTo, setRenameTo] = useState('');
@@ -140,6 +143,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
     if (target === 'recaps') setPlayerView('recaps');
     else if (target === 'most-played') setPlayerView('most');
     else if (target === 'playlists') setPlayerView('playlists');
+    else if (target === 'liked') setPlayerView('liked');
     else if (target === 'songs') { setPlayerView('library'); setListKind('song'); }
     else if (target === 'other') { setPlayerView('library'); setListKind('other'); }
     else if (target === 'local') setPlayerView('library');
@@ -168,7 +172,9 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   const [, setStatsRev] = useState(0);
   useEffect(() => {
     const bump = (ev: Event) => {
-      if ((ev as CustomEvent<string>).detail === 'nova_media_stats') setStatsRev(n => n + 1);
+      const key = (ev as CustomEvent<string>).detail;
+      if (key === 'nova_media_stats') setStatsRev(n => n + 1);
+      if (key === 'nova_media_liked' || key === 'nova_media_meta') setLikedIds(getLikedTrackIds());
     };
     window.addEventListener('nova:ls', bump);
     return () => window.removeEventListener('nova:ls', bump);
@@ -191,6 +197,9 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   const recap = getMediaRecap(recapPeriod);
   const mostPlayed = getMostPlayed(12);
   const recapPeak = Math.max(1, ...recap.buckets.map(b => b.seconds));
+  const likedTracks = tracks.filter(t => likedIds.includes(t.id));
+  const songCount = tracks.filter(t => resolveTrackCategory(t) === 'song').length;
+  const otherCount = tracks.length - songCount;
   useEffect(() => {
     const sync = () => setSettings(getSettings());
     window.addEventListener('nova:settings', sync);
@@ -320,6 +329,61 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
         active={mediaTab}
         onChange={setMediaTab}
       />
+
+      {mediaTab === 'local' && settings.experimental?.musicImmersivePlayer !== false && (
+        <div className="bento-hero relative mb-2.5 overflow-hidden p-3">
+          <div className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-[var(--accent-2)]/20 blur-2xl" aria-hidden="true" />
+          <div className="flex items-center gap-2.5">
+            <div className="grad relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl text-white shadow-lg">
+              <Music size={24} />
+              <span className="absolute bottom-1 right-1.5"><span className="nova-eq flex h-3 items-end gap-[2px]" aria-hidden="true">{[0, 1, 2, 3].map(i => <span key={i} className="w-[2px] rounded-full bg-white/90" style={{ height: `${5 + ((i * 3) % 7)}px`, animationDelay: `${i * 0.15}s` }} />)}</span></span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[8.5px] font-bold uppercase tracking-[0.22em] text-[var(--accent-2)]">NOVA Music</p>
+              <p className="truncate text-[14px] font-black leading-tight">Your offline soundtrack</p>
+              <p className="truncate text-[9.5px] text-[var(--muted)]">
+                {tracks.length ? `${songCount} songs · ${otherCount} movies & other · ${likedIds.length} liked` : 'Songs, movies, lectures — all stored on this phone'}
+              </p>
+            </div>
+            {s.track && (
+              <button
+                type="button"
+                onClick={() => setFullPlayerOpen(true)}
+                aria-label="Open full player"
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/15 bg-white/[.07] px-2.5 text-[9.5px] font-bold text-[var(--accent-2)]"
+              >
+                <Maximize2 size={13} /> Now playing
+              </button>
+            )}
+          </div>
+          <div className="no-scrollbar mt-2.5 flex gap-1.5 overflow-x-auto pb-0.5">
+            {([
+              { id: 'songs', label: 'Songs', count: songCount, icon: <Music size={15} />, from: '#7c3aed', to: '#c026d3', onClick: () => { setPlayerView('library'); setListKind('song'); setSelectedPlaylist('__all__'); engine.setActiveQueue('song'); } },
+              { id: 'other', label: 'Movies & Other', count: otherCount, icon: <Clapperboard size={15} />, from: '#0ea5e9', to: '#2563eb', onClick: () => { setPlayerView('library'); setListKind('other'); setSelectedPlaylist('__all__'); engine.setActiveQueue('other'); } },
+              { id: 'liked', label: 'Liked', count: likedIds.length, icon: <Heart size={15} />, from: '#f43f5e', to: '#ec4899', onClick: () => setPlayerView('liked') },
+              { id: 'most', label: 'Most played', count: mostPlayed.length, icon: <Trophy size={15} />, from: '#f59e0b', to: '#f97316', onClick: () => setPlayerView('most') },
+              { id: 'playlists', label: 'Playlists', count: offlinePlaylists.length, icon: <ListMusic size={15} />, from: '#10b981', to: '#0d9488', onClick: () => setPlayerView('playlists') },
+              { id: 'recaps', label: 'Recaps', count: recap.totalPlays, icon: <BarChart3 size={15} />, from: '#6366f1', to: '#8b5cf6', onClick: () => setPlayerView('recaps') },
+            ]).map(tile => (
+              <button
+                key={tile.id}
+                type="button"
+                onClick={tile.onClick}
+                className={cn(
+                  'flex min-w-[94px] shrink-0 flex-col items-start gap-1 rounded-xl border p-2 text-left transition',
+                  (tile.id === 'liked' && playerView === 'liked') || (tile.id === 'songs' && playerView === 'library' && listKind === 'song') || (tile.id === 'other' && playerView === 'library' && listKind === 'other')
+                    ? 'border-[var(--accent-2)]/60 bg-white/[.08]'
+                    : 'border-white/10 bg-white/[.04] hover:bg-white/[.07]',
+                )}
+              >
+                <span className="grid h-8 w-8 place-items-center rounded-lg text-white shadow" style={{ background: `linear-gradient(135deg, ${tile.from}, ${tile.to})` }}>{tile.icon}</span>
+                <span className="w-full truncate text-[10px] font-bold leading-tight">{tile.label}</span>
+                <span className="text-[8.5px] text-[var(--muted)]">{tile.count} {tile.id === 'liked' ? 'liked' : tile.id === 'recaps' ? 'plays' : 'items'}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {mediaTab === 'yt' ? (
         <div className="space-y-3">
@@ -622,7 +686,28 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
         <div className="bento-hero mb-3 p-4">
           <div className="mb-1 flex items-center justify-between gap-2">
             <p className="min-w-0 flex-1 truncate text-[13.5px] font-bold">{s.track.name}</p>
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const nowLiked = toggleLikedTrack(s.track!.id);
+                  setLikedIds(getLikedTrackIds());
+                  toast(nowLiked ? 'Added to Liked songs' : 'Removed from Liked songs');
+                }}
+                aria-label={likedIds.includes(s.track.id) ? `Unlike ${s.track.name}` : `Like ${s.track.name}`}
+                aria-pressed={likedIds.includes(s.track.id)}
+                className="grid h-7 w-7 place-items-center rounded-lg border border-white/15 bg-white/[.06]"
+              >
+                <Heart size={13} className={likedIds.includes(s.track.id) ? 'fill-[#f43f5e] text-[#f43f5e]' : 'text-[var(--muted)]'} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setFullPlayerOpen(true)}
+                aria-label="Expand now playing"
+                className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/15 bg-white/[.06] px-2 text-[9.5px] font-bold text-[var(--accent-2)]"
+              >
+                <Maximize2 size={11} /> Full player
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -706,6 +791,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
         <Tabs
           tabs={[
             { id: 'library', label: `Library (${tracks.length})` },
+            { id: 'liked', label: `Liked (${likedIds.length})` },
             { id: 'most', label: 'Most played' },
             { id: 'playlists', label: `Playlists (${offlinePlaylists.length})` },
             { id: 'recaps', label: 'Recaps' },
@@ -883,6 +969,77 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
             </div>
           );
         })}
+      </Section>
+      )}
+      {playerView === 'liked' && (
+      <Section
+        title={`Liked songs (${likedTracks.length})`}
+        right={likedTracks.length ? (
+          <button
+            type="button"
+            onClick={() => { engine.setActiveQueue('__liked__'); if (likedTracks[0]) void engine.play(likedTracks[0].id, '__liked__'); toast('Playing Liked songs', { body: `${likedTracks.length} favourite${likedTracks.length === 1 ? '' : 's'} queued — shuffle and repeat work as usual.` }); }}
+            className="rounded-md border border-white/10 px-2 py-0.5 text-[9px] font-semibold text-[var(--accent-2)]"
+          >
+            Play all
+          </button>
+        ) : undefined}
+      >
+        {likedTracks.length === 0 ? (
+          <Empty icon={<Heart size={20} />} title="No liked songs yet" body="Tap the heart on any track, or inside the full Now Playing player. Liked songs collect here into a one-tap offline queue." />
+        ) : (
+          <>
+            <div className="bento-hero mb-2.5 flex items-center gap-2.5 p-3">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-white shadow" style={{ background: 'linear-gradient(135deg,#f43f5e,#ec4899)' }}>
+                <Heart size={22} className="fill-current" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-black">Liked songs</p>
+                <p className="truncate text-[9.5px] text-[var(--muted)]">{likedTracks.length} favourite{likedTracks.length === 1 ? '' : 's'} from your offline library</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Shuffle liked songs"
+                onClick={() => { engine.setActiveQueue('__liked__'); if (!s.shuffle) engine.toggleShuffle(); if (likedTracks[0]) void engine.play(likedTracks[Math.floor(Math.random() * likedTracks.length)].id, '__liked__'); toast('Shuffling Liked songs'); }}
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/[.08] text-[var(--accent-2)]"
+              >
+                <Shuffle size={15} />
+              </button>
+              <button
+                type="button"
+                aria-label="Play liked songs"
+                onClick={() => { engine.setActiveQueue('__liked__'); if (likedTracks[0]) void engine.play(likedTracks[0].id, '__liked__'); }}
+                className="grad grid h-10 w-10 shrink-0 place-items-center rounded-full text-white shadow"
+              >
+                <Play size={16} className="ml-0.5" />
+              </button>
+            </div>
+            {likedTracks.map((t, i) => (
+              <div key={t.id} className={cn('bento bento-row mb-1.5', s.track?.id === t.id && 'border-[var(--accent)]')}>
+                <span className="w-5 shrink-0 text-center text-[11px] font-black text-[var(--accent-2)]">{i + 1}</span>
+                <OfflineTrackThumb
+                  track={t}
+                  isCurrent={s.track?.id === t.id}
+                  playing={s.playing}
+                  onPlay={() => s.track?.id === t.id ? engine.toggle() : void engine.play(t.id, '__liked__')}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12px] font-semibold">{t.name}</p>
+                  <p className="truncate text-[9px] text-[var(--muted)]">
+                    {resolveTrackCategory(t) === 'other' ? 'Movies & Other' : 'Song'} · {fmtBytes(t.size)}{t.playlist ? ` · ${t.playlist}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Unlike ${t.name}`}
+                  onClick={() => { toggleLikedTrack(t.id); setLikedIds(getLikedTrackIds()); toast('Removed from Liked songs'); }}
+                  className="grid h-9 w-8 shrink-0 place-items-center text-[#f43f5e]"
+                >
+                  <Heart size={15} className="fill-current" />
+                </button>
+              </div>
+            ))}
+          </>
+        )}
       </Section>
       )}
       {playerView === 'most' && (
@@ -1112,6 +1269,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
       <p className="text-[9px] leading-relaxed text-[var(--muted)]">Switching tracks forcefully unloads the previous element (pause → src removed → load → revoked URL), so two tracks can never overlap. When you stop the player or close NOVA, the lock-screen control and its notification are removed.</p>
         </>
       )}
+      <NowPlayingSheet open={fullPlayerOpen} onClose={() => setFullPlayerOpen(false)} />
     </ModuleShell>
   );
 }

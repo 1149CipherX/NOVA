@@ -160,6 +160,14 @@ html[data-mode="light"][data-contrast="high"] {
 @keyframes confettiFall { 0% { transform: translateY(-10vh) rotate(0) } 100% { transform: translateY(110vh) rotate(720deg) } }
 @keyframes auroraDrift { 0%,100% { transform: translate3d(0,0,0) scale(1) } 50% { transform: translate3d(30px,20px,0) scale(1.12) } }
 .aurora { position: fixed; border-radius: 50%; filter: blur(56px) saturate(140%); pointer-events: none; transform: translateZ(0); animation: auroraDrift 18s ease-in-out infinite alternate; }
+/* NOVA Music equaliser + Now Playing ambient artwork glow */
+@keyframes novaEq { 0%, 100% { transform: scaleY(.45) } 50% { transform: scaleY(1.15) } }
+@keyframes novaArtGlow { 0%, 100% { transform: scale(1) rotate(0deg); opacity: .45 } 50% { transform: scale(1.08) rotate(8deg); opacity: .75 } }
+html[data-eq="1"] .nova-eq > span { transform-origin: bottom; animation: novaEq .9s ease-in-out infinite; }
+html:not([data-eq="1"]) .nova-eq > span { animation: none !important; transform: none !important; }
+.nova-art-glow { animation: novaArtGlow 7s ease-in-out infinite; }
+html[data-eq="0"] .nova-art-glow, html[data-perf="lite"] .nova-art-glow { animation: none !important; opacity: .3; }
+html[data-perf="lite"] .nova-eq > span { animation: none !important; }
 @media (pointer: coarse), (max-width: 640px) {
   .aurora { animation: none; opacity: 0.24; filter: blur(36px); }
   .field, input.field, textarea.field, select.field { font-size: 16px; min-height: 44px; }

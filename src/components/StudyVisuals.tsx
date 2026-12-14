@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Atom, BookOpen, Compass, Cpu, Languages, MoonStar, ShieldCheck, Sigma, Sparkles } from 'lucide-react';
+import { getSettings } from '@/lib/storage';
 
 /**
  * Rich, zero-network visual learning diagrams, Greek/IPA/Arabic/Urdu alphabet strips,
@@ -664,6 +665,402 @@ export function FormulaMemoryVisuals() {
             <p className="font-bold text-[var(--accent-2)]">Left-Hand Trig Finger Rule (0° to 90°)</p>
             <p className="mt-0.5 text-[var(--muted)]">Fold angle finger → <b className="text-[var(--ink)]">sin θ = √(below)/2</b> · <b className="text-[var(--ink)]">cos θ = √(above)/2</b> · <b className="text-[var(--ink)]">tan θ = √(below/above)</b></p>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================================
+ * TRIGONOMETRIC DERIVATIVES — Class-12 visual memory infographic
+ * Real plots of y = sin x & y′ = cos x (or y = cos x & y′ = −sin x) on
+ * Cartesian axes with π/2 gridlines, a live tangent-slope probe, the 4-step
+ * derivative cycle, all six derivative rules and a quick memory guide.
+ * ========================================================================== */
+const TRIG_TAU = Math.PI * 2;
+const TRIG_POS = '#34d399';
+const TRIG_NEG = '#fb7185';
+const TRIG_F = '#a78bfa';
+const TRIG_DF = '#22d3ee';
+
+const TRIG_RULES: { fn: string; deriv: string; positive: boolean; note: string }[] = [
+  { fn: 'sin x', deriv: 'cos x', positive: true, note: 'Not a “co-” function → positive. Step 1 of the 4-cycle.' },
+  { fn: 'cos x', deriv: '−sin x', positive: false, note: '“co-” function → minus sign. Step 2 of the 4-cycle.' },
+  { fn: 'tan x', deriv: 'sec² x', positive: true, note: 'Positive, and the partner gets squared.' },
+  { fn: 'cot x', deriv: '−csc² x', positive: false, note: 'Negative, and the partner gets squared.' },
+  { fn: 'sec x', deriv: 'sec x · tan x', positive: true, note: 'Positive; keeps itself × the other function.' },
+  { fn: 'csc x', deriv: '−csc x · cot x', positive: false, note: 'Negative; keeps itself × the other function.' },
+];
+
+const TRIG_CYCLE = [
+  { label: 'sin x', color: TRIG_POS, pair: 'sin' as const },
+  { label: 'cos x', color: TRIG_DF, pair: 'cos' as const },
+  { label: '−sin x', color: TRIG_NEG, pair: 'sin' as const },
+  { label: '−cos x', color: '#fbbf24', pair: 'cos' as const },
+];
+
+export function TrigDerivativeVisual() {
+  const exp = getSettings().experimental ?? {};
+  const signColors = exp.formulaSignColors !== false;
+  const allowZoom = exp.studyVisualZoom !== false;
+  const [pair, setPair] = useState<'sin' | 'cos'>('sin');
+  const [theta, setTheta] = useState(Math.PI / 3);
+  const [focusFn, setFocusFn] = useState<string | null>('sin x');
+  const [zoom, setZoom] = useState(false);
+
+  const isSin = pair === 'sin';
+  const f = (x: number) => (isSin ? Math.sin(x) : Math.cos(x));
+  const df = (x: number) => (isSin ? Math.cos(x) : -Math.sin(x));
+  const fLabel = isSin ? 'y = sin x' : 'y = cos x';
+  const dfLabel = isSin ? 'y′ = cos x' : 'y′ = −sin x';
+
+  // SVG plot geometry (viewBox 320 × 200)
+  const W = 320, H = 200, L = 34, R = 12, T = 16, B = 32;
+  const PW = W - L - R;
+  const PH = H - T - B;
+  const Y_MIN = -1.5, Y_MAX = 1.5;
+  const X = (x: number) => L + (x / TRIG_TAU) * PW;
+  const Y = (y: number) => T + ((Y_MAX - y) / (Y_MAX - Y_MIN)) * PH;
+  const buildPath = (fn: (x: number) => number) => {
+    let d = '';
+    for (let i = 0; i <= 120; i++) {
+      const x = (i / 120) * TRIG_TAU;
+      d += `${i === 0 ? 'M' : 'L'}${X(x).toFixed(2)},${Y(fn(x)).toFixed(2)} `;
+    }
+    return d.trim();
+  };
+  const primaryPath = buildPath(f);
+  const derivPath = buildPath(df);
+
+  // Where the derivative is positive (function rising) vs negative (falling)
+  const bands = isSin
+    ? [
+        { a: 0, b: Math.PI / 2, sign: 1 },
+        { a: Math.PI / 2, b: (3 * Math.PI) / 2, sign: -1 },
+        { a: (3 * Math.PI) / 2, b: TRIG_TAU, sign: 1 },
+      ]
+    : [
+        { a: 0, b: Math.PI, sign: -1 },
+        { a: Math.PI, b: TRIG_TAU, sign: 1 },
+      ];
+
+  const xTicks: { x: number; label: string }[] = [
+    { x: 0, label: '0' },
+    { x: Math.PI / 2, label: 'π/2' },
+    { x: Math.PI, label: 'π' },
+    { x: (3 * Math.PI) / 2, label: '3π/2' },
+    { x: TRIG_TAU, label: '2π' },
+  ];
+  const keyPts = isSin
+    ? [
+        { x: 0, y: 0 }, { x: Math.PI / 2, y: 1 }, { x: Math.PI, y: 0 },
+        { x: (3 * Math.PI) / 2, y: -1 }, { x: TRIG_TAU, y: 0 },
+      ]
+    : [
+        { x: 0, y: 1 }, { x: Math.PI / 2, y: 0 }, { x: Math.PI, y: -1 },
+        { x: (3 * Math.PI) / 2, y: 0 }, { x: TRIG_TAU, y: 1 },
+      ];
+
+  // Tangent line at θ — slope is exactly the derivative value f′(θ)
+  const slope = df(theta);
+  const px = X(theta);
+  const py = Y(f(theta));
+  const pixSlope = (-slope * (PH / (Y_MAX - Y_MIN))) / (PW / TRIG_TAU);
+  const seg = 26;
+  const xA = Math.max(L, px - seg);
+  const xB = Math.min(L + PW, px + seg);
+  const tangent = { x1: xA, y1: py + pixSlope * (xA - px), x2: xB, y2: py + pixSlope * (xB - px) };
+
+  const fmt = (n: number) => {
+    const v = Math.abs(n) < 0.005 ? 0 : n;
+    return (v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
+  };
+  const deg = Math.round((theta * 180) / Math.PI);
+  const fVal = f(theta);
+  const dVal = df(theta);
+  const rising = dVal > 0.005;
+  const falling = dVal < -0.005;
+  const slopeColor = !signColors ? '#e2e8f0' : rising ? TRIG_POS : falling ? TRIG_NEG : '#e2e8f0';
+  const signName = rising ? 'positive → f is rising' : falling ? 'negative → f is falling' : 'zero → turning point';
+  const focusRule = TRIG_RULES.find(r => r.fn === (isSin ? 'sin x' : 'cos x'));
+
+  const cycleNode = (sel: 'sin' | 'cos') => {
+    setPair(sel);
+    setFocusFn(sel === 'sin' ? 'sin x' : 'cos x');
+  };
+
+  return (
+    <div className={zoom ? 'fixed inset-0 z-[80] overflow-y-auto bg-[#05060d]/95 p-3 sm:p-5' : ''}>
+      <div
+        dir="ltr"
+        className={`relative overflow-hidden rounded-2xl border p-3.5 text-[#f8fafc] shadow-xl ${zoom ? 'mx-auto max-w-[620px]' : ''}`}
+        style={{ background: 'linear-gradient(160deg, #070814, #0c1228)', borderColor: 'color-mix(in srgb, #22d3ee 42%, transparent)' }}
+      >
+        <div className="mb-2 flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[8.5px] font-bold uppercase tracking-[0.22em] text-[#22d3ee]">FSc / Class 12 · Calculus · Memory Trick</p>
+            <p className="mt-0.5 font-serif text-[14px] font-bold tracking-wide text-[#fbbf24]">TRIGONOMETRIC DERIVATIVES</p>
+          </div>
+          {allowZoom && (
+            <button
+              type="button"
+              onClick={() => setZoom(z => !z)}
+              className="shrink-0 rounded-lg border border-white/20 bg-white/[.06] px-2 py-1 text-[9px] font-bold text-white/85"
+              aria-pressed={zoom}
+            >
+              {zoom ? 'Fit to card' : 'Enlarge'}
+            </button>
+          )}
+        </div>
+
+        {/* 1) Real Cartesian graph of f and f′ */}
+        <div className="rounded-xl border border-white/10 bg-black/30 p-2">
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
+            <div className="flex flex-wrap gap-1">
+              {(['sin', 'cos'] as const).map(p => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => { setPair(p); setFocusFn(`${p} x`); }}
+                  className={`rounded-full border px-2.5 py-1 text-[9.5px] font-bold transition ${pair === p ? 'border-transparent text-[#06101f]' : 'border-white/15 text-white/70'}`}
+                  style={pair === p ? { background: 'linear-gradient(135deg, #a78bfa, #22d3ee)' } : undefined}
+                >
+                  {p === 'sin' ? 'sin x → cos x' : 'cos x → −sin x'}
+                </button>
+              ))}
+            </div>
+            <span className="text-[8.5px] font-semibold text-white/55">x ∈ [0, 2π], y ∈ [−1.5, 1.5]</span>
+          </div>
+
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            className="mx-auto w-full"
+            style={{ maxWidth: zoom ? 560 : 380 }}
+            role="img"
+            aria-label={`Cartesian graph of ${fLabel} with its derivative ${dfLabel}; green bands show where the derivative is positive and red bands where it is negative`}
+          >
+            {/* Sign bands: derivative > 0 (rising) / < 0 (falling) */}
+            {signColors && bands.map((b, i) => (
+              <rect
+                key={i}
+                x={X(b.a)}
+                y={T}
+                width={X(b.b) - X(b.a)}
+                height={PH}
+                fill={b.sign > 0 ? TRIG_POS : TRIG_NEG}
+                opacity={0.11}
+              />
+            ))}
+
+            {/* Gridlines */}
+            {[Y_MAX, 1, 0, -1, Y_MIN].map(y => (
+              <line key={y} x1={L} x2={L + PW} y1={Y(y)} y2={Y(y)} stroke={y === 0 ? '#94a3b8' : '#334155'} strokeWidth={y === 0 ? 1.2 : 0.7} />
+            ))}
+            {xTicks.slice(1, -1).map(t => (
+              <line key={t.label} x1={X(t.x)} x2={X(t.x)} y1={T} y2={T + PH} stroke="#334155" strokeWidth={0.7} strokeDasharray="3 3" />
+            ))}
+            {/* Axes */}
+            <line x1={L} x2={L} y1={T} y2={T + PH} stroke="#94a3b8" strokeWidth={1.2} />
+            <line x1={L + PW} x2={L + PW} y1={T} y2={T + PH} stroke="#334155" strokeWidth={0.7} strokeDasharray="3 3" />
+
+            {/* y-axis labels */}
+            {[-1, 0, 1].map(y => (
+              <text key={y} x={L - 5} y={Y(y) + 3} textAnchor="end" fontSize="8" fill="#cbd5e1">{y === 0 ? '0' : y < 0 ? '−1' : '1'}</text>
+            ))}
+            {/* x-axis π labels */}
+            {xTicks.map(t => (
+              <text key={t.label} x={X(t.x)} y={H - 12} textAnchor={t.x === 0 ? 'start' : t.x === TRIG_TAU ? 'end' : 'middle'} fontSize="8.5" fontWeight="600" fill="#e2e8f0">{t.label}</text>
+            ))}
+            <text x={L + PW} y={T + PH + 14} textAnchor="end" fontSize="7.5" fill="#94a3b8" opacity="0">x</text>
+
+            {/* Sign markers inside bands */}
+            {signColors && bands.map((b, i) => (
+              <text
+                key={`s${i}`}
+                x={X((b.a + b.b) / 2)}
+                y={b.sign > 0 ? T + 12 : T + PH - 6}
+                textAnchor="middle"
+                fontSize="10"
+                fontWeight="800"
+                fill={b.sign > 0 ? TRIG_POS : TRIG_NEG}
+              >
+                {b.sign > 0 ? '+ slope' : '− slope'}
+              </text>
+            ))}
+
+            {/* Curves */}
+            <path d={derivPath} fill="none" stroke={TRIG_DF} strokeWidth="2.2" strokeDasharray="6 4" strokeLinecap="round" />
+            <path d={primaryPath} fill="none" stroke={TRIG_F} strokeWidth="2.8" strokeLinecap="round" />
+
+            {/* Key exact points on f */}
+            {keyPts.map((p, i) => (
+              <circle key={i} cx={X(p.x)} cy={Y(p.y)} r="2.6" fill="#0b1024" stroke={TRIG_F} strokeWidth="1.6" />
+            ))}
+
+            {/* Tangent at θ */}
+            <line
+              x1={tangent.x1}
+              y1={Math.max(T, Math.min(T + PH, tangent.y1))}
+              x2={tangent.x2}
+              y2={Math.max(T, Math.min(T + PH, tangent.y2))}
+              stroke={slopeColor}
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+            <circle cx={px} cy={py} r="4.6" fill="#0b1024" stroke={slopeColor} strokeWidth="2.4" />
+          </svg>
+
+          {/* Legend */}
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[8.5px] text-white/70">
+            <span className="inline-flex items-center gap-1"><span className="inline-block h-[3px] w-4 rounded" style={{ background: TRIG_F }} /> {fLabel}</span>
+            <span className="inline-flex items-center gap-1"><span className="inline-block h-0 w-4 border-t-2 border-dashed" style={{ borderColor: TRIG_DF }} /> {dfLabel} (derivative)</span>
+            {signColors && <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: TRIG_POS, opacity: 0.6 }} /> f′ &gt; 0 rising</span>}
+            {signColors && <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: TRIG_NEG, opacity: 0.6 }} /> f′ &lt; 0 falling</span>}
+          </div>
+
+          {/* Live slope probe */}
+          <div className="mt-2 rounded-lg border border-white/10 bg-white/[.04] px-2.5 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px]">
+              <span className="font-bold text-white/85">Probe θ = {deg}° ({fmt(theta / Math.PI)}π)</span>
+              <span className="font-mono font-bold" style={{ color: slopeColor }}>
+                slope {dfLabel.split('=')[1].trim()} = {fmt(dVal)} <span className="font-sans font-semibold">({signName})</span>
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={TRIG_TAU}
+              step={0.01}
+              value={theta}
+              onChange={e => setTheta(Number(e.target.value))}
+              aria-label="Probe angle theta on the trig derivative graph"
+              className="mt-1.5 w-full"
+              style={{ accentColor: slopeColor }}
+            />
+            <p className="mt-0.5 font-mono text-[9px] text-white/60">
+              {isSin ? `sin ${deg}° = ${fmt(fVal)}` : `cos ${deg}° = ${fmt(fVal)}`} · {isSin ? `cos ${deg}° = ${fmt(dVal)}` : `−sin ${deg}° = ${fmt(dVal)}`} · tangent slope at θ equals the derivative value
+            </p>
+          </div>
+        </div>
+
+        {/* 2) Four-step derivative cycle */}
+        <div className="mt-2.5 rounded-xl border border-white/10 bg-black/25 p-2.5">
+          <p className="mb-1 text-[9.5px] font-bold uppercase tracking-[0.16em] text-white/70">The 4-step derivative cycle</p>
+          <svg viewBox="0 0 320 104" className="mx-auto w-full" style={{ maxWidth: zoom ? 560 : 380 }} role="img" aria-label="Derivative cycle: sin x differentiates to cos x, to negative sin x, to negative cos x, and back to sin x">
+            <defs>
+              <marker id="nova-trig-arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 9 5 L 0 9 z" fill="#94a3b8" />
+              </marker>
+            </defs>
+            {[0, 1, 2].map(i => {
+              const cx = 42 + i * 78;
+              // The arrow's label is the derivative of the node it leaves:
+              // sin→cos (+cos), cos→−sin (−sin), −sin→−cos (−cos).
+              const label = i === 0 ? '+ cos' : i === 1 ? '− sin' : '− cos';
+              return (
+                <g key={i}>
+                  <line x1={cx + 24} y1="40" x2={cx + 51} y2="40" stroke="#94a3b8" strokeWidth="1.8" markerEnd="url(#nova-trig-arrow)" />
+                  <text x={cx + 38} y="31" textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#cbd5e1">d/dx</text>
+                  <text x={cx + 38} y="52" textAnchor="middle" fontSize="8" fill={label.startsWith('−') ? TRIG_NEG : '#94a3b8'}>{label}</text>
+                </g>
+              );
+            })}
+            {/* Return arrow: 4 derivatives bring −cos back to sin */}
+            <path d="M 276 64 C 276 96, 42 96, 42 68" fill="none" stroke="#64748b" strokeWidth="1.6" strokeDasharray="5 4" markerEnd="url(#nova-trig-arrow)" />
+            <text x="159" y="93" textAnchor="middle" fontSize="8" fontWeight="600" fill="#94a3b8">4th step: −cos → +sin · 4 derivatives return to sin x</text>
+            {TRIG_CYCLE.map((n, i) => {
+              const cx = 42 + i * 78;
+              const active = (n.pair === pair) && ((i < 2) === (focusFn === `${n.pair} x`));
+              return (
+                <g
+                  key={n.label}
+                  onClick={() => cycleNode(n.pair)}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cycleNode(n.pair); } }}
+                  tabIndex={0}
+                  className="cursor-pointer focus:outline-none"
+                  role="button"
+                  aria-label={`Plot the ${n.pair} x derivative chain (stage ${i + 1}: ${n.label})`}
+                >
+                  <circle cx={cx} cy="40" r="21" fill="#0b1024" stroke={n.color} strokeWidth={active ? 3.2 : 2.2} />
+                  <text x={cx} y="44" textAnchor="middle" fontSize="10" fontWeight="800" fill="#f8fafc">{n.label}</text>
+                </g>
+              );
+            })}
+          </svg>
+          <p className="mt-0.5 text-center text-[9px] leading-relaxed text-white/60">
+            Tap a node to plot it. Signs flip every two steps: <b className="text-white/85">sin → cos → −sin → −cos → sin</b>.
+          </p>
+        </div>
+
+        {/* 3) All six derivative rules */}
+        <div className="mt-2.5">
+          <p className="mb-1.5 text-[9.5px] font-bold uppercase tracking-[0.16em] text-white/70">All six derivative rules</p>
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            {TRIG_RULES.map(r => {
+              const posColor = signColors ? TRIG_POS : '#e2e8f0';
+              const negColor = signColors ? TRIG_NEG : '#e2e8f0';
+              const col = r.positive ? posColor : negColor;
+              const focused = focusFn === r.fn;
+              return (
+                <button
+                  key={r.fn}
+                  type="button"
+                  onClick={() => {
+                    setFocusFn(r.fn);
+                    if (r.fn === 'sin x') setPair('sin');
+                    if (r.fn === 'cos x') setPair('cos');
+                  }}
+                  className="flex items-start gap-2 rounded-lg border px-2 py-1.5 text-left transition"
+                  style={{ borderColor: focused ? col : 'rgba(255,255,255,0.1)', background: focused ? `${col}1c` : 'rgba(255,255,255,0.03)' }}
+                >
+                  <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md text-[11px] font-black" style={{ background: `${col}26`, color: col }}>
+                    {r.positive ? '+' : '−'}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-mono text-[10.5px] font-bold leading-snug" style={{ color: signColors ? col : '#f8fafc' }}>
+                      d/dx ({r.fn}) = {r.deriv}
+                    </span>
+                    <span className="mt-0.5 block text-[8.5px] leading-snug text-white/60">{r.note}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[8.5px] text-white/65">
+            {signColors ? (
+              <>
+                <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: TRIG_POS }} /> Positive derivative: sin, tan, sec</span>
+                <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: TRIG_NEG }} /> Negative derivative: cos, cot, csc</span>
+              </>
+            ) : (
+              <span>Sign colours are off in Experimental Lab — signs shown as + / −.</span>
+            )}
+          </div>
+        </div>
+
+        {/* 4) Quick memory guide */}
+        <div className="mt-2.5 rounded-xl border border-[#fbbf24]/30 bg-[#fbbf24]/[.07] p-2.5">
+          <p className="mb-1.5 text-[9.5px] font-bold uppercase tracking-[0.16em] text-[#fbbf24]">Quick memory guide</p>
+          <ol className="list-decimal space-y-1 pl-4 text-[9.5px] leading-relaxed text-white/85">
+            <li><b>“co-” means minus:</b> the three co-functions <b>cos, cot, csc</b> all differentiate to a <b>negative</b> result; <b>sin, tan, sec</b> stay positive.</li>
+            <li><b>Cycle of four:</b> differentiate <b>sin x</b> repeatedly → cos x → −sin x → −cos x → sin x. Tap the nodes above to see each stage.</li>
+            <li><b>Squares vs products:</b> tan / cot jump to the squared partner (<b>sec² x</b>, <b>csc² x</b>); sec / csc keep themselves times the partner (<b>sec x tan x</b>, <b>−csc x cot x</b>).</li>
+            <li><b>Slope reading:</b> where the cyan derivative curve is above the x-axis (green band) the purple curve climbs; where it is below (rose band) the curve falls. A turning point is where the derivative crosses zero.</li>
+            <li><b>Chain rule:</b> if the angle is a function u(x), multiply by u′ — e.g. d/dx sin(3x) = 3 cos(3x); d/dx tan(x²) = 2x sec²(x²); d/dx cos(5x) = −5 sin(5x).</li>
+          </ol>
+          {focusRule && (
+            <p className="mt-1.5 rounded-lg border border-white/10 bg-black/25 px-2 py-1.5 font-mono text-[9.5px] text-white/80">
+              Focus: d/dx ({focusRule.fn}) = {focusRule.deriv} · {focusRule.note}
+            </p>
+          )}
+          <p className="mt-1.5 text-[8.5px] leading-relaxed text-white/55">
+            Exam trap: cos x differentiates to <b className="text-white/80">−sin x</b> (not +sin x), and sec x gives <b className="text-white/80">sec x tan x</b> (not sec x cot x). Always check the sign before substituting limits.
+          </p>
+        </div>
+      </div>
+      {zoom && (
+        <div className="mx-auto mt-2 max-w-[620px] text-center">
+          <button type="button" onClick={() => setZoom(false)} className="rounded-full border border-white/20 bg-white/10 px-4 py-2 text-[11px] font-bold text-white">Close enlarged view</button>
         </div>
       )}
     </div>

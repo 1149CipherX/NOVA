@@ -5,7 +5,7 @@ import { FORMULA_DETAILS, FORMULA_MEMORY_HOOKS, FORMULA_TECHNIQUES, FORMULA_VARI
 import { addXp } from '@/lib/xp';
 import { copyText, haptic, seededShuffle, hashStr, toast } from '@/lib/utils';
 import { Accordion, Btn, Chip, ModuleShell, Section, useLocalState, type ModuleProps } from '@/components/ui';
-import { FormulaMemoryVisuals } from '@/components/StudyVisuals';
+import { FormulaMemoryVisuals, TrigDerivativeVisual } from '@/components/StudyVisuals';
 import { MathText } from '@/components/MathText';
 
 export function FormulaVault({ onBack, target }: ModuleProps) {
@@ -114,6 +114,7 @@ function FormulaMemoryTricks() {
         <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">Master one core pattern per family so you can reconstruct formulas under exam pressure without sign mistakes.</p>
       </div>
       <FormulaMemoryVisuals />
+      <TrigDerivativeVisual />
       <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
         {(['All', 'Math', 'Physics', 'CS', 'Universal'] as const).map(s => (
           <button key={s} onClick={() => setFilter(s)} className={`shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-bold ${filter === s ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]'}`}>{s}</button>

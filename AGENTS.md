@@ -1,9 +1,9 @@
 # AGENTS.md — NOVA Project Guide & Changelog (v11.50)
 
 **Project:** NOVA (`nova-offline-hub`) — Private, offline-first HSSC-II (FBISE ICS) study & personal productivity super-app  
-**Current Version:** `v11.50` (`package.json`: `11.50.0`; current APK `11.50.998 Glasiar`)  
+**Current Version:** `v11.50` (`package.json`: `11.50.0`; current APK `11.50.999 Glasiar`)  
 **Repository:** `https://github.com/1149CipherX/NOVA` · Single-file build output: `dist/index.html`  
-**Updated:** 2026-12-14
+**Updated:** 2026-12-15
 
 ---
 
@@ -378,6 +378,15 @@
 - **Deep-linkable sub-screens:** `System & Habits` (`pomodoro`/`habits`/`activity`/`device`) and `Health` (`goals`/`tools`/`nutrition`/`fitness`/`mind`/`guides`) now react to their `target` prop so notifications land on the exact tab.
 - **Hybrid APK build:** Repacked `11.50.997` native code (`classes.dex`, `resources.arsc`, manifest, `res/`) with the new web bundle, `sw.js` and 512 px `res/kt.png`; manifest patched to `versionCode 1151001` / `11.50.998 Glasiar` with `allowBackup=false` and cleartext preserved, then zipaligned and signed v2+v3 with the existing `nova-release` certificate.
 
+### 2.24 NOVA Music Player, Trig-Derivative Infographic & Release `11.50.999`
+
+- **YouTube Music-style player (`src/components/NowPlayingSheet.tsx`, `src/modules/SystemA.tsx`, `src/lib/mediaPlayer.tsx`):** added a **NOVA Music** home shelf strip (Songs · Movies & Other · Liked · Most played · Playlists · Recaps) plus a full-screen, gradient Now Playing sheet with large artwork, ambient equaliser, like button, seek with remaining time, shuffle/prev/−10/play/+10/next/repeat, speed, A-B loop, sleep timer, live play/listening/offline detail tiles and a scrollable **Up Next** queue. The sheet opens explicitly (never auto-opens on play), closes with the chevron/back/Escape, locks page scroll while open, and keeps the whole offline library usable behind it.
+- **Liked Songs (`nova_media_liked`, `getLikedTrackIds`, `isTrackLiked`, `toggleLikedTrack`, `getUpNextTracks`):** heart any track from the active card, the full player or the new **Liked** tab; `__liked__` is a first-class engine queue so Play all / shuffle / next / repeat traverse only hearted tracks. The new key is registered in `ALL_LS_KEYS` and round-trips through backup.
+- **Five new experiments (`storage.ts`, `SettingsExperimentsSection.tsx`, `index.css`):** `musicImmersivePlayer`, `musicQueueShelf`, `musicArtworkGlow`, `formulaSignColors` and `studyVisualZoom` join the Experimental Lab (34 toggles) with `data-eq` / `data-signcolors` attributes backing the animated equaliser and sign-coloured trig rules.
+- **Trigonometric-derivatives memory trick (`src/components/StudyVisuals.tsx` → `TrigDerivativeVisual`, `formulaLearning.ts`, `FormulaVault.tsx`, `Subjects.tsx`):** a mathematically accurate Class-12 infographic plotting **real y = sin x and y′ = cos x** (or y = cos x and y′ = −sin x) on Cartesian axes with ±1/0 gridlines, labels `0, π/2, π, 3π/2, 2π`, exact key points, dashed derivative curve, green “f′ > 0 rising” / rose “f′ < 0 falling” bands and a draggable **θ slope probe** whose tangent slope equals the derivative. It also shows the **4-step cycle** `sin x → cos x → −sin x → −cos x → sin x`, all **six derivative rules** colour-coded by sign (all three “co-” functions negative), a quick memory guide and chain-rule examples. Mounted in **Formula Vault → Memory tricks** and **Subjects → Formulas**, with new technique `tech-math-trig-derivatives`, hooks for `d/dx sin x`, `tan x`, `sec x`, colour gating via `formulaSignColors` and an Enlarge/Fit toggle via `studyVisualZoom`.
+- **Deep links:** registered `media/liked` in `appLinks.ts` so notifications, search and the explorer can jump straight to Liked Songs.
+- **Release `11.50.999`:** rebuilt the single-file bundle (`dist/index.html` `8,076,647` bytes), packed the existing native `classes.dex`/`resources.arsc`/manifest/`res/` with the new `assets/index.html` + `sw.js`, bumped `versionCode 1151002` / `versionName 11.50.999 Glasiar`, zipaligned and signed v2+v3 with the unchanged `nova-release` certificate (`allowBackup=false`, cleartext preserved). The APK is `7,770,067` bytes, SHA-256 `30037E631348BD8087013DD9BB37C8E42D6086C2906854962502C42A8B93811B`, and only `AndroidManifest.xml`, `assets/index.html` and `assets/sw.js` differ from `11.50.998` (`classes.dex`, `resources.arsc` and `res/kt.png` are byte-identical).
+
 ---
 
 ## 3. Earlier Foundations Retained (from v4.2.0 Upgrade Cycle)
@@ -388,7 +397,7 @@
 
 ---
 
-## 4. Verification Snapshot (v11.50 · 2026-12-14)
+## 4. Verification Snapshot (v11.50 · 2026-12-15)
 
 ### 4.1 Release `11.50.998` checks
 
@@ -397,6 +406,19 @@
 - `npm run appmint:build` — **PASSED** (`dist/index.html` `8,029,389` bytes inlined cleanly; source/lockfile/meta parity verified).
 - `audit:core` — **PASSED** (`60` unique modules, `60` lazy routes); `audit:nav` — **PASSED** (`60` destinations); `audit:search` — **PASSED**; `audit:reminders` — **PASSED** (`21/21` checks with the new notification types and deep-link payloads).
 - APK `NOVA_11.50.998_Glasiar.apk` — `7,749,587` bytes, SHA-256 `289BF38E053A3DD77C8B514D7A45A56B0EB50DC7C462E96931A4CBF921A604FF`; `versionCode 1151001`, `versionName 11.50.998 Glasiar`, `package nova.sami.app`, `minSdk 26`, `targetSdk 35`, `allowBackup=false`, `usesCleartextTraffic=true`; signed v2+v3 with the unchanged `nova-release` certificate (`SHA-256 F5:BB:53:…:F9:8A`); packaged `assets/index.html`, `assets/sw.js` and `res/kt.png` hashes match `dist/` and the native DEX still contains `BackgroundPlaybackService`, `BackgroundPlay`, `AudioFocusManager` and `MediaNotificationActionReceiver`.
+
+### 4.2 Release `11.50.999` checks
+
+- `npm run audit` — **PASSED** (`204` TS/TSX files parsed, 0 syntax errors, 0 unresolved imports, all literal `nova_*` keys registered).
+- `npm run typecheck` — **PASSED** (0 errors).
+- `npm run appmint:build` — **PASSED** (`dist/index.html` `8,076,647` bytes, `dist/sw.js` `7,946` bytes; source/lockfile/meta parity re-verified by `verify-appmint-output.mjs`).
+- `audit:core` — **PASSED** (`60` unique modules, `60` lazy routes, typed navigation events, namespaced storage keys); `audit:nav` — **PASSED** (`60` destinations); `audit:search` — **PASSED**; `audit:reminders` — **PASSED** (`21/21` checks).
+- `test:webview` — **PASSED** (headless Chromium, `boot=4639 ms`, `heap=22.4 MB`, Android WebView UA): onboarding, Home spotlight, query/broken deep links, swipe + slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 App Lock + cooldown, Block Smash/Runner/2048, exam-season modes & web search, KaTeX, YT audio-only playlists, media notification controls, `.ics` alarms and Study visuals. New this release: first-paint splash is awaited from before navigation (the `450 ms` overlay can appear and vanish while the single-file document parses), the full **Now Playing** sheet opens from *Open full player*, hearts `lofi-melody`, **Stop playback & close controls** clears `nova_media_last_track`, the **Liked** tab opens `Liked songs (1)`, the trig infographic renders `y = cos x` from the derivative-cycle button and its θ probe reads `−sin x = −0.87`.
+- `test:ui-all` — **PASSED** (`60/60` routes + BlockSmash + ToolsMode + CyberLab + LifeOSNotes + AppLock + WorldMap + ChessPuzzles + Arcade13 + NexusGauntlet + Settings + MathLab2x2 + CustomizeSecurity + ScrollBack + PythonInput).
+- `test:storage` — **PASSED** (`247` change events incl. durable snapshot, Life OS audio + Subject file round-trip, IDB failure recovery, quota-safe restore, schema `v1–v4` migration, oversized/corrupted rejection and `nova_media_liked` registration).
+- `test:content-audit` — **PASSED** (`1,652` MCQs, `768` short, `436` long, `162` solved, `357` glossary, `346` formulas / `54` techniques, `106` GK + `83` capitals, `114` map places, `154` riddles, `191` events, `303` facts, `173` quotes, `88` books, `80` careers, `180` cyber, `128` psych, `42` virtues/vices, `69` legal myths, `47` ethic scenarios, `34` universities, `43` aid items, `50` verses, `46` hadith, `38` duas, `97` vocab, `14` speed phases, `14` vedic, `14` ICS chapters, `42` writing templates, `18` learning paths, `140` Urdu dict, `921` Wordle words, `75` chess puzzles, `40` Python exercises).
+- `test:fbise-accuracy` — **PASSED** (`1,652` MCQs: `1,302` curated-verified (`79%`), `350` heuristic-inferred/unverified, `1` flagged ambiguous sample, `0` structural ambiguity; formative/summative `1138`/`514`; difficulty E/M/H `919`/`713`/`20`).
+- APK `NOVA_11.50.999_Glasiar.apk` — `7,770,067` bytes, SHA-256 `30037E631348BD8087013DD9BB37C8E42D6086C2906854962502C42A8B93811B`; `versionCode 1151002`, `versionName 11.50.999 Glasiar`, `package nova.sami.app`, `minSdk 26`, `targetSdk 35`, `allowBackup=false`, `usesCleartextTraffic=true`; signed v2+v3 (`apksigner verify`: v2 `true`, v3 `true`, 1 signer) with the unchanged `nova-release` certificate (`SHA-256 F5:BB:53:…:F9:8A`). Entry-level diff vs `11.50.998`: only `AndroidManifest.xml`, `assets/index.html` and `assets/sw.js` changed — `classes.dex` is byte-identical (SHA-256 `af76211e…8cdd68`, `BackgroundPlaybackService`/`BackgroundPlay`/`AudioFocusManager`/`MediaNotificationActionReceiver`/`ReminderReceiver` present, audio-focus patch `12 11 1e 04 0f 01` at `0x22977c`), and `resources.arsc` + `res/kt.png` are byte-identical. Packaged `assets/index.html` (SHA-256 `b35f2549…`) and `assets/sw.js` (SHA-256 `b729d742…`) match `dist/`.
 
 All checks below ran in `Nova/nova/` via `npm run verify` after final `v11.50` edits:
 - `npm run audit` (`audit-project.mjs`) — **PASSED** (`197` TS/TSX files parsed, 0 syntax errors, 0 unresolved imports, all `nova_*` keys registered).

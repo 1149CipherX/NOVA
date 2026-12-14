@@ -1,4 +1,4 @@
-import { BatteryCharging, BellRing, BookOpen, Compass, Cpu, Eye, FlaskConical, Hand, HardDrive, Layers, Lock, Pencil, Plus, RotateCcw, ShieldCheck, Sliders, Sparkles, Smartphone, Timer, Volume2, VolumeX, Zap } from 'lucide-react';
+import { BatteryCharging, BellRing, BookOpen, Compass, Cpu, Eye, FlaskConical, Hand, HardDrive, Heart, Layers, Lock, Music2, Pencil, Plus, RotateCcw, ShieldCheck, Sigma, Sliders, Sparkles, Smartphone, Timer, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { applySettings, capturePreRestoreSnapshot, DEFAULT_EXPERIMENTAL, getSettings, restoreExactSnapshot, type ExperimentalPrefs, type NovaSettings, type PreRestoreSnapshot } from '@/lib/storage';
 import { detectAndroidCapabilities } from '@/lib/androidBridge';
@@ -56,7 +56,7 @@ export function SettingsExperimentsSection({
       defaultOpen={defaultOpen}
     >
       <p className="mb-2.5 text-[10px] leading-relaxed text-[var(--muted)]">
-        Opt-in experimental workflow upgrades &amp; Android app integrations. All 29 toggles run locally with zero network overhead.
+        Opt-in experimental workflow upgrades &amp; Android app integrations. All 34 toggles run locally with zero network overhead.
       </p>
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -274,6 +274,41 @@ export function SettingsExperimentsSection({
               <span className="text-[9.5px] text-[var(--muted)]">Gentle 25-minute eye-rest reminder while revising in Study, Formula Vault, Labs &amp; Exam Hall</span>
             </div>
             <Toggle checked={!!exp.pomodoroMicroBreak} onChange={v => updateExp({ pomodoroMicroBreak: v })} label="20-20-20 Eye and Posture Break Reminder" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Music2 size={12} className="text-[var(--accent-2)]" /> NOVA Music Home &amp; Full Now Playing</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Shows YouTube Music-style quick shelves (Songs, Movies, Liked) and the full-screen Now Playing sheet</span>
+            </div>
+            <Toggle checked={exp.musicImmersivePlayer !== false} onChange={v => updateExp({ musicImmersivePlayer: v })} label="NOVA Music Home and Full Now Playing" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Layers size={12} className="text-[var(--accent-2)]" /> Up Next Queue Shelf</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Lists the upcoming tracks inside the full Now Playing player for one-tap jumping</span>
+            </div>
+            <Toggle checked={exp.musicQueueShelf !== false} onChange={v => updateExp({ musicQueueShelf: v })} label="Up Next Queue Shelf" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Heart size={12} className="text-[#f43f5e]" /> Artwork Ambient Glow &amp; Equaliser</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Animated equaliser bars and slowly rotating album glow while music plays</span>
+            </div>
+            <Toggle checked={exp.musicArtworkGlow !== false} onChange={v => updateExp({ musicArtworkGlow: v })} label="Artwork Ambient Glow and Equaliser" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Sigma size={12} className="text-[var(--accent-2)]" /> Trig Derivative Sign Colours</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Green = positive derivative, rose = negative (cos, cot, csc) on the Formula Vault infographic</span>
+            </div>
+            <Toggle checked={exp.formulaSignColors !== false} onChange={v => updateExp({ formulaSignColors: v })} label="Trig Derivative Sign Colours" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><ZoomIn size={12} className="text-[var(--accent-2)]" /> Zoom Visual Formula Infographics</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Adds a 1-tap Enlarge / Fit toggle on the trig derivative graph for small phone screens</span>
+            </div>
+            <Toggle checked={exp.studyVisualZoom !== false} onChange={v => updateExp({ studyVisualZoom: v })} label="Zoom Visual Formula Infographics" />
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
             <div>

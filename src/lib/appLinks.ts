@@ -45,6 +45,7 @@ export const LINK_LOCATIONS: NovaAppLocation[] = [
   loc('media', 'local', 'Media Player · Offline library', 'Songs, movies and lectures on this phone', 'Player'),
   loc('media', 'songs', 'Media Player · Songs', 'Songs only, always starting at 0:00', 'Player'),
   loc('media', 'other', 'Media Player · Movies & lectures', 'Long-form media that resumes where you left', 'Player'),
+  loc('media', 'liked', 'Media Player · Liked songs', 'One-tap queue of your hearted tracks', 'Player'),
   loc('media', 'playlists', 'Media Player · Playlists', 'Create, rename and play offline playlists', 'Player'),
   loc('media', 'recaps', 'Media Player · Recaps', 'Weekly, monthly and yearly listening recaps', 'Player'),
   loc('media', 'most-played', 'Media Player · Most played', 'Your most-played songs and artists', 'Player'),

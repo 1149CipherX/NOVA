@@ -52,13 +52,14 @@ try {
 
   // 1. Fresh user -> First-run Onboarding + Startup Loading Screen + Cold-Start Telemetry + Graphical Quick Dock
   const navStart = Date.now();
+  // Register the splash waiters BEFORE navigating: the 450 ms startup overlay can
+  // appear and vanish while the single-file document is still parsing to DCL.
+  const splashShown = page.getByText(/NOVA ✦ Starting Up/i).waitFor({ timeout: 15000 });
+  const nativeBootGone = page.waitForSelector('#boot', { state: 'detached', timeout: 15000 });
   await page.goto('http://127.0.0.1:4599/', { waitUntil: 'domcontentloaded' });
-  await Promise.all([
-    page.waitForSelector('#boot', { state: 'detached', timeout: 8000 }),
-    page.getByText(/NOVA ✦ Starting Up/i).waitFor({ timeout: 5000 }),
-  ]);
+  await Promise.all([splashShown, nativeBootGone]);
   const bootMs = Date.now() - navStart;
-  await page.getByText(/NOVA ✦ Starting Up/i).waitFor({ state: 'detached', timeout: 5000 });
+  await page.getByText(/NOVA ✦ Starting Up/i).waitFor({ state: 'detached', timeout: 10000 });
   const heapMb = await page.evaluate(() => {
     const used = performance?.memory?.usedJSHeapSize;
     return typeof used === 'number' ? Math.round((used / (1024 * 1024)) * 10) / 10 : null;
@@ -557,6 +558,15 @@ try {
   await page.getByRole('button', { name: /Cover-Up Triangles/i }).click();
   await page.getByText(/Cover-Up Triangle Method/i).waitFor({ timeout: 3000 });
 
+  // Trigonometric-derivatives infographic: real sin/cos plot, slope probe, six rules
+  await page.getByText(/^TRIGONOMETRIC DERIVATIVES$/i).waitFor({ timeout: 4000 });
+  await page.getByLabel(/Probe angle theta/i).waitFor({ timeout: 3000 });
+  await page.getByText(/All six derivative rules/i).first().waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: /cos x → −sin x/i }).click();
+  await page.getByText(/y = cos x/i).first().waitFor({ timeout: 3000 });
+  // At the default probe θ = π/3, the slope of y = cos x must read −sin(60°) = −0.87
+  await page.getByText(/slope\s*−sin x\s*=\s*−0\.87/i).first().waitFor({ timeout: 3000 });
+
   // Dedicated Purpose Vault ("SamiNova1149") in Python Lab + Universal Search, zero-trace history isolation & intact save restore
   await page.evaluate(() => {
     localStorage.setItem('nova_last_open', JSON.stringify([
@@ -771,6 +781,32 @@ try {
   const otherFilterText = await page.evaluate(() => document.body.innerText);
   assert.ok(otherFilterText.includes('space-movie-part1') && !otherFilterText.includes('lofi-melody'), 'Movies & Other filter leaked song track');
   await page.getByRole('button', { name: /^All \(\d+\)/i }).first().click();
+
+  // NOVA Music shelf + full-screen Now Playing sheet + Liked Songs queue.
+  // Seed a paused restored track (no audio decode needed) for the sheet.
+  await page.evaluate(() => {
+    const meta = JSON.parse(localStorage.getItem('nova_media_meta') || '[]');
+    const song = meta.find(t => t.name.includes('lofi-melody'));
+    if (song) localStorage.setItem('nova_media_last_track', JSON.stringify({ id: song.id, time: 12, duration: 180, rate: 1 }));
+  });
+  await page.reload();
+  await page.waitForSelector('#boot', { state: 'detached', timeout: 8000 });
+  await page.evaluate(() => { location.hash = 'media'; });
+  await page.getByText(/Offline Songs, Movies & Other Media/i).waitFor({ timeout: 5000 });
+  await page.getByText('NOVA Music', { exact: true }).first().waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: 'Open full player' }).click();
+  const nowPlaying = page.getByRole('dialog', { name: 'Now playing' });
+  await nowPlaying.waitFor({ timeout: 4000 });
+  await nowPlaying.getByText(/Up next/i).first().waitFor({ timeout: 3000 });
+  await nowPlaying.getByRole('button', { name: /Like lofi-melody/i }).click();
+  await nowPlaying.getByRole('button', { name: /Stop playback & close controls/i }).click();
+  await nowPlaying.getByRole('button', { name: /Close now playing/i }).click();
+  await page.getByRole('dialog', { name: 'Now playing' }).waitFor({ state: 'detached', timeout: 3000 });
+  assert.equal(await page.evaluate(() => localStorage.getItem('nova_media_last_track')), null, 'Stopping the player must clear the restored last track');
+  await page.locator('[data-tab="liked"]').click();
+  await page.getByText(/Liked songs \(1\)/i).waitFor({ timeout: 3000 });
+  assert.equal(await page.locator('[data-tab="liked"]').getAttribute('aria-pressed'), 'true', 'Liked tab did not activate');
+  await page.locator('[data-tab="library"]').click();
 
   // HSSC-II Class 12 exam & visual system checks across GraphExplainer, PhysicsLab, FormulaVault, EnglishLab & ExamPrep
   await page.evaluate(() => { location.hash = 'graphexplainer'; });

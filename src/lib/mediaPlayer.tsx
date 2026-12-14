@@ -608,6 +608,36 @@ export function assignTrackPlaylist(id: string, playlist: string | undefined): v
   emit();
 }
 
+/** Liked Songs — a lightweight persistent favourites list (max 500 ids). */
+export function getLikedTrackIds(): string[] {
+  const ids = lsGet<string[]>('nova_media_liked', []);
+  if (!Array.isArray(ids)) return [];
+  const known = new Set(getTracks().map(t => t.id));
+  return ids.filter(id => typeof id === 'string' && known.has(id));
+}
+
+export function isTrackLiked(id: string): boolean {
+  return getLikedTrackIds().includes(id);
+}
+
+export function toggleLikedTrack(id: string): boolean {
+  const cur = lsGet<string[]>('nova_media_liked', []).filter(x => typeof x === 'string');
+  const wasLiked = cur.includes(id);
+  const next = wasLiked ? cur.filter(x => x !== id) : [id, ...cur].slice(0, 500);
+  lsSet('nova_media_liked', next);
+  emit();
+  return !wasLiked;
+}
+
+/** Next tracks the active queue will play, in order (wraps like the engine's repeat-all). */
+export function getUpNextTracks(limit = 8): TrackMeta[] {
+  const list = engine.getQueueTracks();
+  if (list.length < 2) return [];
+  const idx = list.findIndex(t => t.id === engine.currentId);
+  const ordered = idx >= 0 ? [...list.slice(idx + 1), ...list.slice(0, idx)] : list;
+  return ordered.slice(0, limit);
+}
+
 const OTHER_MEDIA_PATTERN = /\b(movie|film|cinema|series|season|episode|ep\s*\d+|lecture|class|lesson|chapter|podcast|audiobook|course|sermon|khutbah|tilawat|quran|surah|naat|documentary|webinar|tutorial|seminar|part\s*\d+|speech|interview|trailer)\b/i;
 
 export function inferTrackCategory(fileOrName: string | File, kind: 'audio' | 'video'): TrackCategory {
@@ -1240,6 +1270,11 @@ class MediaEngine {
     const all = getTracks();
     const q = this.activeQueue;
     if (!q || q === '__all__') return all;
+    if (q === '__liked__') {
+      const liked = new Set(getLikedTrackIds());
+      const only = all.filter(t => liked.has(t.id));
+      return only.length > 0 ? only : all;
+    }
     if (q === 'song' || q === 'other') return all.filter(t => resolveTrackCategory(t) === q);
     if (q === 'audio' || q === 'video') return all.filter(t => t.kind === q);
     const matching = all.filter(t => t.playlist === q);
