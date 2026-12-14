@@ -1,7 +1,7 @@
 # AGENTS.md — NOVA Project Guide & Changelog (v11.50)
 
 **Project:** NOVA (`nova-offline-hub`) — Private, offline-first HSSC-II (FBISE ICS) study & personal productivity super-app  
-**Current Version:** `v11.50` (`package.json`: `11.50.0`; current APK `11.50.996 Glasiar`)  
+**Current Version:** `v11.50` (`package.json`: `11.50.0`; current APK `11.50.997 Glasiar`)  
 **Repository:** `https://github.com/1149CipherX/NOVA` · Single-file build output: `dist/index.html`  
 **Updated:** 2026-12-14
 
@@ -358,6 +358,12 @@
 - **Forged-history clamping:** `sanitizeHistory()` normalises restored `nova_nexus_history` values (`best` capped at the round length, `rounds` at 1,000,000, non-finite values rejected), so a hand-edited backup cannot display impossible scores or progress.
 - **Accessibility and input (`src/components/ui.tsx`, `NexusGauntlet.tsx`):** Shared `<Progress />` is now a labelled `progressbar` with `aria-valuemin/max/now`; the Nexus play screen moves focus to each new prompt, announces answer feedback via `aria-live`, labels options A–D, and supports `1–4` / `A–D` plus `Enter`/`Space` keyboard play. Correct answers award `+2 XP` immediately so abandoning a round never erases earned progress, while “Misses to Review” deduplicates against the existing flashcard deck.
 - **Regression coverage (`scripts/nexus-quiz-smoke.mjs`, `package.json`):** Added `npm run test:nexus`, which builds 40 seeded rounds and asserts exact round size, unique prompts, valid unambiguous answers, no duplicate/blank options, no country-capital self-answers, cross-section diversity, Review-compatible subjects, and history clamping (`400` generated questions).
+
+### 2.22 Native Background Playback Service & Release `11.50.997`
+
+- **Native media service ported from the `manus` artifact:** Replaced the shell's `MediaKeepAliveService` with `BackgroundPlaybackService`, `BackgroundPlay`, `AudioFocusManager` and the existing `MediaNotificationActionReceiver`. The service hosts an ongoing media notification with Previous / Play-Pause / Next / Stop actions, a `MediaSessionCompat` transport session, a partial wake lock while playing, audio-focus gain/duck/loss handling, and `START_STICKY` recovery.
+- **Existing WebView bridge is now backed by native code:** `mediaPlayer.tsx` already registers `window.__novaMediaNotificationAction` and calls `Android.showMediaNotification(json)` / `clearMediaNotification()`. The new service consumes those `play`/`pause`/`previous`/`next`/`stop` callbacks through `MainActivity.dispatchMediaNotificationAction`, including a persisted pending-action path for cold starts from the notification shade.
+- **Hybrid APK build:** Packed the native `classes.dex`, `resources.arsc` (including `drawable/ic_notification`) and manifest from the background-playback APK with the `11.50.996` web bundle, service worker and 512 px `res/kt.png` launcher icon. Manifest patched to `versionCode 1151000` / `11.50.997 Glasiar`, `allowBackup=false`, cleartext preserved; signed v2+v3 with the same certificate. Verified: `resources.arsc (OK)`, `assets/index.html` / `sw.js` / icon hashes match `11.50.996`, and the DEX contains `BackgroundPlaybackService`, `BackgroundPlay`, `AudioFocusManager` and `MediaNotificationActionReceiver`.
 
 ---
 
