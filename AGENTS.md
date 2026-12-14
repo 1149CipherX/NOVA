@@ -1,9 +1,9 @@
 # AGENTS.md — NOVA Project Guide & Changelog (v11.50)
 
 **Project:** NOVA (`nova-offline-hub`) — Private, offline-first HSSC-II (FBISE ICS) study & personal productivity super-app  
-**Current Version:** `v11.50` (`package.json`: `11.50.0`)  
+**Current Version:** `v11.50` (`package.json`: `11.50.0`; current APK `11.50.996 Glasiar`)  
 **Repository:** `https://github.com/1149CipherX/NOVA` · Single-file build output: `dist/index.html`  
-**Updated:** 2026-11-28
+**Updated:** 2026-12-14
 
 ---
 
@@ -350,6 +350,14 @@
 - **Accurate 2P resign copy (`src/modules/Chess.tsx`):** Pass-and-play resignations now name the side that resigned (`White resigned.` / `Black resigned.`) instead of the solo-mode `You resigned.`
 - **Solved pill shows the move actually played (`src/modules/Chess.tsx`):** The success chip reports the SAN of the mating move the user found, not the canonical bank solution (they can differ when a puzzle has more than one mate).
 - **Partial puzzle imports are reported (`src/modules/Chess.tsx`):** When some lines import and others fail validation, NOVA now toasts `Imported N · M skipped` with the first error instead of silently discarding the warnings while navigating back to the arena.
+
+### 2.21 Nexus Gauntlet Round Integrity, Accessibility & Release `11.50.996`
+
+- **Deterministic, deduplicated round builder (`src/lib/nexusQuiz.ts`, `src/modules/NexusGauntlet.tsx`):** Extracted question generation out of the screen component into a pure library with a seeded PRNG, cross-source prompt normalisation/deduplication, round-robin subject/continent/category interleaving, and a guaranteed 10-question fill. A round can no longer repeat a prompt, and stable seeds make the round reproducible while it is on screen.
+- **Answer and option sanitisation:** Subject, GK, atlas and glossary questions now pass through one `uniqueOptions()` gate that drops blank/duplicate choices and rejects questions with fewer than two usable options or an unlocatable correct answer. Capital questions skip places whose capital equals the country name (e.g. Singapore), and term/quote/fact pools degrade gracefully when a dataset is missing topics or clean authors.
+- **Forged-history clamping:** `sanitizeHistory()` normalises restored `nova_nexus_history` values (`best` capped at the round length, `rounds` at 1,000,000, non-finite values rejected), so a hand-edited backup cannot display impossible scores or progress.
+- **Accessibility and input (`src/components/ui.tsx`, `NexusGauntlet.tsx`):** Shared `<Progress />` is now a labelled `progressbar` with `aria-valuemin/max/now`; the Nexus play screen moves focus to each new prompt, announces answer feedback via `aria-live`, labels options A–D, and supports `1–4` / `A–D` plus `Enter`/`Space` keyboard play. Correct answers award `+2 XP` immediately so abandoning a round never erases earned progress, while “Misses to Review” deduplicates against the existing flashcard deck.
+- **Regression coverage (`scripts/nexus-quiz-smoke.mjs`, `package.json`):** Added `npm run test:nexus`, which builds 40 seeded rounds and asserts exact round size, unique prompts, valid unambiguous answers, no duplicate/blank options, no country-capital self-answers, cross-section diversity, Review-compatible subjects, and history clamping (`400` generated questions).
 
 ---
 

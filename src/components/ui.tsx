@@ -143,10 +143,18 @@ export function Chip({ children, tone = 'muted', className }: { children: ReactN
   return <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[.08em]', tones[tone], className)}>{children}</span>;
 }
 
-export function Progress({ value, className, color }: { value: number; className?: string; color?: string }) {
+export function Progress({ value, className, color, label }: { value: number; className?: string; color?: string; label?: string }) {
+  const percent = Math.min(100, Math.max(0, (Number.isFinite(value) ? value : 0) * 100));
   return (
-    <div className={cn('h-1.5 w-full overflow-hidden rounded-full bg-white/[.06]', className)}>
-      <div className="grad h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.min(100, Math.max(0, value * 100))}%`, background: color }} />
+    <div
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(percent)}
+      aria-label={label ?? 'Progress'}
+      className={cn('h-1.5 w-full overflow-hidden rounded-full bg-white/[.06]', className)}
+    >
+      <div className="grad h-full rounded-full transition-[width] duration-500" style={{ width: `${percent}%`, background: color }} />
     </div>
   );
 }

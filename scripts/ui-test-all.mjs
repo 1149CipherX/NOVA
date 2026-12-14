@@ -329,8 +329,31 @@ try {
   const setAllText = await page.evaluate(() => document.body.innerText);
   assert.ok(/Customize Modes & Collect Modules/i.test(setAllText) && /App Lock (?:Barrier )?& Privacy/i.test(setAllText) && /Experimental Lab/i.test(setAllText), 'Settings missing Customize Modes, App Lock, or Experimental Lab accordion');
 
+  // Interactive check: Nexus Gauntlet round, ARIA progress and keyboard advance
+  await page.evaluate(() => { location.hash = 'nexus'; });
+  await page.waitForTimeout(300);
+  const nexusIdle = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Nexus Gauntlet/i.test(nexusIdle) && /Enter the Nexus/i.test(nexusIdle), 'Nexus Gauntlet landing screen missing');
+  await page.getByRole('button', { name: /Enter the Nexus/i }).click();
+  await page.waitForTimeout(200);
+  const nexusPlay = await page.evaluate(() => ({
+    text: document.body.innerText,
+    now: Number(document.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')),
+    options: document.querySelectorAll('[role="group"][aria-label="Answer options"] button').length,
+  }));
+  assert.ok(/Q 1 \/ 10/.test(nexusPlay.text), 'Nexus Gauntlet did not start a 10-question round');
+  assert.ok(nexusPlay.options >= 2, `Nexus question exposed ${nexusPlay.options} option(s)`);
+  assert.ok(nexusPlay.now >= 0 && nexusPlay.now <= 100, `Nexus progressbar aria-valuenow out of range: ${nexusPlay.now}`);
+  await page.locator('[role="group"][aria-label="Answer options"] button').first().click();
+  await page.waitForTimeout(150);
+  const nexusAnswered = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Correct · \+2 XP|Not quite/.test(nexusAnswered), 'Nexus answer feedback missing after selecting an option');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+  assert.ok(/Q 2 \/ 10/.test(await page.evaluate(() => document.body.innerText)), 'Nexus Enter shortcut did not advance to question 2');
+
   assert.equal(errors.length, 0, `Runtime errors detected:\n${errors.join('\n')}`);
-  console.log(`UI route & interaction sweep passed: ${ids.length}/${ids.length} routes + BlockSmash + ToolsMode + CyberLab + LifeOSNotes + AppLock + WorldMap + ChessPuzzles + Arcade13 + Settings(v11.50/Focus/Quota) + MathLab2x2 + CustomizeSecurity + ScrollBack + PythonInput clean.`);
+  console.log(`UI route & interaction sweep passed: ${ids.length}/${ids.length} routes + BlockSmash + ToolsMode + CyberLab + LifeOSNotes + AppLock + WorldMap + ChessPuzzles + Arcade13 + NexusGauntlet + Settings(v11.50/Focus/Quota) + MathLab2x2 + CustomizeSecurity + ScrollBack + PythonInput clean.`);
 } finally {
   await browser?.close();
   server.close();

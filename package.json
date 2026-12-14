@@ -13,6 +13,7 @@
     "appmint:zip": "npm run appmint:build && node scripts/package-appmint-zip.mjs",
     "typecheck": "tsc --noEmit",
     "test:chess": "node scripts/chess-smoke.mjs",
+    "test:nexus": "node scripts/nexus-quiz-smoke.mjs",
     "test:storage": "node scripts/storage-smoke.mjs",
     "test:study": "node scripts/study-content-smoke.mjs",
     "test:study-f": "node scripts/study-bank-f-smoke.mjs",
