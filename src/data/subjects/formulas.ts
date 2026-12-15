@@ -450,3 +450,5 @@ pushFormulasUnique([...X16_FORMULAS, ...X18_FORMULAS]);
 // HSSC-II electromagnetism and calculus entries are retained deliberately.
 import { X19_FORMULAS } from '../expansions/expansionV1154Nexus';
 pushFormulasUnique(X19_FORMULAS);
+import { X20_FORMULAS } from '../expansions/expansionV1160Atlas';
+pushFormulasUnique(X20_FORMULAS);

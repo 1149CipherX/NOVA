@@ -249,3 +249,44 @@ SQL_EXAMPLES.push(
   "SELECT section, AVG(marks) AS avg_m FROM students GROUP BY section HAVING AVG(marks) > 75",
   "SELECT s.name, s.marks FROM students s ORDER BY s.marks DESC LIMIT 5",
 );
+
+VOCAB.push(
+  ...[
+    { w: 'ephemeral', m: 'lasting for a very short time', ex: 'Social media hype is ephemeral compared with solid skills.' },
+    { w: 'ubiquitous', m: 'present or found everywhere', ex: 'Smartphones have become ubiquitous in classrooms.' },
+    { w: 'ameliorate', m: 'improve a bad situation', ex: 'Solar pumps ameliorate summer irrigation shortages.' },
+    { w: 'cogent', m: 'clear, logical, and convincing', ex: 'She wrote a cogent essay backed by statistics.' },
+    { w: 'discrepancy', m: 'unexpected difference between two facts', ex: 'Check the ledger for any numerical discrepancy.' },
+    { w: 'exemplify', m: 'serve as a clear example of', ex: 'Edhi’s life continues to exemplify selfless service.' },
+    { w: 'intricate', m: 'very detailed and complicated', ex: 'Multan blue tiles feature intricate geometric motifs.' },
+    { w: 'pervasive', m: 'spreading widely throughout an area or group', ex: 'Misinformation can become pervasive without source checks.' },
+    { w: 'tenuous', m: 'very weak or slight', ex: 'Without experimental proof, the link remains tenuous.' },
+    { w: 'vindicate', m: 'clear from blame or prove right later', ex: 'Measured data eventually vindicated her hypothesis.' },
+    { w: 'acumen', m: 'keen insight and quick judgment', ex: 'Strong mathematical acumen helps decode word problems fast.' },
+    { w: 'benevolence', m: 'well-meaning kindness and generosity', ex: 'Public libraries thrive on civic benevolence.' },
+  ].filter(v => !VOCAB.some(y => y.w.toLowerCase() === v.w.toLowerCase())),
+);
+
+VEDIC.push(
+  ...[
+    { name: 'Multiply near 100 (Nikhilam)', how: 'Find deficits from 100, subtract crosswise for the left digits and multiply deficits for the right two digits.', example: '96 × 97 → (96−3)=93 | (4×3)=12 → 9312' },
+    { name: 'Square any 2-digit number', how: 'Use (a+b)²: compute a² | 2ab | b² cleanly from right to left with carry.', example: '43² → 16 | 24 | 09 → 1849' },
+    { name: 'Divide fast by 5', how: 'Double the number and shift the decimal point one place left.', example: '234 ÷ 5 = 468 ÷ 10 = 46.8' },
+    { name: 'Multiply by 25 fast', how: 'Divide by 4 and multiply by 100 (or shift two zeroes).', example: '36 × 25 = (36 ÷ 4) × 100 = 900' },
+  ].filter(v => !VEDIC.some(y => y.name.toLowerCase() === v.name.toLowerCase())),
+);
+
+SPEED_PHASES.push({
+  id: 13,
+  name: 'Near-100 products & fast ÷5',
+  lesson: ['Nikhilam base 100: 96×97 = (96−3)12 = 9312.', 'Divide by 5 mentally: double and divide by 10.', 'Multiply by 25: divide multiple of 4 by 4 and attach two zeros.'],
+  gen: (lvl) => {
+    const r = rng(Date.now() % 100000 + lvl * 139 + Math.floor(Math.random() * 1e6));
+    if (Math.random() < 0.5) {
+      const a = 91 + ri(r, 0, 8), b = 91 + ri(r, 0, 8);
+      return { q: `${a} × ${b}`, a: a * b };
+    }
+    const k = ri(r, 3, lvl < 2 ? 20 : 45) * 4;
+    return { q: `${k} × 25`, a: k * 25 };
+  },
+});

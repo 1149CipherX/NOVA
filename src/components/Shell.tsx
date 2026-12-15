@@ -307,7 +307,7 @@ export function Shell({
         onTouchStart={onTouchStartSwipe}
         onTouchEnd={onTouchEndSwipe}
         className={cn(
-          'relative z-10 overflow-x-hidden pb-[calc(8rem+env(safe-area-inset-bottom))]',
+          'relative z-10 overflow-x-clip pb-[calc(8rem+env(safe-area-inset-bottom))]',
           settings.purposeLock ? 'pt-[calc(104px+env(safe-area-inset-top))]' : 'pt-[calc(138px+env(safe-area-inset-top))]',
         )}
       >

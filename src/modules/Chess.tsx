@@ -1,6 +1,6 @@
 import {
   ArrowLeft, ArrowUpDown, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Cpu, Crown,
-  Download, Flag, Grid3X3, Lightbulb, Palette, Play, Plus, RotateCcw, Settings, Sparkles,
+  Download, Flag, Lightbulb, Palette, Play, Plus, RotateCcw, Settings,
   Swords, Trash2, Upload, Users, Volume2, VolumeX,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
@@ -8,8 +8,8 @@ import { createPortal } from 'react-dom';
 import {
   aiMoveAdaptive, CHESS_BOARD_THEMES, CHESS_HIGHLIGHT_STYLES, CHESS_OPENINGS, CHESS_PIECE_STYLES,
   CHESS_TACTIC_GUIDES, chessRankTitle, computeCapturesAndExtra, DEFAULT_CHESS_PREFS, fromFen,
-  gameStatus, getPuzzle, initialState, kingSq, legalMoves, makeMove, parseImportedPuzzles,
-  parseSanLike, PUZZLE_COUNT, SAMPLE_IMPORT_FENS, sqName, toFen,
+  gameStatus, initialState, kingSq, legalMoves, makeMove, parseImportedPuzzles,
+  parseSanLike, sqName, toFen,
   toSan, updateElo, validateFenStrict, type ChessPrefs, type ChessState, type CustomPuzzle, type Move,
 } from '@/lib/chess';
 import { addXp } from '@/lib/xp';
@@ -277,7 +277,6 @@ export default function Chess({ onBack, target }: ModuleProps) {
     if (patch.boardTheme) setStats({ ...stats, theme: patch.boardTheme });
   };
 
-  const [done, setDone] = useLocalState<number[]>('nova_puzzles_done', []);
   const [customPuzzles, setCustomPuzzles] = useLocalState<CustomPuzzle[]>('nova_chess_custom_puzzles', []);
   const [unrated, setUnrated] = useLocalState('nova_chess_unrated', false);
 
@@ -307,16 +306,9 @@ export default function Chess({ onBack, target }: ModuleProps) {
   const [fenDraft, setFenDraft] = useState('');
   const [tacticIdx, setTacticIdx] = useState(() => hashStr(dayKey()) % CHESS_TACTIC_GUIDES.length);
 
-  // Puzzles state
-  const [puzzleSource, setPuzzleSource] = useState<'builtin' | 'custom'>('builtin');
-  const [puzzleDiffFilter, setPuzzleDiffFilter] = useState<'all' | 'easy' | 'medium' | 'hard'>('all');
-  const [puzzleIdx, setPuzzleIdx] = useState<number>(() => {
-    const firstOpen = [...Array(PUZZLE_COUNT)].findIndex((_, i) => !done.includes(i));
-    return firstOpen >= 0 ? firstOpen : 0;
-  });
+  // User-uploaded custom positions & puzzles state (built-in puzzle bank removed per user flow)
   const [customIdx, setCustomIdx] = useState(0);
   const [puzzleStreak, setPuzzleStreak] = useState(0);
-  const [importOpen, setImportOpen] = useState(false);
   const [importDraft, setImportDraft] = useState('');
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [puzzleMsg, setPuzzleMsg] = useState<string | null>(null);
@@ -325,53 +317,39 @@ export default function Chess({ onBack, target }: ModuleProps) {
   const [puzzlePlayedState, setPuzzlePlayedState] = useState<ChessState | null>(null);
 
   useEffect(() => {
-    if (target === 'puzzles') setScreen('puzzles');
-  }, [target]);
+    if (target === 'puzzles') setScreen(customPuzzles.length ? 'puzzles' : 'puzzle-library');
+  }, [target, customPuzzles.length]);
 
-  const builtInPuzzle = getPuzzle(puzzleIdx);
-  const activeCustom = puzzleSource === 'custom' && customPuzzles.length > 0
+  const activeCustom = customPuzzles.length > 0
     ? customPuzzles[((customIdx % customPuzzles.length) + customPuzzles.length) % customPuzzles.length]
     : null;
 
   const activePuzzle = useMemo(() => {
-    if (activeCustom) {
-      const st = fromFen(activeCustom.fen);
-      const sol = parseSanLike(st, activeCustom.solutionSan) ?? legalMoves(st)[0];
-      return {
-        idx: ((customIdx % customPuzzles.length) + customPuzzles.length) % customPuzzles.length,
-        total: customPuzzles.length,
-        difficulty: activeCustom.difficulty,
-        fen: activeCustom.fen,
-        solution: sol,
-        san: activeCustom.solutionSan,
-        theme: activeCustom.theme,
-        state: st,
-        isCustom: true,
-        customId: activeCustom.id,
-      };
-    }
+    if (!activeCustom) return null;
+    const st = fromFen(activeCustom.fen);
+    const sol = activeCustom.solutionSan ? parseSanLike(st, activeCustom.solutionSan) : null;
     return {
-      idx: builtInPuzzle.id,
-      total: PUZZLE_COUNT,
-      difficulty: builtInPuzzle.difficulty,
-      fen: builtInPuzzle.fen,
-      solution: builtInPuzzle.solution,
-      san: builtInPuzzle.san,
-      theme: builtInPuzzle.theme,
-      state: fromFen(builtInPuzzle.fen),
-      isCustom: false,
-      customId: null as string | null,
+      idx: ((customIdx % customPuzzles.length) + customPuzzles.length) % customPuzzles.length,
+      total: customPuzzles.length,
+      difficulty: activeCustom.difficulty,
+      fen: activeCustom.fen,
+      solution: sol,
+      san: activeCustom.solutionSan,
+      theme: activeCustom.theme,
+      state: st,
+      isCustom: true,
+      customId: activeCustom.id,
     };
-  }, [activeCustom, builtInPuzzle, customIdx, customPuzzles.length]);
+  }, [activeCustom, customIdx, customPuzzles.length]);
 
   const aiSide = playerSide === 'w' ? 'b' : 'w';
   const aiPreset = AI_PRESETS.find(a => a.id === prefs.aiDifficulty) ?? AI_PRESETS[0];
   const aiTargetElo = aiPreset.elo > 0 ? aiPreset.elo : elo;
   const playCaptures = useMemo(() => computeCapturesAndExtra(state.board, matchRefBoard), [state.board, matchRefBoard]);
-  const currentPuzzleBoard = puzzlePlayedState?.board ?? activePuzzle.state.board;
+  const currentPuzzleBoard = puzzlePlayedState?.board ?? activePuzzle?.state.board ?? state.board;
   const puzzleCaptures = useMemo(
-    () => computeCapturesAndExtra(currentPuzzleBoard, activePuzzle.state.board),
-    [currentPuzzleBoard, activePuzzle.state.board],
+    () => computeCapturesAndExtra(currentPuzzleBoard, activePuzzle?.state.board),
+    [currentPuzzleBoard, activePuzzle],
   );
 
   const resetPuzzleUi = () => {
@@ -389,10 +367,8 @@ export default function Chess({ onBack, target }: ModuleProps) {
   }, []);
 
   const loadPuzzle = (nextIdx: number) => {
-    if (puzzleSource === 'custom' && customPuzzles.length > 0) {
+    if (customPuzzles.length > 0) {
       setCustomIdx(((nextIdx % customPuzzles.length) + customPuzzles.length) % customPuzzles.length);
-    } else {
-      setPuzzleIdx(((nextIdx % PUZZLE_COUNT) + PUZZLE_COUNT) % PUZZLE_COUNT);
     }
     resetPuzzleUi();
   };
@@ -528,7 +504,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
   };
 
   const tryPuzzleMove = (m: Move) => {
-    if (puzzleMsg === 'solved') return;
+    if (!activePuzzle || puzzleMsg === 'solved') return;
     if (puzzleMsgTimerRef.current !== null) {
       window.clearTimeout(puzzleMsgTimerRef.current);
       puzzleMsgTimerRef.current = null;
@@ -537,24 +513,19 @@ export default function Chess({ onBack, target }: ModuleProps) {
     const next = makeMove(pState, m);
     const isMate = gameStatus(next) === 'checkmate';
     const matchesTarget = activePuzzle.solution && m.from === activePuzzle.solution.from && m.to === activePuzzle.solution.to && m.promo === activePuzzle.solution.promo;
-    if (isMate || matchesTarget) {
+    if (isMate || matchesTarget || !activePuzzle.solution) {
       setPuzzleMsg('solved');
       setPuzzleSolvedSan(toSan(pState, m));
       setPuzzleLastMove(m);
       setPuzzlePlayedState(next);
       setPuzzleStreak(s => s + 1);
       if (prefs.confirmSound) playChime('win');
-      if (!activePuzzle.isCustom && !done.includes(activePuzzle.idx)) {
-        setDone([...done, activePuzzle.idx]);
-        addXp(activePuzzle.difficulty === 'hard' ? 40 : activePuzzle.difficulty === 'medium' ? 30 : 20, 'Chess puzzle');
-      } else if (activePuzzle.isCustom) {
-        addXp(15, 'Imported chess puzzle');
-      }
+      addXp(15, 'Custom chess position');
       window.dispatchEvent(new CustomEvent('nova:confetti'));
       haptic(25);
     } else {
       setPuzzleStreak(0);
-      setPuzzleMsg(`Not "${toSan(pState, m)}" — find the mate`);
+      setPuzzleMsg(`Not "${toSan(pState, m)}" — try again`);
       haptic(40);
       puzzleMsgTimerRef.current = window.setTimeout(() => {
         puzzleMsgTimerRef.current = null;
@@ -563,32 +534,69 @@ export default function Chess({ onBack, target }: ModuleProps) {
     }
   };
 
-  const handleImportSubmit = () => {
-    const { puzzles, errors } = parseImportedPuzzles(importDraft);
-    setImportErrors(errors);
-    if (!puzzles.length) {
-      toast('No valid puzzles parsed', { body: errors[0] ?? 'Check FEN formatting.' });
+  const extractCustomEntries = (rawInput: string): { items: CustomPuzzle[]; errs: string[] } => {
+    const trimmed = rawInput.trim();
+    if (!trimmed) return { items: [], errs: ['Paste FEN lines, JSON, or upload a .fen/.pgn/.json file first.'] };
+    // Extract [FEN "..."] from PGN headers if present
+    const pgnMatch = trimmed.match(/\[FEN\s+"([^"]+)"\]/i);
+    const normalizedInput = pgnMatch ? pgnMatch[1] : trimmed;
+    const parsed = parseImportedPuzzles(normalizedInput);
+    const collected = [...parsed.puzzles];
+    const errs: string[] = [];
+    // Also allow pure sandbox FEN positions without mate-in-1 when entered as lines
+    if (!normalizedInput.startsWith('[') && !normalizedInput.startsWith('{')) {
+      const lines = normalizedInput.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && !l.startsWith('//'));
+      lines.forEach((line, idx) => {
+        const [fenPart, themePart, solPart, diffPart] = line.split('|').map(x => x.trim());
+        const v = validateFenStrict(fenPart);
+        if (!v.ok || !v.fen) {
+          errs.push(`Line ${idx + 1}: ${v.error ?? 'Invalid FEN'}`);
+          return;
+        }
+        if (collected.some(c => c.fen === v.fen)) return;
+        const cleanDiff: 'easy' | 'medium' | 'hard' = diffPart === 'hard' ? 'hard' : diffPart === 'easy' ? 'easy' : 'medium';
+        collected.push({
+          id: `pos_${Date.now().toString(36)}_${idx}`,
+          fen: v.fen,
+          difficulty: cleanDiff,
+          theme: (themePart || 'Uploaded Position').slice(0, 60),
+          solutionSan: solPart ? solPart.slice(0, 20) : '',
+          importedAt: new Date().toISOString(),
+        });
+      });
+    } else if (!collected.length) {
+      errs.push(...parsed.errors);
+    }
+    return { items: collected, errs };
+  };
+
+  const handleImportSubmit = (playImmediately = false) => {
+    const { items, errs } = extractCustomEntries(importDraft);
+    setImportErrors(errs);
+    if (!items.length) {
+      toast('Could not parse input', { body: errs[0] ?? 'Check FEN / JSON formatting.' });
+      return;
+    }
+    if (playImmediately) {
+      startMatch(false, items[0].fen);
       return;
     }
     const existingFens = new Set(customPuzzles.map(c => c.fen));
-    const unique = puzzles.filter(p => !existingFens.has(p.fen));
+    const unique = items.filter(p => !existingFens.has(p.fen));
     if (!unique.length) {
-      toast('All pasted puzzles are already imported');
+      const idx = customPuzzles.findIndex(c => c.fen === items[0].fen);
+      setCustomIdx(Math.max(0, idx));
+      resetPuzzleUi();
+      setScreen('puzzles');
       return;
     }
     const merged = [...customPuzzles, ...unique];
     setCustomPuzzles(merged);
-    setPuzzleSource('custom');
     setCustomIdx(merged.length - unique.length);
     setImportDraft('');
-    if (!errors.length) setImportOpen(false);
     resetPuzzleUi();
     playChime('ok');
-    if (errors.length) {
-      toast(`Imported ${unique.length} · ${errors.length} skipped`, { body: errors[0] });
-    } else {
-      toast(`Imported ${unique.length} puzzle${unique.length === 1 ? '' : 's'}`);
-    }
+    toast(`Loaded ${unique.length} position${unique.length === 1 ? '' : 's'}`);
     setScreen('puzzles');
   };
 
@@ -608,11 +616,11 @@ export default function Chess({ onBack, target }: ModuleProps) {
   const arenaBounds = useArenaBounds(screen === 'play' || screen === 'puzzles');
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // 1 & 2. CLEAN, ZERO-SCROLL ACTIVE ARENA FOR PLAY & PUZZLES
+  // 1 & 2. CLEAN, ZERO-SCROLL ACTIVE ARENA FOR PLAY & CUSTOM POSITIONS
   // ═══════════════════════════════════════════════════════════════════════════
-  if (screen === 'play' || screen === 'puzzles') {
-    const isPuzzle = screen === 'puzzles';
-    const effectiveFlipped = isPuzzle ? activePuzzle.state.turn === 'b' : flipped;
+  if (screen === 'play' || (screen === 'puzzles' && activePuzzle)) {
+    const isPuzzle = screen === 'puzzles' && !!activePuzzle;
+    const effectiveFlipped = isPuzzle && activePuzzle ? activePuzzle.state.turn === 'b' : flipped;
     const topIsBlack = !effectiveFlipped;
     const capStats = isPuzzle ? puzzleCaptures : playCaptures;
 
@@ -624,22 +632,22 @@ export default function Chess({ onBack, target }: ModuleProps) {
     const topExtra = topSide === 'w' ? capStats.extraW : capStats.extraB;
     const botExtra = botSide === 'w' ? capStats.extraW : capStats.extraB;
 
-    const topLabel = isPuzzle
-      ? `Puzzle #${activePuzzle.idx + 1}/${activePuzzle.total} · ${activePuzzle.difficulty}`
+    const topLabel = isPuzzle && activePuzzle
+      ? `Position #${activePuzzle.idx + 1}/${activePuzzle.total} · ${activePuzzle.difficulty}`
       : twoPlayer
         ? (topSide === 'w' ? 'Friend · White' : 'Friend · Black')
         : (topSide === aiSide ? `${aiPreset.label} (${aiTargetElo})` : `You (${elo})`);
 
-    const botLabel = isPuzzle
-      ? `${activePuzzle.state.turn === 'w' ? 'White' : 'Black'} to mate`
+    const botLabel = isPuzzle && activePuzzle
+      ? `${activePuzzle.state.turn === 'w' ? 'White' : 'Black'} to move`
       : twoPlayer
         ? (botSide === 'w' ? 'You · White' : 'Friend · Black')
         : (botSide === playerSide ? `You (${elo})` : `${aiPreset.label} (${aiTargetElo})`);
 
-    const topTurn = isPuzzle
+    const topTurn = isPuzzle && activePuzzle
       ? activePuzzle.state.turn === topSide && puzzleMsg !== 'solved'
       : !gameOver && state.turn === topSide;
-    const botTurn = isPuzzle
+    const botTurn = isPuzzle && activePuzzle
       ? activePuzzle.state.turn === botSide && puzzleMsg !== 'solved'
       : !gameOver && state.turn === botSide;
 
@@ -651,7 +659,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
       >
         <PlayerStrip
           label={topLabel}
-          sub={isPuzzle ? (activePuzzle.theme ?? 'Find mate in 1') : thinking && state.turn === aiSide ? 'Thinking…' : undefined}
+          sub={isPuzzle && activePuzzle ? (activePuzzle.theme || 'Uploaded position') : thinking && state.turn === aiSide ? 'Thinking…' : undefined}
           active={topTurn}
           side={topSide}
           capturedPieces={topCapPieces}
@@ -663,7 +671,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
         />
 
         <div className="relative my-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden" style={{ minHeight: 'min(88vw, 41vh, 336px)' }}>
-          {isPuzzle ? (
+          {isPuzzle && activePuzzle ? (
             <ChessBoard
               state={puzzlePlayedState ?? activePuzzle.state}
               onPlay={tryPuzzleMove}
@@ -701,7 +709,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
             </div>
           )}
 
-          {isPuzzle && puzzleMsg && (
+          {isPuzzle && activePuzzle && puzzleMsg && (
             <div
               className={cn(
                 'pointer-events-none absolute bottom-2 left-1/2 z-20 -translate-x-1/2 rounded-full px-3 py-1 text-[10.5px] font-bold shadow-lg',
@@ -710,14 +718,14 @@ export default function Chess({ onBack, target }: ModuleProps) {
                   : 'bg-black/85 text-[var(--warn)] border border-[var(--warn)]/40',
               )}
             >
-              {puzzleMsg === 'solved' ? `✓ Solved · ${puzzleSolvedSan ?? activePuzzle.san}` : puzzleMsg}
+              {puzzleMsg === 'solved' ? `✓ Played · ${puzzleSolvedSan ?? activePuzzle.san}` : puzzleMsg}
             </div>
           )}
         </div>
 
         <PlayerStrip
           label={botLabel}
-          sub={isPuzzle ? (puzzleStreak > 0 ? `${puzzleStreak} streak` : `${done.length}/${PUZZLE_COUNT} solved`) : (unrated && !twoPlayer ? 'Unrated' : undefined)}
+          sub={isPuzzle && activePuzzle ? (puzzleStreak > 0 ? `${puzzleStreak} streak` : `${activePuzzle.san ? `Target move active` : 'Free interact'} · ${customPuzzles.length} loaded`) : (unrated && !twoPlayer ? 'Unrated' : undefined)}
           active={botTurn}
           side={botSide}
           capturedPieces={botCapPieces}
@@ -752,31 +760,35 @@ export default function Chess({ onBack, target }: ModuleProps) {
               <Flag size={12} /> {gameOver ? 'Again' : 'Resign'}
             </Btn>
           </div>
-        ) : (
+        ) : activePuzzle && (
           <div className="mt-1 flex items-center gap-1.5">
             <Btn small onClick={() => setScreen('menu')} ariaLabel="Back to Chess menu"><ArrowLeft size={12} /> Menu</Btn>
-            <Btn small onClick={() => loadPuzzle(activePuzzle.idx - 1)} ariaLabel="Previous puzzle"><ChevronLeft size={13} /></Btn>
-            <Btn small onClick={() => setScreen('puzzle-library')} ariaLabel="Open puzzle list"><Grid3X3 size={12} /> #{activePuzzle.idx + 1}</Btn>
-            <Btn
-              small
-              variant="soft"
-              onClick={() => {
-                if (puzzleMsg === 'solved') loadPuzzle(activePuzzle.idx);
-                else if (activePuzzle.solution) {
-                  // Cancel a pending wrong-move toast so it cannot wipe the hint.
-                  if (puzzleMsgTimerRef.current !== null) {
-                    window.clearTimeout(puzzleMsgTimerRef.current);
-                    puzzleMsgTimerRef.current = null;
+            <Btn small onClick={() => loadPuzzle(activePuzzle.idx - 1)} ariaLabel="Previous position"><ChevronLeft size={13} /></Btn>
+            <Btn small onClick={() => setScreen('puzzle-library')} ariaLabel="Upload or manage positions"><Upload size={12} /> Lab</Btn>
+            <Btn small variant="soft" onClick={() => startMatch(false, activePuzzle.fen)}><Play size={12} /> vs AI</Btn>
+            {activePuzzle.solution ? (
+              <Btn
+                small
+                variant="grad"
+                className="flex-1"
+                onClick={() => {
+                  if (puzzleMsg === 'solved') loadPuzzle(activePuzzle.idx);
+                  else if (activePuzzle.solution) {
+                    if (puzzleMsgTimerRef.current !== null) {
+                      window.clearTimeout(puzzleMsgTimerRef.current);
+                      puzzleMsgTimerRef.current = null;
+                    }
+                    setPuzzleMsg(`Hint: ${sqName(activePuzzle.solution.from)} → ${sqName(activePuzzle.solution.to)}`);
                   }
-                  setPuzzleMsg(`Hint: ${sqName(activePuzzle.solution.from)} → ${sqName(activePuzzle.solution.to)}`);
-                }
-              }}
-            >
-              <Lightbulb size={12} /> {puzzleMsg === 'solved' ? 'Retry' : 'Hint'}
-            </Btn>
-            <Btn small variant="grad" className="flex-1" onClick={() => loadPuzzle(activePuzzle.idx + 1)}>
-              Next <ChevronRight size={12} />
-            </Btn>
+                }}
+              >
+                <Lightbulb size={12} /> {puzzleMsg === 'solved' ? 'Reset' : 'Hint'}
+              </Btn>
+            ) : (
+              <Btn small variant="grad" className="flex-1" onClick={() => loadPuzzle(activePuzzle.idx + 1)}>
+                Next <ChevronRight size={12} />
+              </Btn>
+            )}
           </div>
         )}
       </div>,
@@ -806,9 +818,9 @@ export default function Chess({ onBack, target }: ModuleProps) {
               <div className="grid h-6 w-6 place-items-center" style={{ background: activeTheme.light }}><ChessPieceSvg piece="k" pieceStyle={activePiece} sizeClass="h-4 w-4" /></div>
             </div>
           </div>
-          <Progress value={PUZZLE_COUNT ? done.length / PUZZLE_COUNT : 0} className="mt-3" />
+          <Progress value={Math.min(1, stats.w / Math.max(10, stats.w + stats.l + stats.d))} className="mt-3" />
           <div className="mt-1.5 flex justify-between text-[9.5px] text-[var(--muted)]">
-            <span>Tactical Mates Solved: <b className="text-[var(--ink)]">{done.length}/{PUZZLE_COUNT}</b></span>
+            <span>Custom Positions Loaded: <b className="text-[var(--ink)]">{customPuzzles.length}</b></span>
             <span>{activeTheme.name} · {activePiece.name}</span>
           </div>
         </div>
@@ -830,15 +842,15 @@ export default function Chess({ onBack, target }: ModuleProps) {
 
           <button
             type="button"
-            onClick={() => { if (puzzleMsg === 'solved') resetPuzzleUi(); setScreen('puzzles'); }}
+            onClick={() => { if (puzzleMsg === 'solved') resetPuzzleUi(); setScreen('puzzle-library'); }}
             className="bento bento-tile flex min-h-[112px] flex-col justify-between p-3.5 text-left"
           >
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-md">
-              <Sparkles size={18} />
+              <Upload size={18} />
             </span>
             <div>
-              <p className="text-[14px] font-bold">Puzzles <span className="text-[11px] font-semibold text-[var(--accent-2)]">{done.length}/{PUZZLE_COUNT}</span></p>
-              <p className="mt-0.5 text-[9.5px] text-[var(--muted)]">Mate-in-1 tactical drills &amp; streak</p>
+              <p className="text-[14px] font-bold">Position Lab <span className="text-[11px] font-semibold text-[var(--accent-2)]">{customPuzzles.length}</span></p>
+              <p className="mt-0.5 text-[9.5px] text-[var(--muted)]">Upload FEN / JSON / PGN to interact</p>
             </div>
           </button>
 
@@ -877,7 +889,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
           </Btn>
         )}
 
-        <Section title="Puzzle Library & Grandmaster Tips" className="mt-3" right={<button type="button" onClick={() => setScreen('puzzle-library')} className="text-[10px] font-bold text-[var(--accent-2)]">Browse {PUZZLE_COUNT}+</button>}>
+        <Section title="Custom FEN / JSON Position Lab" className="mt-3" right={<button type="button" onClick={() => setScreen('puzzle-library')} className="text-[10px] font-bold text-[var(--accent-2)]">Open Input</button>}>
           <div className="bento p-3">
             <div className="flex items-center justify-between gap-2">
               <Chip tone="accent">{dailyTip.badge}</Chip>
@@ -886,7 +898,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
             <p className="mt-1.5 text-[12px] font-bold">{dailyTip.title}</p>
             <p className="mt-0.5 text-[10px] leading-relaxed text-[var(--muted)]">{dailyTip.tip}</p>
             <div className="mt-2.5 flex gap-2">
-              <Btn small variant="soft" className="flex-1" onClick={() => setScreen('puzzle-library')}><Grid3X3 size={12} /> All Puzzles &amp; Import</Btn>
+              <Btn small variant="soft" className="flex-1" onClick={() => setScreen('puzzle-library')}><Upload size={12} /> Upload Position / FEN</Btn>
               <Btn small className="flex-1" onClick={() => setScreen('settings')}><BookOpen size={12} /> Rules &amp; Scoring</Btn>
             </div>
           </div>
@@ -1004,116 +1016,75 @@ export default function Chess({ onBack, target }: ModuleProps) {
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // 5. PUZZLE LIBRARY & IMPORTER
+  // 5. CUSTOM POSITION & PUZZLE UPLOAD LAB (NO BUILT-IN PUZZLES)
   // ═══════════════════════════════════════════════════════════════════════════
-  if (screen === 'puzzle-library') {
-    const filteredBuiltins = [...Array(PUZZLE_COUNT)]
-      .map((_, i) => getPuzzle(i))
-      .filter(p => puzzleDiffFilter === 'all' || p.difficulty === puzzleDiffFilter);
+  if (screen === 'puzzle-library' || (screen === 'puzzles' && !activePuzzle)) {
     return (
-      <ModuleShell title="Puzzle Library" sub={`${done.length}/${PUZZLE_COUNT} built-in · ${customPuzzles.length} imported`} onBack={() => setScreen('puzzles')} backLabel="Back to puzzles" icon={<Grid3X3 size={17} />}>
-        <div className="mb-3 flex flex-wrap gap-1.5">
-          <Btn small variant="grad" onClick={() => setScreen('puzzles')}><Play size={12} /> Solve Current (#{activePuzzle.idx + 1})</Btn>
-          <Btn small variant="soft" onClick={() => setImportOpen(o => !o)}><Plus size={12} /> Import FEN / JSON</Btn>
+      <ModuleShell title="Custom Position Lab" sub={`${customPuzzles.length} uploaded · FEN / JSON / PGN format`} onBack={() => setScreen('menu')} backLabel="Back to Chess menu" icon={<Upload size={17} />}>
+        <div className="bento-hero mb-3 space-y-2.5 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="micro text-[var(--accent-2)]">Upload Your Own Board or Challenge</p>
+              <h2 className="text-[14px] font-bold">Paste or upload FEN, JSON, or PGN</h2>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-white/[.05] px-2.5 py-1.5 text-[10px] font-bold text-[var(--accent-2)]">
+              <Upload size={12} /> Upload File
+              <input type="file" accept=".json,.fen,.pgn,.txt" className="hidden" onChange={onPuzzleFile} />
+            </label>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[.03] p-2.5 font-mono text-[9.5px] leading-relaxed text-[var(--muted)]">
+            <p className="font-sans text-[10px] font-semibold text-[var(--ink)]">Supported formats:</p>
+            <p className="mt-0.5">1. FEN line: <span className="text-[var(--accent-2)]">r1bqkb1r/... w KQkq - 0 1 | Title | Qxf7# | easy</span></p>
+            <p>2. JSON array: <span className="text-[var(--accent-2)]">[{`{"fen":"...","theme":"Study","solution":"Qh5#"}`}]</span></p>
+            <p>3. Plain FEN / PGN <span className="text-[var(--accent-2)]">[FEN "..."]</span> to play or analyze interactively</p>
+          </div>
+          <textarea
+            value={importDraft}
+            onChange={e => setImportDraft(e.target.value)}
+            rows={4}
+            placeholder={'Paste FEN, JSON, or PGN here...\nExample: 6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1 | Back Rank | Re8# | easy'}
+            aria-label="Paste FEN, JSON, or PGN chess positions"
+            className="field font-mono text-[10.5px]"
+          />
+          {importErrors.length > 0 && <p className="text-[9.5px] text-[var(--warn)]">{importErrors[0]}</p>}
+          <div className="flex flex-wrap gap-1.5">
+            <Btn small variant="grad" onClick={() => handleImportSubmit(false)}><Plus size={12} /> Load to Lab</Btn>
+            <Btn small variant="soft" onClick={() => handleImportSubmit(true)}><Play size={12} /> Play First vs AI</Btn>
+            {customPuzzles.length > 0 && (
+              <Btn small onClick={() => download('nova-chess-positions.json', JSON.stringify(customPuzzles, null, 2), 'application/json')}>
+                <Download size={12} /> Export
+              </Btn>
+            )}
+          </div>
         </div>
 
-        {importOpen && (
-          <div className="bento mb-3 space-y-2 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-bold text-[var(--accent-2)]">Import Custom Puzzles</p>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => setImportDraft(SAMPLE_IMPORT_FENS)} className="text-[9.5px] font-bold text-[var(--accent-2)] hover:underline">Sample pack</button>
-                <label className="inline-flex cursor-pointer items-center gap-1 text-[9.5px] font-bold text-[var(--muted)]">
-                  <Upload size={10} /> File
-                  <input type="file" accept=".json,.fen,.txt" className="hidden" onChange={onPuzzleFile} />
-                </label>
-              </div>
+        <Section title={`Your Uploaded Positions (${customPuzzles.length})`} right={activePuzzle && <Btn small variant="grad" onClick={() => setScreen('puzzles')}><Play size={11} /> Interact</Btn>}>
+          {customPuzzles.length === 0 ? (
+            <div className="bento p-4 text-center text-[11px] text-[var(--muted)]">
+              No custom positions uploaded yet. Paste a FEN, JSON array, or upload a `.fen`/`.pgn`/`.json` file above to interact with it on the board.
             </div>
-            <textarea
-              value={importDraft}
-              onChange={e => setImportDraft(e.target.value)}
-              rows={3}
-              placeholder="Paste FEN lines or JSON puzzle pack"
-              aria-label="Paste FEN or JSON chess puzzles"
-              className="field font-mono text-[10px]"
-            />
-            {importErrors.length > 0 && <p className="text-[9.5px] text-[var(--warn)]">{importErrors[0]}</p>}
-            <div className="flex flex-wrap gap-1.5">
-              <Btn small variant="grad" onClick={handleImportSubmit}><Plus size={11} /> Import Now</Btn>
-              {customPuzzles.length > 0 && (
-                <Btn small onClick={() => download('nova-chess-puzzles.json', JSON.stringify(customPuzzles, null, 2), 'application/json')}>
-                  <Download size={11} /> Export
-                </Btn>
-              )}
-              <Btn small onClick={() => setImportOpen(false)}>Close</Btn>
+          ) : (
+            <div className="space-y-1.5">
+              {customPuzzles.map((cp, idx) => (
+                <div key={cp.id} className="bento flex items-center justify-between gap-2 p-2.5">
+                  <button type="button" onClick={() => { setCustomIdx(idx); resetPuzzleUi(); setScreen('puzzles'); }} className="min-w-0 flex-1 text-left">
+                    <p className="truncate text-[11.5px] font-bold">#{idx + 1} · {cp.theme}</p>
+                    <p className="truncate text-[9.5px] text-[var(--muted)]">{cp.solutionSan ? `Target: ${cp.solutionSan} · ` : 'Free Play · '}{cp.difficulty}</p>
+                  </button>
+                  <Btn small onClick={() => startMatch(false, cp.fen)}><Play size={11} /> AI</Btn>
+                  <button
+                    type="button"
+                    aria-label="Delete uploaded position"
+                    onClick={() => setCustomPuzzles(customPuzzles.filter(x => x.id !== cp.id))}
+                    className="p-1.5 text-[var(--muted)]"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
             </div>
-          </div>
-        )}
-
-        <div className="mb-2 flex flex-wrap gap-1">
-          {(['all', 'easy', 'medium', 'hard'] as const).map(d => (
-            <button
-              key={d}
-              type="button"
-              onClick={() => { setPuzzleSource('builtin'); setPuzzleDiffFilter(d); }}
-              className={cn('rounded-full border px-2.5 py-1 text-[9.5px] font-bold capitalize', puzzleSource === 'builtin' && puzzleDiffFilter === d ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
-            >
-              {d} ({d === 'all' ? PUZZLE_COUNT : [...Array(PUZZLE_COUNT)].filter((_, i) => getPuzzle(i).difficulty === d).length})
-            </button>
-          ))}
-          {customPuzzles.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setPuzzleSource('custom')}
-              className={cn('rounded-full border px-2.5 py-1 text-[9.5px] font-bold', puzzleSource === 'custom' ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
-            >
-              Imported ({customPuzzles.length})
-            </button>
           )}
-        </div>
-
-        {puzzleSource === 'custom' ? (
-          <div className="space-y-1.5">
-            {customPuzzles.map((cp, idx) => (
-              <div key={cp.id} className="bento flex items-center justify-between gap-2 p-2.5">
-                <button type="button" onClick={() => { setCustomIdx(idx); resetPuzzleUi(); setScreen('puzzles'); }} className="min-w-0 flex-1 text-left">
-                  <p className="truncate text-[11px] font-bold">#{idx + 1} · {cp.theme}</p>
-                  <p className="text-[9px] text-[var(--muted)]">{cp.difficulty} · Solution: {cp.solutionSan}</p>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Delete imported puzzle"
-                  onClick={() => {
-                    const next = customPuzzles.filter(x => x.id !== cp.id);
-                    setCustomPuzzles(next);
-                    if (!next.length) setPuzzleSource('builtin');
-                  }}
-                  className="p-1.5 text-[var(--muted)]"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-5 gap-1.5">
-            {filteredBuiltins.map(p => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => { setPuzzleSource('builtin'); loadPuzzle(p.id); setScreen('puzzles'); }}
-                aria-label={`Puzzle ${p.id + 1}: ${p.theme ?? p.difficulty}`}
-                className={cn(
-                  'flex flex-col items-center justify-center rounded-xl border py-2 text-center',
-                  p.id === puzzleIdx ? 'grad border-transparent text-white' : done.includes(p.id) ? 'border-[var(--ok)]/50 bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] text-[var(--ok)]' : 'bento bento-tile',
-                )}
-              >
-                <span className="text-[11px] font-bold">{done.includes(p.id) ? `✓ ${p.id + 1}` : `#${p.id + 1}`}</span>
-                <span className="text-[8px] opacity-75 capitalize">{p.difficulty}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        </Section>
       </ModuleShell>
     );
   }
@@ -1289,7 +1260,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
       <Section title="FEN / PGN & Career Data" className="mt-3">
         <div className="bento space-y-2 p-3">
           <p className="text-[10px] text-[var(--muted)]">
-            Career: <b>{elo} ELO</b> ({rankTitle}) · {stats.w}W / {stats.l}L / {stats.d}D · Puzzles: {done.length}/{PUZZLE_COUNT}
+            Career: <b>{elo} ELO</b> ({rankTitle}) · {stats.w}W / {stats.l}L / {stats.d}D · Custom positions: {customPuzzles.length}
           </p>
           <input
             value={fenDraft}

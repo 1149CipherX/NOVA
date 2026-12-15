@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import { isPrivateHostUrl } from './net';
 
 export const MAX_TEXT_RESPONSE_BYTES = 10 * 1024 * 1024;
-export const MAX_MEDIA_DOWNLOAD_BYTES = 80 * 1024 * 1024;
+export const MAX_MEDIA_DOWNLOAD_BYTES = 256 * 1024 * 1024;
 
 export type NetProviderId =
   | 'wikipedia'

@@ -1,12 +1,14 @@
 import { Compass, Flag, Globe, HelpCircle, Leaf, MapPin, Navigation, PawPrint, RotateCcw, Ruler, Search, Sparkles, Trees } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { projectPoint, WORLD_CONTINENTS, WORLD_PLACES, WORLD_REGIONS, type PlaceKind, type WorldPlace, type WorldRegionId } from '@/data/knowledge/worldMap';
+import { ALL_WORLD_COUNTRIES, countryFlagEmoji } from '@/data/knowledge/worldCountries';
 import { WORLD_FLAGS, WORLD_NATURE, type NatureKind, type WorldFlagSpec, type WorldNatureEntry } from '@/data/knowledge/worldFlags';
+import { getSettings } from '@/lib/storage';
 import { addXp } from '@/lib/xp';
 import { haptic, hashStr, seededShuffle } from '@/lib/utils';
 import { Btn, Chip, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 
-type MapTab = 'atlas' | 'flags' | 'distance' | 'quiz';
+type MapTab = 'atlas' | 'countries' | 'flags' | 'distance' | 'quiz';
 type AtlasLayer = 'geo' | 'nature';
 type PinMarker = { id: string; name: string; sub: string; lat: number; lon: number; color: string };
 
@@ -229,6 +231,11 @@ export default function WorldMap({ onBack, onNavigate }: ModuleProps) {
     explored: ['pakistan'],
     bestQuiz: 0,
   });
+
+  // All-countries directory state
+  const [countryQuery, setCountryQuery] = useState('');
+  const [countryCont, setCountryCont] = useState<string>('All');
+  const fullAtlas = getSettings().experimental?.countryAtlasFull !== false;
 
   // Distance & interactive map zoom state
   const [mapZoom, setMapZoom] = useState<1 | 1.6 | 2.5>(1);
@@ -472,6 +479,7 @@ export default function WorldMap({ onBack, onNavigate }: ModuleProps) {
       <Tabs
         tabs={[
           { id: 'atlas', label: 'Map & Habitats' },
+          ...(fullAtlas ? [{ id: 'countries' as const, label: `Countries (${ALL_WORLD_COUNTRIES.length})` }] : []),
           { id: 'flags', label: `Flags (${WORLD_FLAGS.length})` },
           { id: 'distance', label: 'Distance' },
           { id: 'quiz', label: 'Map Quiz' },
@@ -479,6 +487,58 @@ export default function WorldMap({ onBack, onNavigate }: ModuleProps) {
         active={tab}
         onChange={setTab}
       />
+
+      {tab === 'countries' && fullAtlas && (() => {
+        const conts = ['All', 'Asia', 'Europe', 'Africa', 'North America', 'South America', 'Oceania'];
+        const cq = countryQuery.trim().toLowerCase();
+        const rows = ALL_WORLD_COUNTRIES.filter(c =>
+          (countryCont === 'All' || c.continent.includes(countryCont)) &&
+          (!cq || `${c.name} ${c.capital} ${c.currency} ${c.iso2} ${c.continent}`.toLowerCase().includes(cq)),
+        );
+        return (
+          <div className="space-y-2.5">
+            <div className="bento-hero flex items-center justify-between gap-2 p-3">
+              <div>
+                <p className="micro text-[var(--accent-2)]">Complete UN + Sovereign Directory</p>
+                <p className="text-[13.5px] font-bold">{rows.length} / {ALL_WORLD_COUNTRIES.length} Sovereign Nations</p>
+              </div>
+              <Chip tone="ok">195 Complete</Chip>
+            </div>
+            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[.03] px-3 py-1">
+              <Search size={14} className="shrink-0 text-[var(--muted)]" />
+              <input value={countryQuery} onChange={e => setCountryQuery(e.target.value)} placeholder="Search any country, capital, currency, ISO…" aria-label="Search all world countries" className="w-full bg-transparent py-1.5 text-[11.5px] outline-none" />
+            </div>
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
+              {conts.map(ct => (
+                <button key={ct} type="button" onClick={() => setCountryCont(ct)} className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-semibold ${countryCont === ct ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]'}`}>{ct}</button>
+              ))}
+            </div>
+            <div className="space-y-1.5">
+              {rows.map(c => {
+                const place = WORLD_PLACES.find(p => p.name.toLowerCase() === c.name.toLowerCase() || p.id === `country-${c.iso2.toLowerCase()}`);
+                return (
+                  <div key={c.iso2} className="bento flex items-center justify-between gap-2.5 p-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="text-[22px] leading-none" aria-hidden>{countryFlagEmoji(c.iso2)}</span>
+                      <div className="min-w-0">
+                        <p className="truncate text-[12px] font-bold">{c.name} <span className="font-mono text-[9.5px] text-[var(--muted)]">({c.iso2})</span></p>
+                        <p className="truncate text-[10px] text-[var(--accent-2)]">Capital: {c.capital} · {c.currency}</p>
+                        <p className="font-mono text-[9px] text-[var(--muted)]">{c.continent} · {c.lat.toFixed(1)}°, {c.lon.toFixed(1)}°</p>
+                      </div>
+                    </div>
+                    {place && (
+                      <div className="flex shrink-0 gap-1">
+                        <Btn small onClick={() => { setAtlasLayer('geo'); setSelectedId(place.id); setRegion(c.region); setMapZoom(1.6); setTab('atlas'); haptic(6); }}><MapPin size={11} /> Pin</Btn>
+                        <Btn small onClick={() => { setPointAId('pakistan'); setPointBId(place.id); setTab('distance'); }}><Ruler size={11} /></Btn>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {tab === 'atlas' && (
         <>

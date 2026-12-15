@@ -1083,11 +1083,37 @@ export interface NotificationMediaOptions {
 
 type MediaNotificationHandlers = Pick<NotificationMediaOptions, 'onPlay' | 'onPause' | 'onPrev' | 'onNext' | 'onStop'>;
 let activeNotificationHandlers: MediaNotificationHandlers | null = null;
+let focusPausedPlayback = false;
+
+function releaseNativeAudioFocus(): void {
+  try {
+    (window as unknown as { Android?: { abandonMediaAudioFocus?: () => void } }).Android?.abandonMediaAudioFocus?.();
+  } catch { /* bridge optional */ }
+}
 
 function dispatchAndroidMediaAction(action: string): void {
   const act = String(action || '').trim().toLowerCase();
   if (!act) return;
   const h = activeNotificationHandlers;
+  const localHtmlMediaActive = Boolean(engine.el);
+  if (act === 'focus_pause') {
+    // WebView HTML5 <audio>/<video> already responds to native Chromium OS audio focus loss;
+    // ignore focus_pause when local HTML5 media is active so AudioFocusManager cannot self-pause it.
+    if (localHtmlMediaActive) return;
+    if (h?.onPause) {
+      focusPausedPlayback = true;
+      h.onPause();
+    }
+    return;
+  }
+  if (act === 'focus_resume') {
+    if (localHtmlMediaActive || !focusPausedPlayback) return;
+    focusPausedPlayback = false;
+    h?.onPlay?.();
+    return;
+  }
+  focusPausedPlayback = false;
+  if (act === 'play') releaseNativeAudioFocus();
   if (h) {
     if (act === 'play') { h.onPlay?.(); return; }
     if (act === 'pause') { h.onPause?.(); return; }
@@ -1202,12 +1228,13 @@ export function clearMediaSessionControls(): void {
   try {
     const w = window as unknown as {
       AppMint?: { mediaNotification?: (p: unknown) => void };
-      Android?: { clearMediaNotification?: () => void };
+      Android?: { clearMediaNotification?: () => void; abandonMediaAudioFocus?: () => void };
       NovaMediaBridge?: { updateNotification?: (p: unknown) => void };
     };
     w.AppMint?.mediaNotification?.({ state: 'stopped' });
     w.NovaMediaBridge?.updateNotification?.({ state: 'stopped' });
     w.Android?.clearMediaNotification?.();
+    w.Android?.abandonMediaAudioFocus?.();
   } catch { /* ignore */ }
 }
 
@@ -1325,7 +1352,7 @@ class MediaEngine {
       position: this.time,
       duration: this.duration,
       rate: this.rate,
-      onPlay: () => { if (this.el) void this.el.play(); else this.toggle(); },
+      onPlay: () => { releaseNativeAudioFocus(); if (this.el) void this.el.play(); else this.toggle(); },
       onPause: () => { this.el?.pause(); },
       onPrev: () => this.prev(),
       onNext: () => this.next(),
@@ -1427,6 +1454,8 @@ class MediaEngine {
       this.onEnded();
     });
     el.addEventListener('play', () => {
+      releaseNativeAudioFocus();
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nova:local-media-play'));
       this.playing = true;
       this.error = null;
       this.statTick = el.currentTime;
@@ -1514,7 +1543,13 @@ class MediaEngine {
       if (targetId) void this.play(targetId);
       return;
     }
-    if (this.el.paused) void this.el.play(); else this.el.pause();
+    if (this.el.paused) {
+      releaseNativeAudioFocus();
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nova:local-media-play'));
+      void this.el.play();
+    } else {
+      this.el.pause();
+    }
   }
   seek(t: number) {
     const clamped = Math.max(0, this.duration ? Math.min(this.duration, t) : t);

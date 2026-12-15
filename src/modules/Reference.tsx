@@ -1,6 +1,6 @@
 import { ShieldCheck, Scale, Brain, Flame, Check, FlaskConical, Lock, Link2, Terminal, Eye, AlertTriangle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { CYBER, PECA, PSYCH, VIRTUES, VICES, LEGAL_MYTHS, ETHIC_SCENARIOS } from '@/data/knowledge/knowledge';
+import { CYBER, PECA, PSYCH, VIRTUES, VICES, LEGAL_MYTHS, ETHIC_SCENARIOS, ISLAM_LAW } from '@/data/knowledge/knowledge';
 import { CYBER_AUDIT_CHECKS, CYBER_EMERGENCY_PLAYBOOKS, HUMAN_DECODE_SCENARIOS, HUMAN_READING_GUIDES } from '@/data/knowledge/moduleEmpowerPack';
 import { addXp } from '@/lib/xp';
 import { dayKey, hashStr, seededShuffle, sha256Hex, yesterdayKey, haptic, toast } from '@/lib/utils';
@@ -311,12 +311,12 @@ export function CyberHub({ onBack, target }: ModuleProps) {
 
 /* ================= Ethics & Legal ================= */
 export function EthicsLegal({ onBack }: ModuleProps) {
-  const [tab, setTab] = useState<'virtues' | 'myths' | 'scenarios' | 'quiz'>('virtues');
+  const [tab, setTab] = useState<'virtues' | 'myths' | 'scenarios' | 'islamlaw' | 'quiz'>('virtues');
   const [done, setDone] = useLocalState<number[]>('nova_ethics_done', []);
   const [answers, setAnswers] = useState<Record<number, number>>({});
   return (
     <ModuleShell title="Ethics & Legal" sub="Character, clarity, and the law" onBack={onBack} icon={<Scale size={17} />}>
-      <Tabs tabs={[{ id: 'virtues', label: 'Virtues & vices' }, { id: 'myths', label: 'Legal myths' }, { id: 'scenarios', label: `Scenarios ${done.length}/${ETHIC_SCENARIOS.length}` }, { id: 'quiz', label: 'Myth quiz' }]} active={tab} onChange={setTab} />
+      <Tabs tabs={[{ id: 'virtues', label: 'Virtues & vices' }, { id: 'myths', label: 'Legal myths' }, { id: 'scenarios', label: `Scenarios ${done.length}/${ETHIC_SCENARIOS.length}` }, { id: 'islamlaw', label: `Islam & Law (${ISLAM_LAW.length})` }, { id: 'quiz', label: 'Myth quiz' }]} active={tab} onChange={setTab} />
       {tab === 'virtues' && (
         <>
           <Section title="Cultivate">
@@ -329,6 +329,21 @@ export function EthicsLegal({ onBack }: ModuleProps) {
               {VICES.map(v => <div key={v.t} className="bento p-2.5"><p className="text-[11px] font-bold text-[var(--bad)]">{v.t}</p><p className="mt-0.5 text-[9.5px] leading-snug text-[var(--muted)]">{v.d}</p></div>)}
             </div>
           </Section>
+        </>
+      )}
+      {tab === 'islamlaw' && (
+        <>
+          <p className="mb-2 text-[10px] leading-relaxed text-[var(--muted)]">
+            How Islamic guidance and Pakistan’s statutory law treat everyday conduct. Informational study aid — not a fatwa or legal advice.
+          </p>
+          {ISLAM_LAW.map((row, i) => (
+            <div key={i} className="bento mb-2 p-3">
+              <p className="text-[12px] font-bold text-[var(--accent-2)]">{row.topic}</p>
+              <p className="mt-1.5 text-[11px] leading-relaxed"><span className="font-semibold text-[var(--ok)]">Islam · </span>{row.islam}</p>
+              <p className="mt-1 text-[11px] leading-relaxed"><span className="font-semibold text-[var(--accent)]">Pakistan · </span>{row.pakistan}</p>
+              <p className="mt-1.5 text-[9.5px] text-[var(--muted)]">Sources: {row.source}</p>
+            </div>
+          ))}
         </>
       )}
       {tab === 'quiz' && <QuizRound items={LEGAL_MYTHS} make={(m, _i, seed) => makeMcq(`Myth or fact? "${m.myth}" The correct picture is:`, m.fact, LEGAL_MYTHS.map(x => x.fact), seed)} n={8} xpSource="Myth quiz" label="Legal myth-buster" />}

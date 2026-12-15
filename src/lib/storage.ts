@@ -20,7 +20,7 @@ export const ALL_LS_KEYS = [
   'nova_health_goals', 'nova_health_progress', 'nova_habits', 'nova_pomo_stats', 'nova_yt_playlists', 'nova_lingua_progress',
   'nova_chess_elo', 'nova_chess_stats', 'nova_chess_prefs', 'nova_puzzles_done', 'nova_chess_custom_puzzles', 'nova_arcade_best',
   'nova_cyber_streak', 'nova_cyber_last', 'nova_cyber_audit', 'nova_psych_decoded',
-  'nova_python_done', 'nova_python_basics_done', 'nova_python_draft', 'nova_python_snippets', 'nova_python_exercise_drafts', 'nova_speed_mastery',
+  'nova_python_done', 'nova_python_basics_done', 'nova_python_draft', 'nova_python_snippets', 'nova_python_exercise_drafts', 'nova_python_inbox', 'nova_speed_mastery',
   'nova_health_profile', 'nova_graphs_seen',
   'nova_math_drill', 'nova_math_solver_history', 'nova_physics_lab_history', 'nova_formula_best', 'nova_formula_favourites', 'nova_prayer_coords', 'nova_quran_goal',
   'nova_quran_log', 'nova_reader_lib', 'nova_reader_searches', 'nova_vfs', 'nova_arroxy_queue',
@@ -34,7 +34,7 @@ export const ALL_LS_KEYS = [
   'nova_badges_earned', 'nova_chess_unrated', 'nova_daily_quest_history', 'nova_english_daily', 'nova_english_wordbook', 'nova_english_known_words',
   'nova_favs', 'nova_inspire_days', 'nova_inspire_guess_best', 'nova_inspire_saved',
   'nova_learning_paths', 'nova_ludo_level', 'nova_ludo_profile', 'nova_map_pins', 'nova_module_notes', 'nova_mood_log',
-  'nova_riddles_solved', 'nova_runner_pace', 'nova_snake_prefs', 'nova_tetris_ghost', 'nova_tetris_grid',
+  'nova_riddles_solved', 'nova_runner_pace', 'nova_runner_view', 'nova_snake_prefs', 'nova_tetris_ghost', 'nova_tetris_grid',
   'nova_world_news', 'nova_world_news_updated', 'nova_world_weather', 'nova_wiki_history',
   'nova_life_os_v1', 'nova_lifeos_audio_meta', 'nova_app_lock', 'nova_onboarding_done', 'nova_prerestore_meta',
   'nova_typing_stats', 'nova_skills_progress', 'nova_gk_known', 'nova_gk_stats', 'nova_worldmap_stats',
@@ -42,7 +42,7 @@ export const ALL_LS_KEYS = [
   'nova_subject_files', 'nova_earth_custom', 'nova_idb_failed_writes',
   'nova_arroxy_endpoint', 'nova_nudge_prefs', 'nova_nudge_last',
   'nova_usage_history', 'nova_event_triggers', 'nova_media_positions', 'nova_media_last_track', 'nova_media_stats', 'nova_media_liked',
-  'nova_interest_profile', 'nova_streak_shield', 'nova_nexus_history',
+  'nova_interest_profile', 'nova_streak_shield', 'nova_nexus_history', 'nova_live_earth_cache',
 ] as const;
 
 export type IdbLifecycleState = 'healthy' | 'degraded' | 'blocked' | 'quota-exceeded' | 'unavailable';
@@ -59,7 +59,20 @@ const failedIdbHydration = new Map<string, string>();
 let idbLifecycleState: IdbLifecycleState = 'healthy';
 let idbLifecycleError: string | null = null;
 let lastPreRestoreSnapshot: PreRestoreSnapshot | null = null;
-const IDB_OFFLOAD_THRESHOLD_CHARS = 24 * 1024; // ~48 KB UTF-16 threshold per structured key
+const IDB_OFFLOAD_THRESHOLD_CHARS = 16 * 1024; // ~32 KB baseline; lowered under bigStorageMode
+const IDB_BIG_STORAGE_THRESHOLD_CHARS = 4 * 1024; // ~8 KB when bigStorageMode is enabled
+const CORE_SYNCHRONOUS_KEYS = new Set<string>([
+  'nova_settings',
+  'nova_studio_prefs',
+  'nova_applock',
+  'nova_profile',
+  'nova_xp_total',
+  'nova_daily_streak',
+  'nova_last_backup_at',
+  'nova_prerestore_meta',
+  'nova_pending_route',
+  'nova_idb_failed_writes',
+]);
 export const LARGE_DATASET_KEYS = new Set<string>([
   'nova_exam_result',
   'nova_written_practice',
@@ -71,6 +84,27 @@ export const LARGE_DATASET_KEYS = new Set<string>([
   'nova_physics_lab_history',
   'nova_examprep_mistakes',
   'nova_subject_files',
+  // Heavy per-device datasets that would otherwise eat the 5 MiB localStorage cap.
+  // Everything here streams through the IndexedDB dataset store instead.
+  'nova_media_meta',
+  'nova_media_stats',
+  'nova_media_liked',
+  'nova_media_positions',
+  'nova_media_playlists',
+  'nova_yt_playlists',
+  'nova_usage_history',
+  'nova_interest_profile',
+  'nova_reader_lib',
+  'nova_stickies',
+  'nova_map_pins',
+  'nova_chess_custom_puzzles',
+  'nova_python_inbox',
+  'nova_python_basics_done',
+  'nova_skills_progress',
+  'nova_lingua_progress',
+  'nova_ludo_profile',
+  'nova_nexus_history',
+  'nova_study_material_custom',
 ]);
 let idbHooks: {
   onSet?: (key: string, value: unknown) => Promise<boolean> | void;
@@ -344,14 +378,36 @@ export function lsGet<T>(key: string, fallback: T): T {
   catch { return fallback; }
 }
 
+export function isBigStorageEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem('nova_settings');
+    if (!raw) return true;
+    const parsed = JSON.parse(raw) as { experimental?: { bigStorageMode?: boolean } };
+    return parsed?.experimental?.bigStorageMode !== false;
+  } catch {
+    return true;
+  }
+}
+
+export function registerLargeDatasetKey(key: string): void {
+  if (key.startsWith('nova_') && !CORE_SYNCHRONOUS_KEYS.has(key) && !BACKUP_EXCLUDED_KEYS.has(key)) {
+    LARGE_DATASET_KEYS.add(key);
+  }
+}
+
 export function lsSet<T>(key: string, value: T): void {
   const raw = JSON.stringify(value);
+  const bigStorage = isBigStorageEnabled();
+  const threshold = bigStorage ? IDB_BIG_STORAGE_THRESHOLD_CHARS : IDB_OFFLOAD_THRESHOLD_CHARS;
+  if (bigStorage && key.startsWith('nova_') && !CORE_SYNCHRONOUS_KEYS.has(key) && !BACKUP_EXCLUDED_KEYS.has(key) && raw.length > threshold) {
+    LARGE_DATASET_KEYS.add(key);
+  }
   if (LARGE_DATASET_KEYS.has(key) && !hydratedIdbKeys.has(key)) {
     bootTouchedKeys.add(key);
   }
   mem.set(key, raw);
   const canUseIdb = LARGE_DATASET_KEYS.has(key) && !!idbHooks.onSet && idbLifecycleState !== 'unavailable';
-  const shouldOffload = canUseIdb && (raw.length > IDB_OFFLOAD_THRESHOLD_CHARS || offloadedKeys.has(key));
+  const shouldOffload = canUseIdb && (raw.length > threshold || offloadedKeys.has(key));
   try {
     if (shouldOffload) {
       try {
@@ -370,17 +426,27 @@ export function lsSet<T>(key: string, value: T): void {
     }
   } catch (error) {
     const quota = isQuotaError(error);
-    markStorageBlocked(error);
-    mem.set(key, raw);
-    if (quota && !quotaWarned) {
-      quotaWarned = true;
-      window.dispatchEvent(new CustomEvent('nova:toast', {
-        detail: {
-          title: 'Device storage is full',
-          body: 'NOVA kept this change in memory & IndexedDB where active. Export a backup, then clear old media in Settings.',
-          urgency: 'hard',
-        },
-      }));
+    if (quota && !CORE_SYNCHRONOUS_KEYS.has(key) && !BACKUP_EXCLUDED_KEYS.has(key) && !!idbHooks.onSet && idbLifecycleState !== 'unavailable') {
+      LARGE_DATASET_KEYS.add(key);
+      offloadedKeys.add(key);
+      unverifiedOffloadKeys.add(key);
+      mem.set(key, raw);
+      try {
+        localStorage.setItem(key, JSON.stringify({ __novaIdbOffloaded: true, verified: false, bytes: raw.length * 2, updatedAt: new Date().toISOString() }));
+      } catch { /* keep full payload in mem + IndexedDB */ }
+    } else {
+      markStorageBlocked(error);
+      mem.set(key, raw);
+      if (quota && !quotaWarned) {
+        quotaWarned = true;
+        window.dispatchEvent(new CustomEvent('nova:toast', {
+          detail: {
+            title: 'Device storage is full',
+            body: 'NOVA kept this change in memory & IndexedDB where active. Export a backup, then clear old media in Settings.',
+            urgency: 'hard',
+          },
+        }));
+      }
     }
   }
   if (LARGE_DATASET_KEYS.has(key) && idbHooks.onSet) {
@@ -478,6 +544,7 @@ export const BACKUP_EXCLUDED_KEYS = new Set<string>([
   'nova_world_news',
   'nova_world_news_updated',
   'nova_world_weather',
+  'nova_live_earth_cache',
   'nova_pending_route',
   'nova_prerestore_meta',
   'nova_idb_failed_writes',
@@ -843,7 +910,7 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     }
     if (data.nova_settings.experimental !== undefined) {
       if (!isPlainObj(data.nova_settings.experimental)) return 'Invalid experimental flags in settings.';
-      for (const flag of ['swipeNav', 'slideTransitions', 'studyWakeLock', 'smartWeakRadar', 'autoPersistStorage', 'lowPowerMode', 'adaptiveHomeFeed', 'batteryAwareLite', 'readingRuler', 'zenStudyChrome', 'dyslexiaFont', 'compactCards', 'showExamCountdownPill', 'showFloatingFab', 'quietStudyAlerts', 'streakShield', 'adaptiveTiming', 'novaChallenges', 'vibrantCategoryColors', 'largeTouchTargets', 'focusDimInactive', 'smartDailyCourseNudge', 'soundFx', 'privacyScreenGuard', 'nativeStatusBarSync', 'autoQueueWrongMcqs', 'studyScratchpad', 'focusAmbientNoise', 'pomodoroMicroBreak', 'musicImmersivePlayer', 'musicQueueShelf', 'musicArtworkGlow', 'formulaSignColors', 'studyVisualZoom']) {
+      for (const flag of ['swipeNav', 'slideTransitions', 'studyWakeLock', 'smartWeakRadar', 'autoPersistStorage', 'lowPowerMode', 'adaptiveHomeFeed', 'batteryAwareLite', 'readingRuler', 'zenStudyChrome', 'dyslexiaFont', 'compactCards', 'showExamCountdownPill', 'showFloatingFab', 'quietStudyAlerts', 'streakShield', 'adaptiveTiming', 'novaChallenges', 'vibrantCategoryColors', 'largeTouchTargets', 'focusDimInactive', 'smartDailyCourseNudge', 'soundFx', 'privacyScreenGuard', 'nativeStatusBarSync', 'autoQueueWrongMcqs', 'studyScratchpad', 'focusAmbientNoise', 'pomodoroMicroBreak', 'musicImmersivePlayer', 'musicQueueShelf', 'musicArtworkGlow', 'formulaSignColors', 'studyVisualZoom', 'stickyPlayerDeck', 'arcadeNeonGlow', 'worldDeskAutoload', 'liveEarthAutoload', 'tarjumaMemoryGraphs', 'pythonInbox', 'chessPositionLab', 'bigStorageMode', 'booksSummaryPoints', 'countryAtlasFull']) {
         const val = data.nova_settings.experimental[flag];
         if (val !== undefined && typeof val !== 'boolean') return `Invalid experimental.${flag} setting.`;
       }
@@ -1771,6 +1838,16 @@ export interface ExperimentalPrefs {
   musicArtworkGlow?: boolean;     // ambient rotating glow + animated equaliser bars behind artwork
   formulaSignColors?: boolean;    // colour-code positive (green) vs negative (rose) trig derivative signs
   studyVisualZoom?: boolean;      // enlarge button on visual formula infographics for small phones
+  stickyPlayerDeck?: boolean;     // pins the live transport deck above the scrolling library
+  arcadeNeonGlow?: boolean;       // neon glow, spotlight & animated tile sheen across the Arcade
+  worldDeskAutoload?: boolean;    // warm world news, weather & Wikipedia feeds as the app opens
+  liveEarthAutoload?: boolean;    // warm Live Earth quakes & ISS orbital telemetry on startup
+  tarjumaMemoryGraphs?: boolean;  // graphical Surah memory-trick flowcharts in Tarjuma-tul-Quran
+  pythonInbox?: boolean;          // learner-owned Python exercise inbox (paste or upload)
+  chessPositionLab?: boolean;     // FEN / PGN position loader inside Chess
+  bigStorageMode?: boolean;       // keep heavy media & study datasets inside IndexedDB only
+  booksSummaryPoints?: boolean;   // render book summaries as scannable bullet points
+  countryAtlasFull?: boolean;     // full 195-country atlas with capitals & flags
 }
 
 export const DEFAULT_EXPERIMENTAL: ExperimentalPrefs = {
@@ -1808,6 +1885,16 @@ export const DEFAULT_EXPERIMENTAL: ExperimentalPrefs = {
   musicArtworkGlow: true,
   formulaSignColors: true,
   studyVisualZoom: true,
+  stickyPlayerDeck: true,
+  arcadeNeonGlow: true,
+  worldDeskAutoload: true,
+  liveEarthAutoload: true,
+  tarjumaMemoryGraphs: true,
+  pythonInbox: true,
+  chessPositionLab: true,
+  bigStorageMode: true,
+  booksSummaryPoints: true,
+  countryAtlasFull: true,
 };
 
 export interface NovaSettings {
@@ -2038,6 +2125,10 @@ export function applySettings(s: NovaSettings) {
   else d.removeAttribute?.('data-eq');
   if (s.experimental?.formulaSignColors !== false) d.setAttribute('data-signcolors', '1');
   else d.removeAttribute?.('data-signcolors');
+  if (s.experimental?.arcadeNeonGlow !== false) d.setAttribute('data-arcade', 'neon');
+  else d.removeAttribute?.('data-arcade');
+  if (s.experimental?.stickyPlayerDeck !== false) d.setAttribute('data-stickydeck', '1');
+  else d.removeAttribute?.('data-stickydeck');
   d.style.setProperty('--font-scale', String(s.fontScale / 100));
   applyStudioPrefs(getStudioPrefs(), s.theme);
 }

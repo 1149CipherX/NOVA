@@ -116,6 +116,26 @@ PY_EXERCISES.push(...X_PY_EXERCISES.filter(x => !PY_EXERCISES.some(y => y.title 
 PY_EXERCISES.push(...V411_PY_EXERCISES.filter(x => !PY_EXERCISES.some(y => y.title === x.title)));
 PY_EXERCISES.push(...X5_PY_EXERCISES.filter(x => !PY_EXERCISES.some(y => y.title === x.title)));
 
+export const MORE_V1160_PY_EXERCISES: PyExercise[] = [
+  { title: 'Swap two numbers', prompt: 'Given x = 10 and y = 25, swap them and print x then y.', hint: 't = x; x = y; y = t', starter: 'x = 10\ny = 25\n', expected: ['25', '10'] },
+  { title: 'Celsius to Fahrenheit', prompt: 'Convert c = 25 to Fahrenheit using (c * 9 / 5) + 32 and print.', hint: 'f = c * 9 / 5 + 32', starter: 'c = 25\n', expected: ['77'] },
+  { title: 'Count vowels', prompt: 'Count vowels in word = "Islamabad" (case-insensitive) and print the count.', hint: 'Loop ch in word and check ch in "aeiouAEIOU"', starter: 'word = "Islamabad"\ncount = 0\n', expected: ['4'] },
+  { title: 'Odd numbers sum', prompt: 'Print the sum of odd numbers from 1 to 9 (inclusive).', hint: 'range(1, 10, 2)', starter: 'total = 0\n', expected: ['25'] },
+  { title: 'Square of evens', prompt: 'For i in [2, 4, 6], print each i ** 2 on its own line.', hint: 'for i in [2, 4, 6]: print(i ** 2)', starter: '', expected: ['4', '16', '36'] },
+  { title: 'Triangle perimeter', prompt: 'Sides a = 5, b = 7, c = 9. Print "Perimeter = 21" using an f-string.', hint: 'f"Perimeter = {a + b + c}"', starter: 'a = 5\nb = 7\nc = 9\n', expected: ['Perimeter = 21'] },
+  { title: 'Filter marks >= 60', prompt: 'From [45, 62, 88, 55, 71], print every mark >= 60 on its own line.', hint: 'if m >= 60: print(m)', starter: 'marks = [45, 62, 88, 55, 71]\n', expected: ['62', '88', '71'] },
+  { title: 'Range step 5', prompt: 'Print 5, 10, 15, 20 on separate lines using range(5, 25, 5).', hint: 'for n in range(5, 25, 5): print(n)', starter: '', expected: ['5', '10', '15', '20'] },
+  { title: 'Absolute difference', prompt: 'Print abs(12 - 29).', hint: 'print(abs(12 - 29))', starter: '', expected: ['17'] },
+  { title: 'Powers of 2', prompt: 'Print 2**0 up to 2**4 (1, 2, 4, 8, 16), one per line.', hint: 'for p in range(5): print(2 ** p)', starter: '', expected: ['1', '2', '4', '8', '16'] },
+  { title: 'Max minus Min', prompt: 'From nums = [11, 4, 19, 7], print max(nums) - min(nums).', hint: 'print(max(nums) - min(nums))', starter: 'nums = [11, 4, 19, 7]\n', expected: ['15'] },
+  { title: 'Word banner', prompt: 'For ch in "CS": print each uppercase character wrapped like [C], [S].', hint: 'f"[{ch}]"', starter: 'for ch in "CS":\n    ', expected: ['[C]', '[S]'] },
+  { title: 'Negative count', prompt: 'Count how many values in [3, -1, 0, -5, 8, -2] are < 0.', hint: 'if n < 0: count += 1', starter: 'vals = [3, -1, 0, -5, 8, -2]\ncount = 0\n', expected: ['3'] },
+  { title: 'Sum of squares (1..4)', prompt: 'Compute 1*1 + 2*2 + 3*3 + 4*4 with a loop and print 30.', hint: 'total += i * i', starter: 'total = 0\n', expected: ['30'] },
+  { title: 'Exact pass/fail report', prompt: 'marks = 49. Print "Pass" if marks >= 50 else "Supplementary".', hint: 'if marks >= 50: ... else: ...', starter: 'marks = 49\n', expected: ['Supplementary'] },
+];
+
+PY_EXERCISES.push(...MORE_V1160_PY_EXERCISES.filter(x => !PY_EXERCISES.some(y => y.title === x.title)));
+
 import { X6_URDU_DICT } from '../expansions/expansionAllSections';
 import { X7_URDU_DICT } from '../expansions/expansionAllSections2';
 import { X8_URDU_DICT } from '../expansions/expansionAllSections3';

@@ -964,6 +964,27 @@ function safeDirectNotification(title: string, body: string, tag: string, module
 
 export function showWebOrSwNotification(title: string, body: string, tag: string, moduleId?: string, target?: string): void {
   try {
+    const w = window as unknown as {
+      NovaNative?: { postInstantNotification?: (t: string, b: string, m: string, tgt: string, id: number) => void };
+      Android?: { scheduleNotification?: (json: string) => void };
+    };
+    const notifId = Math.abs(hashCode(String(tag || title || 'nova'))) || 9001;
+    if (w.NovaNative?.postInstantNotification) {
+      w.NovaNative.postInstantNotification(String(title || 'NOVA'), String(body || 'Tap to open.'), String(moduleId ?? 'home'), String(target ?? ''), notifId);
+      return;
+    }
+    if ((!('Notification' in window) || Notification.permission !== 'granted') && w.Android?.scheduleNotification) {
+      w.Android.scheduleNotification(JSON.stringify({
+        id: notifId,
+        title,
+        body,
+        atMs: Date.now() + 150,
+        module: moduleId ?? 'home',
+        novaModule: moduleId ?? 'home',
+        target: target ?? '',
+      }));
+      return;
+    }
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistration) {
       void navigator.serviceWorker.getRegistration().then(reg => {

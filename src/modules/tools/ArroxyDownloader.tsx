@@ -32,7 +32,7 @@ function parseYouTubeId(raw: string): string | null {
   return null;
 }
 
-const isDirectMediaUrl = (raw: string) => /\.(mp3|m4a|aac|wav|ogg|flac|mp4|webm|mkv|mov)(\?|$)/i.test(raw.trim());
+const isDirectMediaUrl = (raw: string) => /\.(mp3|m4a|aac|wav|ogg|flac|mp4|webm|mkv|mov|pdf|zip|apk|png|jpe?g|webp|svg|txt|json)(\?|$)/i.test(raw.trim());
 
 /** YouTube & video/audio downloader + Termux/Linux/PowerShell yt-dlp batch generator. */
 export function Arroxy({ onBack, onNavigate }: ModuleProps) {
@@ -70,7 +70,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
       return;
     }
     if (!ytId) {
-      setPreview({ id: null, title: firstUrl.split('/').pop()?.split('?')[0] || 'Direct media file', author: new URL(firstUrl).hostname, thumb: '' });
+      setPreview({ id: null, title: firstUrl.split('/').pop()?.split('?')[0] || 'Direct media/file', author: new URL(firstUrl).hostname, thumb: '' });
       return;
     }
     const fallbackThumb = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
@@ -121,9 +121,10 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
       return;
     }
     const wantAudio = fmt === 'mp3' || fmt === 'm4a' || fmt === 'flac';
-    const ext = wantAudio ? (fmt === 'flac' ? 'm4a' : fmt) : 'mp4';
+    const extMatch = firstUrl.split('?')[0].match(/\.([a-z0-9]{2,5})$/i);
+    const ext = !parseYouTubeId(firstUrl) && extMatch ? extMatch[1].toLowerCase() : (wantAudio ? (fmt === 'flac' ? 'm4a' : fmt) : 'mp4');
     const baseName = (preview?.title || `nova-${parseYouTubeId(firstUrl) ?? 'media'}`).replace(/[\\/:*?"<>|]+/g, ' ').trim();
-    const defaultName = `${baseName}.${ext}`;
+    const defaultName = baseName.toLowerCase().endsWith(`.${ext}`) ? baseName : `${baseName}.${ext}`;
     setDlPrompt({ defaultName, name: defaultName, dest: defaultDest });
   };
 
@@ -425,9 +426,27 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
                 <p className="truncate text-[12px] font-bold">{preview.title}</p>
                 <p className="truncate text-[10px] text-[var(--muted)]">{preview.author}</p>
                 {preview.thumb && (
-                  <a href={preview.thumb} target="_blank" rel="noopener noreferrer" download className="mt-1 inline-flex items-center gap-1 text-[9.5px] font-bold text-[var(--accent-2)]">
-                    <ImageIcon size={11} /> Thumbnail JPG ↗
-                  </a>
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 text-[9.5px] font-bold text-[var(--accent-2)]"
+                      onClick={async () => {
+                        const res = await fetchBlobWithProgress(preview.thumb, new AbortController().signal);
+                        setBusyMsg(null); setDlProgress(null);
+                        if (res.blob) {
+                          download(`${(preview.title || 'yt-thumb').replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 40)}.jpg`, res.blob, 'image/jpeg', { direct: true });
+                          toast('Thumbnail saved in Downloads');
+                        } else {
+                          window.open(preview.thumb, '_blank', 'noopener,noreferrer');
+                        }
+                      }}
+                    >
+                      <Download size={11} /> Save Thumbnail JPG
+                    </button>
+                    <a href={preview.thumb} target="_blank" rel="noopener noreferrer" download className="inline-flex items-center gap-1 text-[9.5px] font-bold text-[var(--muted)]">
+                      <ImageIcon size={11} /> Open ↗
+                    </a>
+                  </div>
                 )}
               </div>
             </div>

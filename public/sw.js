@@ -1,6 +1,6 @@
 // NOVA Service Worker — App-Shell Offline Cache, Closed-app Notifications & Click Deep-Linking
-const SW_VERSION = 'nova-sw-v11.51';
-const CACHE_NAME = 'nova-app-shell-v11.51';
+const SW_VERSION = 'nova-sw-v11.54';
+const CACHE_NAME = 'nova-app-shell-v11.54';
 const APP_SHELL_ASSETS = ['./', './index.html'];
 
 self.addEventListener('install', (event) => {
@@ -109,33 +109,59 @@ self.addEventListener('fetch', (event) => {
 });
 
 const SMART_SW_MESSAGES = [
-  { title: 'Wanna learn new things?', body: 'Discover today’s surprising science fact, vocab word & world map pin in NOVA.', module: 'inspire', target: 'daily' },
-  { title: 'Want motivation?', body: 'One honest small step beats waiting for inspiration. Read today’s note.', module: 'inspire', target: 'daily' },
-  { title: 'Want to practice Python?', body: 'Open Python Lab offline — solve one 3-minute coding challenge now.', module: 'pythonlab', target: '' },
-  { title: 'Quick Quiz brain warmup?', body: 'Test 5 randomized MCQs in 60 seconds and keep your streak glowing.', module: 'quickquiz', target: '' },
-  { title: 'Flashcards waiting in Review', body: 'Clear your due spaced-repetition cards while memory is crisp.', module: 'review', target: '' },
-  { title: 'Riddle & Chess break?', body: 'Crack one fresh brain teaser or mate-in-2 puzzle in NOVA.', module: 'brainteasers', target: '' },
+  { title: 'A quick knowledge boost?', body: 'Open today’s science fact, vocabulary pick, and world-map pin.', module: 'inspire', target: 'daily' },
+  { title: 'A small step still counts', body: 'Take one focused three-minute step, then decide what comes next.', module: 'inspire', target: 'daily' },
+  { title: 'Python practice break', body: 'Try one short coding challenge in Python Lab.', module: 'pythonlab', target: '' },
+  { title: 'Quick Quiz challenge', body: 'Warm up with five randomized questions in Quick Quiz.', module: 'quickquiz', target: '' },
+  { title: 'Flashcards are ready', body: 'Review the cards due today while the material is fresh.', module: 'review', target: '' },
+  { title: 'Brain teaser break', body: 'Solve a riddle or chess puzzle in Brain Teasers.', module: 'brainteasers', target: '' },
+  { title: 'Keep your study rhythm', body: 'Check in with NOVA and choose one useful next action.', module: 'home', target: '' },
+  { title: 'Learn something unexpected', body: 'Explore a new fact or a daily discovery in Inspire.', module: 'inspire', target: 'daily' },
+  { title: 'One-minute recall', body: 'Use a short review session to strengthen what you learned.', module: 'review', target: '' },
+  { title: 'Ready for a coding sprint?', body: 'Open Python Lab and work through one bite-sized exercise.', module: 'pythonlab', target: '' },
+  { title: 'Test what you remember', body: 'A quick quiz can reveal what is ready for another review.', module: 'quickquiz', target: '' },
+  { title: 'Take a focused break', body: 'Give your brain a short puzzle, then return refreshed.', module: 'brainteasers', target: '' },
 ];
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = (event.notification && event.notification.data) || {};
-  const mod = data.module || 'home';
-  const target = data.target ? `/${encodeURIComponent(data.target)}` : '';
-  const url = `./#${mod}${target}`;
+  const moduleId = String(data.module || data.moduleId || 'home').replace(/[^a-zA-Z0-9_-]/g, '') || 'home';
+  const target = data.target ? `/${encodeURIComponent(String(data.target))}` : '';
+  let destination = new URL(`./#${moduleId}${target}`, self.location.href);
+
+  if (typeof data.route === 'string' && data.route.startsWith('#') && !data.route.includes('\n')) {
+    destination.hash = data.route.slice(1);
+  } else if (typeof data.url === 'string') {
+    try {
+      const candidate = new URL(data.url, self.location.href);
+      if (candidate.origin === self.location.origin && candidate.pathname.startsWith(new URL('./', self.location.href).pathname)) {
+        destination = candidate;
+      }
+    } catch { /* retain module/target fallback */ }
+  }
 
   event.waitUntil((async () => {
     const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of clientsList) {
-      if ('focus' in client) {
-        await client.focus();
-        client.postMessage({ type: 'nova-sw-open-target', module: mod, target: data.target || '' });
+      if (new URL(client.url).origin !== self.location.origin) continue;
+      if ('focus' in client) await client.focus();
+      const clientBase = String(client.url || '').split('#')[0];
+      const destBase = destination.href.split('#')[0];
+      if (clientBase === destBase) {
+        client.postMessage({ type: 'nova-sw-open-target', module: moduleId, target: data.target || '', route: destination.hash });
         return;
       }
+      if ('navigate' in client) {
+        try {
+          await client.navigate(destination.href);
+          return;
+        } catch { /* fall back to the app's route event */ }
+      }
+      client.postMessage({ type: 'nova-sw-open-target', module: moduleId, target: data.target || '', route: destination.hash });
+      return;
     }
-    if (self.clients.openWindow) {
-      await self.clients.openWindow(url);
-    }
+    if (self.clients.openWindow) await self.clients.openWindow(destination.href);
   })());
 });
 
@@ -171,6 +197,25 @@ self.addEventListener('message', (event) => {
       } catch {
         event.ports[0].postMessage({ version: SW_VERSION, cacheName: CACHE_NAME, cachedAssets: 0 });
       }
+    })());
+    return;
+  }
+  if (msg.type === 'SCHEDULE_RECAPS' && Array.isArray(msg.items)) {
+    if (!('TimestampTrigger' in self)) return;
+    event.waitUntil((async () => {
+      try {
+        const existing = await self.registration.getNotifications({ includeTriggered: true });
+        for (const n of existing) if (n.tag && n.tag.startsWith('nova-recap-')) n.close();
+        for (const item of msg.items) {
+          if (!item || typeof item.atMs !== 'number' || item.atMs <= Date.now()) continue;
+          await self.registration.showNotification(String(item.title || 'Your NOVA listening recap'), {
+            body: String(item.body || 'Open NOVA Media Player → Recaps.'),
+            tag: String(item.tag || `nova-recap-${item.atMs}`),
+            showTrigger: new self.TimestampTrigger(item.atMs),
+            data: { module: 'media', target: 'recaps' },
+          }).catch(() => undefined);
+        }
+      } catch { /* scheduled notifications are not available on every Android/WebView build */ }
     })());
     return;
   }

@@ -285,12 +285,13 @@ import { X15_FACTS, X15_QUOTES } from '../expansions/expansionAllSections10';
 import { X16_FACTS, X16_QUOTES } from '../expansions/expansionV1151RichData';
 import { X18_FACTS, X18_QUOTES } from '../expansions/expansionV1153RichData';
 import { X19_FACTS, X19_QUOTES } from '../expansions/expansionV1154Nexus';
-for (const f of [...X6_FACTS, ...X7_FACTS, ...X8_FACTS, ...X9_FACTS, ...X10_FACTS, ...X11_FACTS, ...X12_FACTS, ...X13_FACTS, ...X14_FACTS, ...X15_FACTS, ...X16_FACTS, ...X18_FACTS, ...X19_FACTS]) {
+import { X20_FACTS, X20_QUOTES } from '../expansions/expansionV1160Atlas';
+for (const f of [...X6_FACTS, ...X7_FACTS, ...X8_FACTS, ...X9_FACTS, ...X10_FACTS, ...X11_FACTS, ...X12_FACTS, ...X13_FACTS, ...X14_FACTS, ...X15_FACTS, ...X16_FACTS, ...X18_FACTS, ...X19_FACTS, ...X20_FACTS]) {
   const k = normInspire(f.text);
   const pk = inspireKey(f.text);
   if (!FACTS.some(y => y.id === f.id || normInspire(y.text) === k || inspireKey(y.text) === pk)) FACTS.push(f);
 }
-for (const q of [...X6_QUOTES, ...X7_QUOTES, ...X8_QUOTES, ...X9_QUOTES, ...X10_QUOTES, ...X11_QUOTES, ...X12_QUOTES, ...X13_QUOTES, ...X14_QUOTES, ...X15_QUOTES, ...X16_QUOTES, ...X18_QUOTES, ...X19_QUOTES]) {
+for (const q of [...X6_QUOTES, ...X7_QUOTES, ...X8_QUOTES, ...X9_QUOTES, ...X10_QUOTES, ...X11_QUOTES, ...X12_QUOTES, ...X13_QUOTES, ...X14_QUOTES, ...X15_QUOTES, ...X16_QUOTES, ...X18_QUOTES, ...X19_QUOTES, ...X20_QUOTES]) {
   const k = normInspire(q.text);
   const pk = inspireKey(q.text).slice(0, 28);
   if (!QUOTES.some(y => y.id === q.id || normInspire(y.text) === k || inspireKey(y.text).slice(0, 28) === pk)) QUOTES.push(q);

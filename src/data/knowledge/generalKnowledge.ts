@@ -363,12 +363,31 @@ import { X15_GK_ITEMS, X15_GK_CAPITALS, X15_GK_MCQS } from '../expansions/expans
 import { X16_GK_ITEMS, X16_GK_CAPITALS, X16_GK_MCQS } from '../expansions/expansionV1151RichData';
 import { X18_GK_ITEMS, X18_GK_CAPITALS, X18_GK_MCQS } from '../expansions/expansionV1153RichData';
 import { X19_GK_ITEMS, X19_GK_CAPITALS, X19_GK_MCQS } from '../expansions/expansionV1154Nexus';
-for (const g of [...X6_GK_ITEMS, ...X7_GK_ITEMS, ...X8_GK_ITEMS, ...X9_GK_ITEMS, ...X10_GK_ITEMS, ...X11_GK_ITEMS, ...X12_GK_ITEMS, ...X13_GK_ITEMS, ...X14_GK_ITEMS, ...X15_GK_ITEMS, ...X16_GK_ITEMS, ...X18_GK_ITEMS, ...X19_GK_ITEMS]) {
+import { X20_GK_ITEMS, X20_GK_CAPITALS, X20_GK_MCQS } from '../expansions/expansionV1160Atlas';
+import { ALL_WORLD_COUNTRIES } from './worldCountries';
+for (const g of [...X6_GK_ITEMS, ...X7_GK_ITEMS, ...X8_GK_ITEMS, ...X9_GK_ITEMS, ...X10_GK_ITEMS, ...X11_GK_ITEMS, ...X12_GK_ITEMS, ...X13_GK_ITEMS, ...X14_GK_ITEMS, ...X15_GK_ITEMS, ...X16_GK_ITEMS, ...X18_GK_ITEMS, ...X19_GK_ITEMS, ...X20_GK_ITEMS]) {
   if (!GK_ITEMS.some(y => y.id === g.id)) GK_ITEMS.push(g);
 }
-for (const c of [...X6_GK_CAPITALS, ...X7_GK_CAPITALS, ...X8_GK_CAPITALS, ...X9_GK_CAPITALS, ...X10_GK_CAPITALS, ...X11_GK_CAPITALS, ...X12_GK_CAPITALS, ...X13_GK_CAPITALS, ...X14_GK_CAPITALS, ...X15_GK_CAPITALS, ...X16_GK_CAPITALS, ...X18_GK_CAPITALS, ...X19_GK_CAPITALS]) {
+for (const c of [...X6_GK_CAPITALS, ...X7_GK_CAPITALS, ...X8_GK_CAPITALS, ...X9_GK_CAPITALS, ...X10_GK_CAPITALS, ...X11_GK_CAPITALS, ...X12_GK_CAPITALS, ...X13_GK_CAPITALS, ...X14_GK_CAPITALS, ...X15_GK_CAPITALS, ...X16_GK_CAPITALS, ...X18_GK_CAPITALS, ...X19_GK_CAPITALS, ...X20_GK_CAPITALS]) {
   if (!GK_CAPITALS.some(y => y.country.toLowerCase() === c.country.toLowerCase())) GK_CAPITALS.push(c);
 }
-for (const q of [...X6_GK_MCQS, ...X7_GK_MCQS, ...X8_GK_MCQS, ...X9_GK_MCQS, ...X10_GK_MCQS, ...X11_GK_MCQS, ...X12_GK_MCQS, ...X13_GK_MCQS, ...X14_GK_MCQS, ...X15_GK_MCQS, ...X16_GK_MCQS, ...X18_GK_MCQS, ...X19_GK_MCQS]) {
+const gkRegionFromWorld = (c: (typeof ALL_WORLD_COUNTRIES)[number]): GkCapital['region'] => {
+  if (c.region === 'middle-east') return 'Middle East';
+  if (c.region === 'europe') return 'Europe';
+  if (c.region === 'americas') return 'Americas';
+  if (c.continent === 'Oceania') return 'Oceania';
+  if (c.continent.includes('Africa')) return 'Africa';
+  return 'Asia';
+};
+for (const c of ALL_WORLD_COUNTRIES) {
+  const norm = c.name.toLowerCase();
+  if (!GK_CAPITALS.some(y => {
+    const yn = y.country.toLowerCase();
+    return yn === norm || (norm === 'turkiye' && yn.startsWith('turk'));
+  })) {
+    GK_CAPITALS.push({ country: c.name, capital: c.capital, currency: c.currency, region: gkRegionFromWorld(c), note: `${c.continent} (${c.iso2})` });
+  }
+}
+for (const q of [...X6_GK_MCQS, ...X7_GK_MCQS, ...X8_GK_MCQS, ...X9_GK_MCQS, ...X10_GK_MCQS, ...X11_GK_MCQS, ...X12_GK_MCQS, ...X13_GK_MCQS, ...X14_GK_MCQS, ...X15_GK_MCQS, ...X16_GK_MCQS, ...X18_GK_MCQS, ...X19_GK_MCQS, ...X20_GK_MCQS]) {
   if (!GK_MCQS.some(y => y.q.toLowerCase() === q.q.toLowerCase())) GK_MCQS.push(q);
 }

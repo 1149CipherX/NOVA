@@ -344,6 +344,69 @@ export async function fetchWebSearchBrief(query: string, signal?: AbortSignal): 
   };
 }
 
+export interface LiveEarthCache {
+  fetchedAt: string;
+  quakeCount24h?: number;
+  topQuake?: { mag: number; place: string };
+  iss?: { lat: number; lon: number; altKm: number; velKmh: number; visibility: string };
+}
+
+let earthBootStarted = false;
+let earthBootInFlight: Promise<LiveEarthCache | null> | null = null;
+/** Fetches USGS 24h seismic summary & live ISS orbit into nova_live_earth_cache quietly at launch. */
+export function bootLiveEarth(force = false): Promise<LiveEarthCache | null> {
+  if (!isOnlineNow()) return Promise.resolve(lsGet<LiveEarthCache | null>('nova_live_earth_cache', null));
+  if (earthBootInFlight) return earthBootInFlight;
+  if (earthBootStarted && !force) return Promise.resolve(lsGet<LiveEarthCache | null>('nova_live_earth_cache', null));
+  earthBootStarted = true;
+  earthBootInFlight = Promise.all([
+    netJson<{ features?: { properties?: { mag?: number; place?: string } }[] }>({
+      providerId: 'usgs-quakes',
+      url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson',
+      timeoutMs: 7000,
+    }),
+    netJson<{ latitude?: number; longitude?: number; altitude?: number; velocity?: number; visibility?: string }>({
+      providerId: 'wheretheiss',
+      url: 'https://api.wheretheiss.at/v1/satellites/25544',
+      timeoutMs: 7000,
+    }),
+  ]).then(([quakeRes, issRes]) => {
+    const next: LiveEarthCache = { fetchedAt: new Date().toLocaleTimeString() };
+    if (quakeRes.ok && Array.isArray(quakeRes.data?.features)) {
+      const feats = quakeRes.data.features;
+      next.quakeCount24h = feats.length;
+      const strongest = feats.reduce<{ mag: number; place: string } | undefined>((best, f) => {
+        const m = f.properties?.mag ?? 0;
+        if (!best || m > best.mag) return { mag: m, place: f.properties?.place ?? 'Unknown region' };
+        return best;
+      }, undefined);
+      if (strongest) next.topQuake = strongest;
+    }
+    if (issRes.ok && typeof issRes.data?.latitude === 'number' && Number.isFinite(issRes.data.latitude)) {
+      next.iss = {
+        lat: Number(issRes.data.latitude.toFixed(2)),
+        lon: Number((issRes.data.longitude ?? 0).toFixed(2)),
+        altKm: Math.round(Number(issRes.data.altitude ?? 418)),
+        velKmh: Math.round(Number(issRes.data.velocity ?? 27600)),
+        visibility: String(issRes.data.visibility ?? 'unknown'),
+      };
+    }
+    if (next.quakeCount24h !== undefined || next.iss) {
+      lsSet('nova_live_earth_cache', next);
+      window.dispatchEvent(new CustomEvent('nova:live-earth', { detail: next }));
+      return next;
+    }
+    earthBootStarted = false;
+    return null;
+  }).catch(() => {
+    earthBootStarted = false;
+    return null;
+  }).finally(() => {
+    earthBootInFlight = null;
+  });
+  return earthBootInFlight;
+}
+
 export async function requestGpsWeather(): Promise<LiveWeather> {
   const coords = await getCurrentPositionNative({ enableHighAccuracy: false, timeout: 12000, maximumAge: 15 * 60_000 });
   const weather = await fetchGpsWeather({ coords });

@@ -14,6 +14,7 @@ import {
   lsGet,
   markIdbHydrationFailed,
   markIdbWriteVerified,
+  registerLargeDatasetKey,
   setIdbDatasetHooks,
   setIdbLifecycleStatus,
   wasTouchedBeforeIdb,
@@ -497,7 +498,15 @@ export async function initIdbDatasetLayer(): Promise<void> {
         }
       }
 
-      for (const key of LARGE_DATASET_KEYS) {
+      const allDatasetKeys = new Set<string>(LARGE_DATASET_KEYS);
+      for (const idbKey of envByKey.keys()) {
+        if (idbKey.startsWith('nova_')) {
+          registerLargeDatasetKey(idbKey);
+          allDatasetKeys.add(idbKey);
+        }
+      }
+
+      for (const key of allDatasetKeys) {
         try {
           let rawStored: string | null = null;
           try { rawStored = localStorage.getItem(key); } catch { /* restricted */ }

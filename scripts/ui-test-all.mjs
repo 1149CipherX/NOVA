@@ -129,7 +129,7 @@ try {
   await page.getByRole('button', { name: /Mark Use the PREP Framework/i }).click();
   await page.waitForTimeout(150);
   const skBody = await page.evaluate(() => document.body.innerText);
-  assert.ok(/1\/32 skills practiced/i.test(skBody) && /1\/4 done/i.test(skBody), 'Skills Studio step progress did not update');
+  assert.ok(/1\/\d+ skills practiced/i.test(skBody) && /1\/4 done/i.test(skBody), 'Skills Studio step progress did not update');
   await page.getByRole('button', { name: /Scenario Arena/i }).click();
   await page.waitForTimeout(150);
   await page.getByText(/Scenario 1 \//i).waitFor({ timeout: 3000 });
@@ -185,17 +185,17 @@ try {
   const wmCapQuizBody = await page.evaluate(() => document.body.innerText);
   assert.ok(/What is the capital of/i.test(wmCapQuizBody), 'World Map Capitals Blitz quiz did not render');
 
-  // Interactive check: Network Tools Wi-Fi / LAN ARP analyzer
+  // Interactive check: Network Tools APK Bench & ARP/Nmap analyzer
   await page.evaluate(() => { location.hash = 'network'; });
   await page.waitForTimeout(250);
-  await page.getByRole('button', { name: /^Wi-Fi \/ LAN$/i }).click();
+  await page.getByRole('button', { name: /^APK Bench$/i }).click();
   await page.waitForTimeout(150);
   await page.locator('textarea[aria-label="Paste ARP or nmap scan output"]').fill(
     '192.168.1.1 dev wlan0 lladdr 50:c7:bf:11:22:33 REACHABLE\n192.168.1.24 dev wlan0 lladdr 28:cf:e9:aa:bb:cc STALE',
   );
   await page.waitForTimeout(150);
   const lanBody = await page.evaluate(() => document.body.innerText);
-  assert.ok(/Total connected devices detected:\s*2/i.test(lanBody) && /TP-Link/i.test(lanBody), 'Network Tools Wi-Fi/LAN ARP analyzer did not parse devices cleanly');
+  assert.ok(/2 devices/i.test(lanBody) && /TP-Link/i.test(lanBody), 'Network Tools APK Bench ARP analyzer did not parse devices cleanly');
 
   // Interactive check: Formula Vault -> Memory tricks
   await page.evaluate(() => { location.hash = 'formulas'; });
@@ -233,10 +233,13 @@ try {
   const pyBody = await page.evaluate(() => document.body.innerText);
   assert.ok(pyBody.includes('Salam Ayesha! Score 95/100 (Distinction)'), 'Python Lab interactive input() failed');
 
-  // Interactive check: Chess Home Menu -> Puzzles clean zero-scroll arena
+  // Interactive check: Chess Home Menu -> Custom Position Lab upload & zero-scroll arena
   await page.evaluate(() => { location.hash = 'chess'; });
   await page.waitForTimeout(300);
-  await page.getByRole('button', { name: /^Puzzles\s+\d+\/75/i }).click();
+  await page.getByRole('button', { name: /Position Lab/i }).first().click();
+  await page.waitForTimeout(150);
+  await page.getByLabel('Paste FEN, JSON, or PGN chess positions').fill('6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1 | Back Rank | Re8# | easy');
+  await page.getByRole('button', { name: /Load to Lab/i }).click();
   await page.waitForTimeout(200);
   const chessMetrics = await page.evaluate(() => ({
     text: document.body.innerText,
@@ -245,8 +248,8 @@ try {
     scrollW: document.documentElement.scrollWidth,
     innerW: window.innerWidth,
   }));
-  assert.ok(/Puzzle #1\/75/i.test(chessMetrics.text) && /#1/.test(chessMetrics.text), 'Chess Puzzles did not open clean Puzzle Arena');
-  assert.ok(chessMetrics.scrollH <= chessMetrics.innerH + 2 && chessMetrics.scrollW <= chessMetrics.innerW + 2, `Chess Puzzles overflowed viewport: ${chessMetrics.scrollW}x${chessMetrics.scrollH} vs ${chessMetrics.innerW}x${chessMetrics.innerH}`);
+  assert.ok(/Position #1\/1/i.test(chessMetrics.text), 'Chess Custom Position Lab did not open clean interactive Arena');
+  assert.ok(chessMetrics.scrollH <= chessMetrics.innerH + 2 && chessMetrics.scrollW <= chessMetrics.innerW + 2, `Chess Position Lab overflowed viewport: ${chessMetrics.scrollW}x${chessMetrics.scrollH} vs ${chessMetrics.innerW}x${chessMetrics.innerH}`);
 
   // Interactive check: Arcade 13 games including Block Smash, Sudoku & 3D Runner
   await page.evaluate(() => { location.hash = 'arcade'; });

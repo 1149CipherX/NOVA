@@ -1,4 +1,4 @@
-import { BatteryCharging, BellRing, BookOpen, Compass, Cpu, Eye, FlaskConical, Hand, HardDrive, Heart, Layers, Lock, Music2, Pencil, Plus, RotateCcw, ShieldCheck, Sigma, Sliders, Sparkles, Smartphone, Timer, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
+import { BatteryCharging, BellRing, BookOpen, Compass, Cpu, Eye, FlaskConical, Gamepad2, Globe2, Hand, HardDrive, Heart, Layers, Lock, Music2, Pencil, Pin, Plus, RotateCcw, ScrollText, ShieldCheck, Sigma, Sliders, Sparkles, Smartphone, Terminal, Timer, Volume2, VolumeX, Zap, ZoomIn } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { applySettings, capturePreRestoreSnapshot, DEFAULT_EXPERIMENTAL, getSettings, restoreExactSnapshot, type ExperimentalPrefs, type NovaSettings, type PreRestoreSnapshot } from '@/lib/storage';
 import { detectAndroidCapabilities } from '@/lib/androidBridge';
@@ -56,7 +56,7 @@ export function SettingsExperimentsSection({
       defaultOpen={defaultOpen}
     >
       <p className="mb-2.5 text-[10px] leading-relaxed text-[var(--muted)]">
-        Opt-in experimental workflow upgrades &amp; Android app integrations. All 34 toggles run locally with zero network overhead.
+        Opt-in experimental workflow upgrades &amp; Android app integrations. All 42 toggles run locally with zero network overhead.
       </p>
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -309,6 +309,76 @@ export function SettingsExperimentsSection({
               <span className="text-[9.5px] text-[var(--muted)]">Adds a 1-tap Enlarge / Fit toggle on the trig derivative graph for small phone screens</span>
             </div>
             <Toggle checked={exp.studyVisualZoom !== false} onChange={v => updateExp({ studyVisualZoom: v })} label="Zoom Visual Formula Infographics" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Pin size={12} className="text-[var(--accent-2)]" /> Pinned Transport Deck</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Keeps play/pause, seek and skip controls pinned below the header while you scroll the playlist</span>
+            </div>
+            <Toggle checked={exp.stickyPlayerDeck !== false} onChange={v => updateExp({ stickyPlayerDeck: v })} label="Pinned Transport Deck" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Gamepad2 size={12} className="text-[var(--accent-2)]" /> Arcade Neon Glow</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Animated neon sheen, spotlight sweep and glow edges across Arcade tiles and arenas</span>
+            </div>
+            <Toggle checked={exp.arcadeNeonGlow !== false} onChange={v => updateExp({ arcadeNeonGlow: v })} label="Arcade Neon Glow" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Globe2 size={12} className="text-[var(--accent-2)]" /> Prefetch World Desk on Launch</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Warms live news, weather and Wikipedia cards quietly in the background as NOVA opens</span>
+            </div>
+            <Toggle checked={exp.worldDeskAutoload !== false} onChange={v => updateExp({ worldDeskAutoload: v })} label="Prefetch World Desk on Launch" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Globe2 size={12} className="text-[var(--accent-2)]" /> Prefetch Live Earth Telemetry</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Preloads live USGS seismic feed &amp; ISS orbit position right as NOVA starts</span>
+            </div>
+            <Toggle checked={exp.liveEarthAutoload !== false} onChange={v => updateExp({ liveEarthAutoload: v })} label="Prefetch Live Earth Telemetry" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Sparkles size={12} className="text-[var(--accent-2)]" /> Tarjuma Memory Trick Graphs</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Interactive Surah anchor-chain maps &amp; Makki/Madani memory visuals inside Tarjuma-tul-Quran</span>
+            </div>
+            <Toggle checked={exp.tarjumaMemoryGraphs !== false} onChange={v => updateExp({ tarjumaMemoryGraphs: v })} label="Tarjuma Memory Trick Graphs" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Terminal size={12} className="text-[var(--accent-2)]" /> Python Exercise Inbox</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Lets you paste or upload your own Python exercises and run them beside the built-in 40</span>
+            </div>
+            <Toggle checked={exp.pythonInbox !== false} onChange={v => updateExp({ pythonInbox: v })} label="Python Exercise Inbox" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Sliders size={12} className="text-[var(--accent-2)]" /> Chess Position Lab</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Load any FEN or PGN position from text or a file and play it against the engine</span>
+            </div>
+            <Toggle checked={exp.chessPositionLab !== false} onChange={v => updateExp({ chessPositionLab: v })} label="Chess Position Lab" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><HardDrive size={12} className="text-[var(--accent-2)]" /> Big Storage Mode</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Offloads media, stats and history into IndexedDB so the 5 MB localStorage cap never fills</span>
+            </div>
+            <Toggle checked={exp.bigStorageMode !== false} onChange={v => updateExp({ bigStorageMode: v })} label="Big Storage Mode" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><ScrollText size={12} className="text-[var(--accent-2)]" /> Book Summary Bullets</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Shows every book summary as scannable bullet points instead of a wall of text</span>
+            </div>
+            <Toggle checked={exp.booksSummaryPoints !== false} onChange={v => updateExp({ booksSummaryPoints: v })} label="Book Summary Bullets" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Compass size={12} className="text-[var(--accent-2)]" /> Full Country Atlas</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Adds the complete 195-country atlas tab with capitals, continents and flags</span>
+            </div>
+            <Toggle checked={exp.countryAtlasFull !== false} onChange={v => updateExp({ countryAtlasFull: v })} label="Full Country Atlas" />
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
             <div>

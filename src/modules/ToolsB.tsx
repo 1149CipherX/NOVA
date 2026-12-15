@@ -2,11 +2,12 @@ import { FileText, Network, Code2, Play, Lightbulb, Check, Download, Upload, Sav
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { URDU_DICT, PY_EXERCISES } from '@/data/knowledge/toolsData';
 import { PYTHON_BASICS_LESSONS } from '@/data/knowledge/moduleEmpowerPack';
-import { hostRangeFromSubnet, parseCidr, parseLanScanText, parseUrl, PORTS, type LanDevice, type SubnetInfo } from '@/lib/net';
+import { parseCidr, parseLanScanText, parseUrl, PORTS, type LanDevice, type SubnetInfo } from '@/lib/net';
 import { NET_PROVIDERS, netJson, netRequest, useOnlineStatus } from '@/lib/netClient';
 import { runPython } from '@/lib/python';
 import { openPurposeVault, PURPOSE_TRIGGER_CODE } from '@/lib/purposeVault';
 import { addXp } from '@/lib/xp';
+import { getSettings } from '@/lib/storage';
 import { copyText, download, fmtBytes, toast } from '@/lib/utils';
 import { PdfReaderModal } from '@/components/PdfReaderModal';
 import { GENERAL_VAULT_SUBJECT_ID, getSubjectFileBlob, getSubjectFiles, isImageFile, isPdfFile, isTextFile, removeSubjectFile, saveSubjectFile, SUBJECT_FILE_ACCEPT, SUBJECT_FILES_EVENT, type SubjectFileMeta } from '@/lib/subjectFiles';
@@ -394,16 +395,15 @@ function UrduDict() {
 export function NetworkTools({ onBack, onNavigate }: ModuleProps) {
   const [tab, setTab] = useState<'subnet' | 'lan' | 'dns' | 'url' | 'ports'>('subnet');
   const [cidr, setCidr] = useState('192.168.1.0/24');
-  const [url, setUrl] = useState('https://fbise.edu.pk:443/results/matric?year=2026#notice');
+  const [url, setUrl] = useState('https://fbise.edu.pk:443/results/hssc?year=2026#notice');
   const [pq, setPq] = useState('');
   const info: SubnetInfo | null = useMemo(() => { try { return parseCidr(cidr); } catch { return null; } }, [cidr]);
   const err = useMemo(() => { try { parseCidr(cidr); return null; } catch (e) { return e instanceof Error ? e.message : 'Invalid'; } }, [cidr]);
   const parts = useMemo(() => parseUrl(url), [url]);
 
-  // Wi-Fi / LAN scan & analyzer state
-  const [scanSubnet, setScanSubnet] = useState('192.168.1.0/24');
-  const [scanning, setScanning] = useState(false);
-  const [scanProg, setScanProg] = useState({ done: 0, total: 0 });
+  // APK Connectivity Benchmark & Gateway Probe
+  const [benchRows, setBenchRows] = useState<{ label: string; host: string; ok: boolean; latencyMs: number; note: string }[]>([]);
+  const [benching, setBenching] = useState(false);
   const [httpHosts, setHttpHosts] = useState<LanDevice[]>([]);
   const [pasteScan, setPasteScan] = useState('');
   const [parsedLan, setParsedLan] = useState<LanDevice[]>([]);
@@ -411,62 +411,68 @@ export function NetworkTools({ onBack, onNavigate }: ModuleProps) {
 
   // Live DNS / Public IP lookup state
   const [dnsName, setDnsName] = useState('fbise.edu.pk');
-  const [dnsRes, setDnsRes] = useState<{ ip?: string; answers?: { name: string; type: number; data: string }[]; error?: string } | null>(null);
+  const [dnsType, setDnsType] = useState<'A' | 'AAAA' | 'MX' | 'TXT' | 'NS'>('A');
+  const [dnsRes, setDnsRes] = useState<{ ip?: string; answers?: { name: string; type: number; data: string; TTL?: number }[]; error?: string } | null>(null);
   const [dnsBusy, setDnsBusy] = useState(false);
   const online = useOnlineStatus();
 
   const navConn = (navigator as Navigator & { connection?: { effectiveType?: string; type?: string; downlink?: number; rtt?: number } }).connection;
 
-  const probeSubnet = async () => {
-    let hosts: string[] = [];
-    try {
-      hosts = hostRangeFromSubnet(scanSubnet, 254, true);
-    } catch (e) {
-      toast('Local subnet required', { body: e instanceof Error ? e.message : 'Use a private CIDR like 192.168.1.0/24', urgency: 'hard' });
-      return;
-    }
+  const runApkBench = async () => {
     abortScanRef.current?.abort();
-    const masterCtrl = new AbortController();
-    abortScanRef.current = masterCtrl;
-    setScanning(true);
+    const ctrl = new AbortController();
+    abortScanRef.current = ctrl;
+    setBenching(true);
+    setBenchRows([]);
     setHttpHosts([]);
-    setScanProg({ done: 0, total: hosts.length });
 
-    // Optional native bridge check if wrapped inside a custom Capacitor LAN plugin
-    try {
-      const nativeBridge = (window as unknown as { NovaNativeNetwork?: { scanLan?: () => Promise<LanDevice[]> } }).NovaNativeNetwork;
-      if (nativeBridge?.scanLan) {
-        const nativeHosts = await nativeBridge.scanLan();
-        if (Array.isArray(nativeHosts) && nativeHosts.length) {
-          setParsedLan(nativeHosts);
-        }
-      }
-    } catch { /* no native LAN plugin present */ }
+    const targets: { label: string; providerId: 'cloudflare-doh' | 'ipify' | 'wikipedia' | 'open-meteo' | 'usgs-quakes'; url: string }[] = [
+      { label: 'Cloudflare DoH', providerId: 'cloudflare-doh', url: 'https://cloudflare-dns.com/dns-query?name=example.com&type=A' },
+      { label: 'Public IP (ipify)', providerId: 'ipify', url: 'https://api.ipify.org?format=json' },
+      { label: 'Wikipedia API', providerId: 'wikipedia', url: 'https://en.wikipedia.org/api/rest_v1/' },
+      { label: 'Open-Meteo API', providerId: 'open-meteo', url: 'https://api.open-meteo.com/v1/forecast?latitude=33.7&longitude=73.0&current_weather=true' },
+      { label: 'USGS Quakes Feed', providerId: 'usgs-quakes', url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson' },
+    ];
+    const results = await Promise.all(
+      targets.map(async t => {
+        const res = await netRequest({
+          providerId: t.providerId,
+          url: t.url,
+          headers: t.providerId === 'cloudflare-doh' ? { accept: 'application/dns-json' } : undefined,
+          cache: 'no-store',
+          timeoutMs: 5000,
+          signal: ctrl.signal,
+        });
+        return {
+          label: t.label,
+          host: NET_PROVIDERS[t.providerId].host,
+          ok: res.ok,
+          latencyMs: Math.round(res.latencyMs),
+          note: res.ok ? `HTTP reachable (${Math.round(res.latencyMs)} ms)` : res.error.message,
+        };
+      }),
+    );
+    setBenchRows(results);
 
-    const found: LanDevice[] = [];
-    const batchSize = 24;
-    for (let i = 0; i < hosts.length && !masterCtrl.signal.aborted; i += batchSize) {
-      const slice = hosts.slice(i, i + batchSize);
-      await Promise.all(
-        slice.map(async ip => {
-          const probe = await netRequest({
-            providerId: 'lan-http-probe',
-            url: `http://${ip}/`,
-            mode: 'no-cors',
-            cache: 'no-store',
-            timeoutMs: 450,
-            signal: masterCtrl.signal,
-            allowOfflineProbe: true,
-          });
-          if (probe.ok) {
-            found.push({ ip, status: 'HTTP ACTIVE', source: 'Browser HTTP probe (port 80)', latencyMs: probe.latencyMs });
-          }
-        }),
-      );
-      setScanProg({ done: Math.min(hosts.length, i + slice.length), total: hosts.length });
-      setHttpHosts([...found].sort((a, b) => a.ip.localeCompare(b.ip, undefined, { numeric: true })));
-    }
-    setScanning(false);
+    // Quick 5-gateway local check (fast inside APK without spamming 254 IP timeouts)
+    const gwList = ['192.168.1.1', '192.168.0.1', '192.168.10.1', '10.0.0.1', '127.0.0.1'];
+    const foundGw: LanDevice[] = [];
+    await Promise.all(
+      gwList.map(async ip => {
+        const probe = await netRequest({
+          providerId: 'lan-http-probe',
+          url: `http://${ip}/`,
+          mode: 'no-cors',
+          cache: 'no-store',
+          timeoutMs: 850,
+          signal: ctrl.signal,
+          allowOfflineProbe: true,
+        });
+        if (probe.ok) foundGw.push({ ip, status: 'GATEWAY ACTIVE', source: 'HTTP gateway check', latencyMs: Math.round(probe.latencyMs) });
+      }),
+    );
+    setHttpHosts(foundGw);
+    setBenching(false);
   };
 
   const runLiveDns = async () => {
@@ -477,17 +483,17 @@ export function NetworkTools({ onBack, onNavigate }: ModuleProps) {
     try {
       const [ipR, dnsR] = await Promise.all([
         netJson<{ ip?: string }>({ providerId: 'ipify', url: 'https://api.ipify.org?format=json', timeoutMs: 5000 }),
-        netJson<{ Answer?: { name: string; type: number; data: string }[] }>({
+        netJson<{ Answer?: { name: string; type: number; data: string; TTL?: number }[] }>({
           providerId: 'cloudflare-doh',
-          url: `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(clean)}&type=A`,
+          url: `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(clean)}&type=${dnsType}`,
           headers: { accept: 'application/dns-json' },
-          timeoutMs: 5000,
+          timeoutMs: 5500,
         }),
       ]);
       const publicIp = ipR.ok ? String(ipR.data?.ip ?? '') : undefined;
       const answers = dnsR.ok && Array.isArray(dnsR.data?.Answer) ? dnsR.data.Answer : [];
-      if (!publicIp && !answers.length) {
-        const msg = (!dnsR.ok && dnsR.error.message) || (!ipR.ok && ipR.error.message) || 'Offline or DNS/IP lookup blocked.';
+      if (!publicIp && !answers.length && !dnsR.ok) {
+        const msg = dnsR.error.message || (!ipR.ok && ipR.error.message) || 'Offline or DNS/IP lookup blocked.';
         throw new Error(msg);
       }
       setDnsRes({ ip: publicIp, answers });
@@ -499,8 +505,8 @@ export function NetworkTools({ onBack, onNavigate }: ModuleProps) {
   };
 
   return (
-    <ModuleShell title="Network Tools" sub="Subnet · Wi-Fi LAN scan & ARP analyzer · live DNS · ports" onBack={onBack} icon={<Network size={17} />}>
-      <Tabs tabs={[{ id: 'subnet', label: 'Subnet' }, { id: 'lan', label: 'Wi-Fi / LAN' }, { id: 'dns', label: 'Live DNS' }, { id: 'url', label: 'URL' }, { id: 'ports', label: 'Ports' }]} active={tab} onChange={setTab} />
+    <ModuleShell title="Network Tools" sub="APK latency bench · CIDR subnet · Cloudflare DoH · URL & ports" onBack={onBack} icon={<Network size={17} />}>
+      <Tabs tabs={[{ id: 'subnet', label: 'Subnet' }, { id: 'lan', label: 'APK Bench' }, { id: 'dns', label: 'Live DNS' }, { id: 'url', label: 'URL' }, { id: 'ports', label: 'Ports' }]} active={tab} onChange={setTab} />
       {tab === 'subnet' && (
         <>
           <input value={cidr} onChange={e => setCidr(e.target.value)} className="field mb-1 font-mono text-[13px]" aria-label="CIDR or IP with mask" placeholder="192.168.1.0/24" />
@@ -520,68 +526,65 @@ export function NetworkTools({ onBack, onNavigate }: ModuleProps) {
         <div className="space-y-3">
           <div className="bento p-3">
             <div className="mb-2 flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-[11px] font-bold"><Wifi size={14} className="text-[var(--accent-2)]" /> Active Connection Telemetry</span>
+              <span className="flex items-center gap-1.5 text-[11px] font-bold"><Wifi size={14} className="text-[var(--accent-2)]" /> Android APK Connection Telemetry</span>
               <Chip tone={online ? 'ok' : 'warn'}>{online ? 'Online' : 'Offline'}</Chip>
             </div>
             <div className="grid grid-cols-3 gap-1.5 text-[10px]">
-              <div className="rounded-lg bg-white/[.04] p-2"><p className="micro">Type</p><p className="font-semibold">{navConn?.type || navConn?.effectiveType || 'Browser'}</p></div>
+              <div className="rounded-lg bg-white/[.04] p-2"><p className="micro">Type</p><p className="font-semibold">{navConn?.type || navConn?.effectiveType || 'Android WebView'}</p></div>
               <div className="rounded-lg bg-white/[.04] p-2"><p className="micro">Downlink</p><p className="font-semibold tabular">{navConn?.downlink ? `${navConn.downlink} Mbps` : '—'}</p></div>
-              <div className="rounded-lg bg-white/[.04] p-2"><p className="micro">RTT</p><p className="font-semibold tabular">{navConn?.rtt ? `${navConn.rtt} ms` : '—'}</p></div>
+              <div className="rounded-lg bg-white/[.04] p-2"><p className="micro">RTT Est.</p><p className="font-semibold tabular">{navConn?.rtt ? `${navConn.rtt} ms` : '—'}</p></div>
             </div>
           </div>
 
           <div className="bento space-y-2 p-3">
-            <p className="flex items-center gap-1.5 text-[11.5px] font-bold"><Radar size={14} className="text-[var(--accent)]" /> Browser HTTP Subnet Probe</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-[11.5px] font-bold"><Radar size={14} className="text-[var(--accent)]" /> APK Reachability &amp; Gateway Suite</p>
+              <Btn small variant="grad" disabled={benching} onClick={() => void runApkBench()}>
+                <RefreshCw size={11} className={benching ? 'animate-spin' : ''} /> {benching ? 'Testing…' : 'Run Bench'}
+              </Btn>
+            </div>
             <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
-              <b>Data disclosure:</b> {NET_PROVIDERS['lan-http-probe'].dataSent} Direct HTTP gateway links open locally in your browser.
+              Measures real Android WebView latency to NOVA’s verified HTTPS feeds plus quick local gateway checks (`192.168.1.1`, `192.168.0.1`, `10.0.0.1`, `127.0.0.1`).
             </p>
-            <div className="flex flex-wrap gap-1">
-              {['192.168.1.0/24', '192.168.0.0/24', '192.168.10.0/24', '10.0.0.0/24'].map(pre => (
-                <button key={pre} type="button" onClick={() => setScanSubnet(pre)} className={cn('rounded-full border px-2.5 py-1 text-[9.5px] font-mono', scanSubnet === pre ? 'border-[var(--accent)] text-[var(--accent-2)]' : 'border-white/10 text-[var(--muted)]')}>{pre}</button>
-              ))}
-            </div>
-            <div className="flex gap-2">
-              <input value={scanSubnet} onChange={e => setScanSubnet(e.target.value)} className="field flex-1 font-mono text-[11px]" aria-label="Subnet to probe" />
-              {scanning ? (
-                <Btn variant="danger" onClick={() => abortScanRef.current?.abort()}>Stop</Btn>
-              ) : (
-                <Btn variant="grad" onClick={() => void probeSubnet()}>Scan HTTP</Btn>
-              )}
-            </div>
-            {scanProg.total > 0 && (
-              <div>
-                <Progress value={scanProg.done / scanProg.total} />
-                <p className="mt-1 text-[9.5px] text-[var(--muted)]">Probed {scanProg.done}/{scanProg.total} hosts · <b>{httpHosts.length}</b> HTTP-responding device(s) found</p>
-              </div>
-            )}
-            {httpHosts.length > 0 && (
+            {benchRows.length > 0 && (
               <div className="space-y-1.5 pt-1">
-                {httpHosts.map(h => (
-                  <div key={h.ip} className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[.03] px-2.5 py-2 text-[10.5px]">
-                    <span className="font-mono font-bold text-[var(--accent-2)]">{h.ip}</span>
-                    <span className="text-[9.5px] text-[var(--muted)]">{h.source} · {h.latencyMs}ms</span>
+                {benchRows.map(r => (
+                  <div key={r.label} className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[.03] px-2.5 py-2 text-[10px]">
+                    <div className="min-w-0">
+                      <p className="font-bold">{r.label}</p>
+                      <p className="truncate font-mono text-[9px] text-[var(--muted)]">{r.host}</p>
+                    </div>
+                    <Chip tone={r.ok ? 'ok' : 'bad'}>{r.ok ? `${r.latencyMs} ms` : 'Fail'}</Chip>
                   </div>
                 ))}
               </div>
             )}
-            <p className="text-[9.5px] leading-relaxed text-[var(--warn)]">
-              OS sandbox rule: Android browser engines can only detect local hosts serving HTTP (routers/printers/servers) and cannot read silent Wi-Fi clients’ MAC/ARP tables directly. Use the router links or Termux/ARP import below for the full connected-device count!
-            </p>
+            {httpHosts.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <p className="micro text-[var(--ok)]">Responding Local Gateways</p>
+                {httpHosts.map(h => (
+                  <div key={h.ip} className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[.03] px-2.5 py-2 text-[10.5px]">
+                    <span className="font-mono font-bold text-[var(--accent-2)]">{h.ip}</span>
+                    <span className="text-[9.5px] text-[var(--muted)]">{h.latencyMs} ms</span>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="flex flex-wrap gap-1.5 pt-1">
               {['192.168.1.1', '192.168.0.1', '192.168.10.1', '10.0.0.1'].map(gw => (
-                <button key={gw} type="button" onClick={() => void import('@/lib/androidBridge').then(m => m.openExternalUrl(`http://${gw}`))} className="min-h-9 rounded-lg border border-white/10 px-2.5 py-1.5 font-mono text-[10px] text-[var(--accent-2)]">Router {gw} ↗</button>
+                <button key={gw} type="button" onClick={() => void import('@/lib/androidBridge').then(m => m.openExternalUrl(`http://${gw}`))} className="min-h-9 rounded-lg border border-white/10 px-2.5 py-1.5 font-mono text-[10px] text-[var(--accent-2)]">Open {gw} ↗</button>
               ))}
             </div>
           </div>
 
           <div className="bento space-y-2 p-3">
             <div className="flex items-center justify-between">
-              <p className="text-[11.5px] font-bold">Count All Wi-Fi Devices (ARP / Nmap Analyzer)</p>
+              <p className="text-[11.5px] font-bold">Termux / ARP / Nmap Parser</p>
               {parsedLan.length > 0 && <Chip tone="ok">{parsedLan.length} devices</Chip>}
             </div>
             <div className="flex items-center gap-2 rounded-lg bg-white/[.04] p-2">
               <code className="min-w-0 flex-1 truncate font-mono text-[9.5px] text-[var(--accent-2)]">ip neigh show ; arp -a</code>
-              <Btn small onClick={async () => { (await copyText('ip neigh show ; arp -a')) && toast('Command copied for Termux / Terminal'); }}><Copy size={11} /></Btn>
+              <Btn small onClick={async () => { (await copyText('ip neigh show ; arp -a')) && toast('Command copied for Termux'); }}><Copy size={11} /></Btn>
             </div>
             <textarea
               value={pasteScan}
@@ -590,14 +593,13 @@ export function NetworkTools({ onBack, onNavigate }: ModuleProps) {
                 setPasteScan(v);
                 setParsedLan(v.trim() ? parseLanScanText(v) : []);
               }}
-              rows={4}
-              placeholder="Run `ip neigh show`, `arp -a` or `nmap -sn 192.168.1.0/24` in Termux / CMD and paste output here to list & count every connected IP + MAC + Vendor…"
+              rows={3}
+              placeholder="Paste `ip neigh show` or `arp -a` output from Termux to list IPs, MACs & vendors…"
               aria-label="Paste ARP or nmap scan output"
               className="field font-mono text-[10px]"
             />
             {parsedLan.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-[10px] font-bold text-[var(--ok)]">Total connected devices detected: {parsedLan.length}</p>
                 {parsedLan.map(d => (
                   <div key={d.ip} className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[.03] px-2.5 py-2">
                     <div className="min-w-0">
@@ -616,12 +618,17 @@ export function NetworkTools({ onBack, onNavigate }: ModuleProps) {
         <div className="space-y-3">
           <div className="bento p-3">
             <div className="mb-1 flex items-center justify-between gap-2">
-              <p className="micro">Live DNS A-Record &amp; Public IP (Cloudflare DoH)</p>
+              <p className="micro">Live DNS Resolver &amp; Public IP (Cloudflare DoH)</p>
               <Chip tone={online ? 'ok' : 'warn'}>{online ? 'Online' : 'Offline'}</Chip>
             </div>
             <p className="mb-2 text-[9.5px] leading-relaxed text-[var(--muted)]">
-              <b>External data sent:</b> IP check connects to <code>{NET_PROVIDERS.ipify.host}</code> ({NET_PROVIDERS.ipify.dataSent}) and DNS queries send the entered hostname to <code>{NET_PROVIDERS['cloudflare-doh'].host}</code>.
+              <b>External data sent:</b> IP check connects to <code>{NET_PROVIDERS.ipify.host}</code> and DNS queries resolve via <code>{NET_PROVIDERS['cloudflare-doh'].host}</code>.
             </p>
+            <div className="mb-2 flex flex-wrap gap-1">
+              {(['A', 'AAAA', 'MX', 'TXT', 'NS'] as const).map(rt => (
+                <button key={rt} type="button" onClick={() => setDnsType(rt)} className={cn('rounded-lg border px-2.5 py-1 font-mono text-[10px] font-bold', dnsType === rt ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>{rt}</button>
+              ))}
+            </div>
             <div className="flex gap-2">
               <input value={dnsName} onChange={e => setDnsName(e.target.value)} placeholder="Domain (e.g. fbise.edu.pk)" className="field flex-1 font-mono text-[11.5px]" aria-label="Domain for DNS lookup" />
               <Btn variant="grad" disabled={dnsBusy || !online} onClick={() => void runLiveDns()}><RefreshCw size={13} className={dnsBusy ? 'spin' : ''} /> Lookup</Btn>
@@ -701,6 +708,7 @@ export function NetworkTools({ onBack, onNavigate }: ModuleProps) {
 }
 
 /* ================= Python Lab ================= */
+type CustomPyExercise = { id: string; title: string; prompt: string; starter: string; expected: string[]; solved?: boolean };
 type PySnippet = { id: string; name: string; code: string; updatedAt: string };
 const PY_STARTER = `# NOVA Python IDE — interactive & offline sandbox
 name = input("Enter your name: ")
@@ -722,6 +730,10 @@ export function PythonLab({ onBack }: ModuleProps) {
   const [draft, setDraft] = useLocalState<string>('nova_python_draft', PY_STARTER);
   const [snippets, setSnippets] = useLocalState<PySnippet[]>('nova_python_snippets', []);
   const [exerciseDrafts, setExerciseDrafts] = useLocalState<Record<string, string>>('nova_python_exercise_drafts', {});
+  const [inbox, setInbox] = useLocalState<CustomPyExercise[]>('nova_python_inbox', []);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [inboxRaw, setInboxRaw] = useState('');
+  const [inboxSelId, setInboxSelId] = useState<string | null>(null);
   const [mode, setMode] = useState<'ide' | 'basics' | 'exercises'>('ide');
   const [openBasicId, setOpenBasicId] = useState<string>(PYTHON_BASICS_LESSONS[0].id);
   const [sel, setSel] = useState<number | null>(null);
@@ -734,8 +746,73 @@ export function PythonLab({ onBack }: ModuleProps) {
   const [promptVal, setPromptVal] = useState('');
   const [result, setResult] = useState<{ lines: string[]; error: string | null; pass?: boolean; waiting?: { prompt: string; index: number } } | null>(null);
   const ex = sel != null ? PY_EXERCISES[sel] : null;
+  const activeInbox = inboxSelId ? inbox.find(x => x.id === inboxSelId) ?? null : null;
   const exerciseCode = ex && sel != null ? (exerciseDrafts[String(sel)] ?? ex.starter) : '';
   const filtered = PY_EXERCISES.map((e, i) => ({ ...e, i })).filter(e => (!solvedOnly || done.includes(e.i)) && `${e.title} ${e.prompt}`.toLowerCase().includes(filter.toLowerCase()));
+  const inboxEnabled = getSettings().experimental?.pythonInbox !== false;
+
+  const importInboxExercises = (rawInput: string, fileName?: string) => {
+    const t = rawInput.trim();
+    if (!t) { toast('Paste Python exercises or JSON first'); return; }
+    const added: CustomPyExercise[] = [];
+    if (t.startsWith('[') || t.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(t) as unknown;
+        const arr = Array.isArray(parsed) ? parsed : [parsed];
+        arr.forEach((item, i) => {
+          if (!item || typeof item !== 'object') return;
+          const o = item as Record<string, unknown>;
+          const title = String(o.title ?? `Uploaded Drill ${i + 1}`).slice(0, 60);
+          const prompt = String(o.prompt ?? 'Run and inspect output.');
+          const starter = String(o.starter ?? o.code ?? '');
+          const expRaw = Array.isArray(o.expected) ? o.expected.map(x => String(x).trim()) : String(o.expected ?? '').split(/[\n;]/).map(s => s.trim()).filter(Boolean);
+          added.push({ id: `pyin_${Date.now().toString(36)}_${i}`, title, prompt, starter, expected: expRaw });
+        });
+      } catch {
+        toast('Invalid JSON exercise format');
+        return;
+      }
+    } else if (fileName?.endsWith('.py') || (!t.includes('|') && (t.includes('print(') || t.includes('for ') || t.includes('def ')))) {
+      const expMatches = t.split(/\r?\n/).filter(l => /^#\s*expected\s*:/i.test(l)).map(l => l.replace(/^#\s*expected\s*:/i, '').trim());
+      added.push({
+        id: `pyin_${Date.now().toString(36)}`,
+        title: (fileName?.replace(/\.py$/i, '') || 'Uploaded Script Drill').slice(0, 60),
+        prompt: expMatches.length ? 'Match the # expected output comments below.' : 'Custom uploaded Python script — run & test interactively.',
+        starter: t,
+        expected: expMatches,
+      });
+    } else {
+      t.split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach((line, i) => {
+        const [titlePart, promptPart, expPart, starterPart] = line.split('|').map(x => x.trim());
+        added.push({
+          id: `pyin_${Date.now().toString(36)}_${i}`,
+          title: (titlePart || `Custom Exercise ${i + 1}`).slice(0, 60),
+          prompt: promptPart || 'Complete the task and print expected output.',
+          expected: expPart ? expPart.split(';').map(x => x.trim()).filter(Boolean) : [],
+          starter: starterPart ? starterPart.replace(/\\n/g, '\n') : '',
+        });
+      });
+    }
+    if (!added.length) { toast('No exercises parsed'); return; }
+    setInbox(prev => [...added, ...prev].slice(0, 80));
+    setInboxRaw('');
+    setInboxOpen(false);
+    toast(`Added ${added.length} exercise(s) to Inbox`);
+  };
+
+  const runInboxExercise = () => {
+    if (!activeInbox) return;
+    const code = exerciseDrafts[`inbox_${activeInbox.id}`] ?? activeInbox.starter;
+    const r = runPython(code);
+    const hasExp = activeInbox.expected.length > 0;
+    const pass = !r.error && (!hasExp || r.output.map(l => l.trim()).join('\n') === activeInbox.expected.join('\n'));
+    setResult({ lines: r.output, error: r.error, pass });
+    if (pass && !activeInbox.solved) {
+      setInbox(prev => prev.map(x => x.id === activeInbox.id ? { ...x, solved: true } : x));
+      addXp(10, 'Custom Python Inbox drill');
+      toast('Custom drill verified · +10 XP');
+    }
+  };
 
   const triggerPurposeIfMatched = (raw: string): boolean => {
     if (!raw.includes(PURPOSE_TRIGGER_CODE)) return false;
@@ -782,6 +859,30 @@ export function PythonLab({ onBack }: ModuleProps) {
       toast(`Exercise ${sel + 1} solved · +15 XP`, { body: `${done.length + 1} of ${PY_EXERCISES.length} complete.` });
     }
   };
+
+  if (mode === 'exercises' && activeInbox) return (
+    <ModuleShell title={activeInbox.title} sub="Inbox Custom Exercise" onBack={() => { setInboxSelId(null); setResult(null); }} icon={<Code2 size={17} />}>
+      <div className="bento mb-3 p-3.5">
+        <p className="text-[12.5px] font-semibold leading-relaxed">{activeInbox.prompt}</p>
+        {activeInbox.expected.length > 0 && (
+          <p className="mt-1.5 font-mono text-[10px] text-[var(--accent-2)]">Expected: {activeInbox.expected.join(' | ')}</p>
+        )}
+      </div>
+      <textarea
+        value={exerciseDrafts[`inbox_${activeInbox.id}`] ?? activeInbox.starter}
+        onChange={e => setExerciseDrafts({ ...exerciseDrafts, [`inbox_${activeInbox.id}`]: e.target.value })}
+        rows={9}
+        spellCheck={false}
+        className="field mb-2 font-mono text-[11.5px] leading-relaxed"
+        aria-label="Your Python Inbox solution"
+      />
+      <div className="flex flex-wrap gap-2">
+        <Btn variant="grad" className="flex-1" onClick={runInboxExercise}><Play size={13} /> Run &amp; check</Btn>
+        <Btn onClick={() => { setExerciseDrafts({ ...exerciseDrafts, [`inbox_${activeInbox.id}`]: activeInbox.starter }); setResult(null); }}><RotateCcw size={12} /> Reset</Btn>
+      </div>
+      {result && <div className={cn('bento anim-pop mt-3 p-3 font-mono text-[11px]', result.pass && 'border-[var(--ok)]')}>{result.lines.length ? result.lines.map((l, i) => <div key={i} className="whitespace-pre-wrap">{l}</div>) : <p className="text-[var(--muted)]">No printed output.</p>}{result.error && <div className="mt-1 whitespace-pre-wrap text-[var(--bad)]">✗ {result.error}</div>}{!result.error && <div className={result.pass ? 'mt-1 font-bold text-[var(--ok)]' : 'mt-1 text-[var(--warn)]'}>{result.pass ? '✓ Custom drill complete!' : 'Output does not match expected yet.'}</div>}</div>}
+    </ModuleShell>
+  );
 
   if (mode === 'exercises' && ex && sel != null) return (
     <ModuleShell title={`Exercise ${sel + 1} · ${ex.title}`} sub={done.includes(sel) ? 'Solved ✓ · practise again' : 'Write it, run it, check it'} onBack={() => { setSel(null); setResult(null); }} icon={<Code2 size={17} />}>
@@ -901,6 +1002,60 @@ export function PythonLab({ onBack }: ModuleProps) {
       <div className="mt-3 bento p-3"><p className="mb-1 flex items-center gap-1.5 text-[11px] font-bold"><FileCode2 size={13} /> My saved snippets ({snippets.length}/50)</p>{snippets.length === 0 ? <p className="text-[10px] text-[var(--muted)]">Save useful programs here. Snippets are stored on this device and included in NOVA backups.</p> : <div className="space-y-1.5">{snippets.map(sn => <div key={sn.id} className="flex items-center gap-2 rounded-lg border border-white/10 p-2"><button className="min-w-0 flex-1 text-left" onClick={() => { setDraft(sn.code); setResult(null); }}><span className="block truncate text-[11px] font-semibold">{sn.name}</span><span className="text-[9px] text-[var(--muted)]">{new Date(sn.updatedAt).toLocaleString()}</span></button><button aria-label={`Delete ${sn.name}`} className="grid h-8 w-8 place-items-center rounded-lg text-[var(--bad)]" onClick={() => setSnippets(snippets.filter(x => x.id !== sn.id))}><Trash2 size={13} /></button></div>)}</div>}</div>
       <div className="mt-3 rounded-xl border border-white/10 p-3 text-[10px] leading-relaxed text-[var(--muted)]"><b className="text-[var(--ink)]">Sandbox capabilities:</b> Safe offline interpreter supporting <code className="text-[var(--accent-2)]">input()</code>, <code className="text-[var(--accent-2)]">def</code> functions &amp; recursion, <code className="text-[var(--accent-2)]">while</code>/<code className="text-[var(--accent-2)]">break</code>/<code className="text-[var(--accent-2)]">continue</code>, <code className="text-[var(--accent-2)]">for</code> loops, lists, dicts, tuples, slicing, list comprehensions, string/list/dict methods, and <code className="text-[var(--accent-2)]">math</code>/<code className="text-[var(--accent-2)]">random</code> modules (loop-step guarded; no filesystem or network).</div>
     </> : <>
+      {inboxEnabled && (
+        <div className="bento mb-3 space-y-2 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[12px] font-bold text-[var(--accent-2)]">Python Exercise Inbox ({inbox.length})</p>
+              <p className="text-[9.5px] text-[var(--muted)]">Upload `.py`/`.json` or paste your own Python exercises</p>
+            </div>
+            <div className="flex gap-1.5">
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-white/[.04] px-2.5 py-1.5 text-[10px] font-bold">
+                <Upload size={11} /> File
+                <input
+                  type="file"
+                  accept=".py,.json,.txt"
+                  className="hidden"
+                  onChange={async e => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!f) return;
+                    if (f.size > 256 * 1024) { toast('File too large'); return; }
+                    importInboxExercises(await f.text(), f.name);
+                  }}
+                />
+              </label>
+              <Btn small variant="grad" onClick={() => setInboxOpen(o => !o)}>{inboxOpen ? 'Close' : '+ Paste'}</Btn>
+            </div>
+          </div>
+          {inboxOpen && (
+            <div className="space-y-2 border-t border-white/10 pt-2">
+              <textarea
+                value={inboxRaw}
+                onChange={e => setInboxRaw(e.target.value)}
+                rows={4}
+                placeholder={'Format: Title | Prompt | Expected line1;line2 | Starter\nOr JSON: [{"title":"Loop","prompt":"Print 1..3","expected":["1","2","3"]}]'}
+                aria-label="Paste custom Python exercises"
+                className="field font-mono text-[10.5px]"
+              />
+              <Btn small variant="grad" onClick={() => importInboxExercises(inboxRaw)}>Add to Inbox</Btn>
+            </div>
+          )}
+          {inbox.length > 0 && (
+            <div className="space-y-1.5">
+              {inbox.map(item => (
+                <div key={item.id} className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[.03] p-2">
+                  <button type="button" onClick={() => { setInboxSelId(item.id); setResult(null); }} className="min-w-0 flex-1 text-left">
+                    <p className="truncate text-[11.5px] font-bold">{item.title} {item.solved ? '✓' : ''}</p>
+                    <p className="truncate text-[9.5px] text-[var(--muted)]">{item.prompt}</p>
+                  </button>
+                  <button type="button" aria-label={`Delete ${item.title}`} onClick={() => setInbox(prev => prev.filter(x => x.id !== item.id))} className="p-1.5 text-[var(--muted)]"><Trash2 size={13} /></button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="mb-2 flex gap-2"><div className="relative min-w-0 flex-1"><Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" /><input value={filter} onChange={e => { const v = e.target.value; if (triggerPurposeIfMatched(v)) return; setFilter(v); }} placeholder="Search exercises…" className="field pl-8" aria-label="Search Python exercises" /></div><button onClick={() => setSolvedOnly(!solvedOnly)} className={cn('rounded-xl border px-3 text-[10px] font-semibold', solvedOnly ? 'border-[var(--ok)] text-[var(--ok)]' : 'border-white/10 text-[var(--muted)]')}>{solvedOnly ? 'Solved' : 'All'}</button></div>
       <p className="mb-2 text-[9px] text-[var(--muted)]">Showing {filtered.length} of {PY_EXERCISES.length} · progress saved locally.</p><div className="space-y-1.5">{filtered.map(e => <button key={e.i} onClick={() => { setSel(e.i); setResult(null); setShowHint(false); }} className="bento bento-tile bento-row w-full text-left"><span className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-lg border text-[11px] font-bold', done.includes(e.i) ? 'border-[var(--ok)] bg-[color-mix(in_srgb,var(--ok)_13%,transparent)] text-[var(--ok)]' : 'border-white/10 text-[var(--muted)]')}>{done.includes(e.i) ? <Check size={14} /> : e.i + 1}</span><span className="min-w-0 flex-1"><span className="block text-[12px] font-semibold">{e.title}</span><span className="line-clamp-1 text-[9.5px] text-[var(--muted)]">{e.prompt}</span></span>{done.includes(e.i) && <Chip tone="ok">Solved</Chip>}</button>)}{filtered.length === 0 && <p className="bento p-4 text-center text-[11px] text-[var(--muted)]">No matching exercises.</p>}</div>
     </>}

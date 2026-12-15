@@ -54,7 +54,14 @@ export function LiveEarth({ onBack }: ModuleProps) {
     quakeCount24h?: number;
     topQuake?: { mag: number; place: string };
     iss?: { lat: number; lon: number; altKm: number; velKmh: number; visibility: string };
-  } | null>(null);
+  } | null>(() => {
+    try {
+      const raw = localStorage.getItem('nova_live_earth_cache');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
 
   useEffect(() => {
     const sync = () => setSaverActive(getBatterySaverStatus().active);
@@ -78,6 +85,19 @@ export function LiveEarth({ onBack }: ModuleProps) {
   }, [paused, speed, saverActive]);
 
   useEffect(() => () => { earthAbortRef.current?.abort(); }, []);
+
+  useEffect(() => {
+    const onBootFeed = (ev: Event) => {
+      const d = (ev as CustomEvent<typeof liveData>).detail;
+      if (d) setLiveData(d);
+    };
+    window.addEventListener('nova:live-earth', onBootFeed);
+    if (online && !liveData) {
+      void fetchLiveFeeds();
+    }
+    return () => window.removeEventListener('nova:live-earth', onBootFeed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
 
   const fetchLiveFeeds = async () => {
     earthAbortRef.current?.abort();

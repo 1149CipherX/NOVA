@@ -233,45 +233,144 @@ export function SubjectVisualBoard({ subjectId }: { subjectId: string }) {
     );
   }
 
-  if (subjectId === 'tarjuma') {
-    return (
-      <div className="bento mb-3 space-y-2 p-3" dir="rtl">
+const TARJUMA_MEMORY_NODES = [
+  {
+    id: 'maryam-taha',
+    surahs: 'مریم (19) · طٰہٰ (20)',
+    hook: 'بے بی یحییٰ و عیسیٰ → حضرت موسیٰؑ و کوہِ طور',
+    theme: 'انبیاء کی دعا، صبر اور دعوت کا تسلسل',
+    chain: 'زکریاؑ کی دعا → مریمؑ و عیسیٰؑ → ابراہیمؑ → طٰہٰ میں موسیٰؑ کو نبوت و عصا',
+    tip: 'یادداشت گرہ: 19=رحمتِ مریمؑ، 20=طٰہٰ (ما أنزلنا عليك القرآن لتشقى — قرآن مشقت نہیں رحمت ہے)',
+    tone: '#22d3ee',
+  },
+  {
+    id: 'anbiya-hajj',
+    surahs: 'الانبیاء (21) · الحج (22)',
+    hook: 'پکارِ انبیاء (لا إله إلا أنت سبحانك) → لبیک اللهم لبیک',
+    theme: 'سابقہ انبیاء کی نصرت اور حج کی عالمگیر پکار',
+    chain: 'قیامت کی گھڑی → انبیاء کے امتحانات (نوحؑ، ابراہیمؑ، یونسؑ) → کعبہ و قربانی کا تقویٰ',
+    tip: 'یادداشت گرہ: 21 میں سب انبیاء ایک امت، 22 میں سب حجاج ایک لباسِ احرام میں',
+    tone: '#a78bfa',
+  },
+  {
+    id: 'muminun-nur',
+    surahs: 'المؤمنون (23) · النور (24) · الفرقان (25)',
+    hook: 'کامیاب مومن کی صفات → گھر و معاشرے کا نور → حق و باطل کا فرق',
+    theme: 'انفرادی اخلاق + سماجی عفت + فکری کسوٹی',
+    chain: 'قد أفلح المؤمنون (7 صفات) → آیۃ النور و پردہ → عبادالرحمن کے 12 اوصاف',
+    tip: 'یادداشت گرہ: 23 دل کی صفائی، 24 گھر و نظر کی پاکیزگی، 25 عمل و دعوت کا معیار',
+    tone: '#34d399',
+  },
+  {
+    id: 'shuara-naml-qasas',
+    surahs: 'الشعراء (26) · النمل (27) · القصص (28)',
+    hook: 'طٰسٓمٓ مثلث: انبیاء کے قصے ← ملکہ سبا و ہدہد ← موسیٰؑ کا مدین سفر',
+    theme: 'تاریخی تسلسل (الطواسین تِکون)',
+    chain: '26: 7 انبیاء کا دہرایا گیا پیغام → 27: سلیمانؑ، چیونٹی و ہدہد → 28: موسیٰؑ بچپن سے نبوت',
+    tip: 'یادداشت گرہ: 26-27-28 قرآن میں "طواسین" کہلاتی ہیں؛ تینوں کا آغاز حروفِ مقطعات سے اور محور قصصِ انبیاء ہے',
+    tone: '#f59e0b',
+  },
+  {
+    id: 'ankabut-rum-luqman',
+    surahs: 'العنکبوت (29) · الروم (30) · لقمان (31) · السجدہ (32)',
+    hook: 'مکڑی کا جالا → رومی فتح کی پیش گوئی → حکیم باپ کی وصیتیں → سجدۂ تعظیم',
+    theme: 'کفر کی کمزوری، تاریخ کی آیات اور حکمتِ تربیت',
+    chain: 'الٓمٓ گروپ: فتنۂ ایمان (29) → بضع سنین غلبہ (30) → لقمانؑ کی 10 نصیحتیں (31) → عاجز سجدہ (32)',
+    tip: 'یادداشت گرہ: 29 تا 32 چاروں سورتیں "الٓمٓ" سے شروع ہوتی ہیں (مکی تسلسل)',
+    tone: '#fb7185',
+  },
+];
+
+function TarjumaMemoryVisuals() {
+  const [activeNode, setActiveNode] = useState(TARJUMA_MEMORY_NODES[0].id);
+  const showGraphs = getSettings().experimental?.tarjumaMemoryGraphs !== false;
+  const node = TARJUMA_MEMORY_NODES.find(n => n.id === activeNode) ?? TARJUMA_MEMORY_NODES[0];
+
+  return (
+    <div className="bento mb-3 space-y-2.5 p-3" dir="rtl">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <MoonStar size={14} className="text-[var(--accent-2)]" />
-          <p className="text-[10.5px] font-bold text-[var(--accent-2)]">بصری قرآنی رہنمائی · حرکات، مکی/مدنی و رموزِ اوقاف</p>
-        </div>
-        <div className="grid grid-cols-5 gap-1 text-center text-[10px]">
-          {[
-            ['ـَ', 'زبر (فتحہ)'],
-            ['ـِ', 'زیر (کسرہ)'],
-            ['ـُ', 'پیش (ضمہ)'],
-            ['ـْ', 'جزم / سکون'],
-            ['ـّ', 'تشدید'],
-          ].map(([mark, label]) => (
-            <div key={mark} className="rounded-lg border border-white/10 bg-white/[.03] p-1.5">
-              <p className="text-[16px] font-bold text-[var(--accent-2)]">{mark}</p>
-              <p className="text-[8.5px] text-[var(--muted)]">{label}</p>
-            </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-1.5 text-[9.5px]">
-          <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
-            <b className="text-[var(--accent-2)]">مکی سورتیں (86)</b>
-            <p className="text-[8.5px] text-[var(--muted)]">توحید، رسالت، آخرت اور مختصر آیات</p>
-          </div>
-          <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
-            <b className="text-[var(--ok)]">مدنی سورتیں (28)</b>
-            <p className="text-[8.5px] text-[var(--muted)]">احکام، معاشرت، عبادات اور طویل آیات</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-1.5 text-[9.5px]">
-          <span className="rounded-md border border-[var(--ok)]/40 bg-[var(--ok)]/10 px-2 py-0.5"><b>م</b> وقفِ لازم (لازمی ٹھہریں)</span>
-          <span className="rounded-md border border-white/10 bg-white/[.03] px-2 py-0.5"><b>ط / ج</b> وقفِ مطلق و جائز</span>
-          <span className="rounded-md border border-[var(--bad)]/40 bg-[var(--bad)]/10 px-2 py-0.5"><b>لا</b> یہاں سانس نہ توڑیں</span>
-          <span className="rounded-md border border-white/10 bg-white/[.03] px-2 py-0.5"><b>۩</b> سجدۂ تلاوت</span>
+          <p className="text-[10.5px] font-bold text-[var(--accent-2)]">بصری قرآنی رہنمائی · سورتوں کے یادداشت گراف و رموزِ اوقاف</p>
         </div>
       </div>
-    );
+
+      {showGraphs && (
+        <div className="rounded-xl border border-white/10 bg-white/[.02] p-2.5">
+          <p className="mb-1.5 text-[9.5px] font-semibold text-[var(--muted)]">HSSC-II سورتوں کا ذہنی نقشہ (یادداشت چین — کسی نوڈ پر ٹیپ کریں)</p>
+          <div dir="ltr">
+          <svg viewBox="0 0 360 112" className="w-full" role="img" aria-label="Tarjuma-tul-Quran HSSC-II Surah Memory Map">
+            <rect x="115" y="6" width="130" height="24" rx="8" fill="rgba(139,92,246,0.22)" stroke="#a78bfa" strokeWidth="1" />
+            <text x="180" y="21" textAnchor="middle" fill="#e8ebf4" fontSize="9.5" fontWeight="700">HSSC-II Surahs (19 → 32)</text>
+            {[
+              { x: 36, lbl: '19–20', id: 'maryam-taha', c: '#22d3ee' },
+              { x: 108, lbl: '21–22', id: 'anbiya-hajj', c: '#a78bfa' },
+              { x: 180, lbl: '23–25', id: 'muminun-nur', c: '#34d399' },
+              { x: 252, lbl: '26–28', id: 'shuara-naml-qasas', c: '#f59e0b' },
+              { x: 324, lbl: '29–32', id: 'ankabut-rum-luqman', c: '#fb7185' },
+            ].map(branch => {
+              const sel = branch.id === node.id;
+              return (
+                <g key={branch.id} onClick={() => setActiveNode(branch.id)} style={{ cursor: 'pointer' }}>
+                  <path d={`M 180 30 Q ${(180 + branch.x) / 2} 44 ${branch.x} 58`} fill="none" stroke={sel ? branch.c : 'rgba(255,255,255,0.22)'} strokeWidth={sel ? '2' : '1.1'} />
+                  <rect x={branch.x - 28} y="58" width="56" height="24" rx="7" fill={sel ? branch.c : 'rgba(255,255,255,0.05)'} fillOpacity={sel ? 0.25 : 1} stroke={branch.c} strokeWidth={sel ? 1.8 : 0.9} />
+                  <text x={branch.x} y="73" textAnchor="middle" fill={sel ? '#ffffff' : '#cbd5e1'} fontSize="9" fontWeight="700">{branch.lbl}</text>
+                  <circle cx={branch.x} cy="96" r={sel ? 5 : 3.5} fill={branch.c} opacity={sel ? 1 : 0.45} />
+                </g>
+              );
+            })}
+            <line x1="36" y1="96" x2="324" y2="96" stroke="rgba(255,255,255,0.16)" strokeWidth="1" strokeDasharray="3 3" />
+          </svg>
+          </div>
+          <div className="mt-1.5 rounded-lg border bg-white/[.03] p-2.5" style={{ borderColor: node.tone }}>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-bold" style={{ color: node.tone }}>{node.surahs}</p>
+              <span className="rounded bg-white/[.06] px-1.5 py-0.5 text-[8.5px] text-[var(--muted)]">{node.theme}</span>
+            </div>
+            <p className="mt-1 text-[10px] font-semibold">ربط: {node.hook}</p>
+            <p className="mt-0.5 text-[9.5px] text-[var(--muted)]">تسلسل: {node.chain}</p>
+            <p className="mt-1 rounded bg-white/[.04] px-2 py-1 text-[9.5px] text-[var(--ok)]">{node.tip}</p>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-5 gap-1 text-center text-[10px]">
+        {[
+          ['ـَ', 'زبر (فتحہ)'],
+          ['ـِ', 'زیر (کسرہ)'],
+          ['ـُ', 'پیش (ضمہ)'],
+          ['ـْ', 'جزم / سکون'],
+          ['ـّ', 'تشدید'],
+        ].map(([mark, label]) => (
+          <div key={mark} className="rounded-lg border border-white/10 bg-white/[.03] p-1.5">
+            <p className="text-[16px] font-bold text-[var(--accent-2)]">{mark}</p>
+            <p className="text-[8.5px] text-[var(--muted)]">{label}</p>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+        <div className="mb-1 flex items-center justify-between text-[9px]">
+          <b className="text-[var(--accent-2)]">مکی سورتیں: 86 (75.4%)</b>
+          <b className="text-[var(--ok)]">مدنی سورتیں: 28 (24.6%)</b>
+        </div>
+        <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/10" dir="ltr">
+          <div className="bg-[var(--accent)]" style={{ width: '75.4%' }} />
+          <div className="bg-[var(--ok)]" style={{ width: '24.6%' }} />
+        </div>
+        <p className="mt-1 text-[8.5px] text-[var(--muted)]">کل 114 سورتیں: مکی میں عقائد و انبیاء (مختصر آیات) · مدنی میں احکام و معاملات (طویل آیات)</p>
+      </div>
+      <div className="flex flex-wrap gap-1.5 text-[9.5px]">
+        <span className="rounded-md border border-[var(--ok)]/40 bg-[var(--ok)]/10 px-2 py-0.5"><b>م</b> وقفِ لازم (لازمی ٹھہریں)</span>
+        <span className="rounded-md border border-white/10 bg-white/[.03] px-2 py-0.5"><b>ط / ج</b> وقفِ مطلق و جائز</span>
+        <span className="rounded-md border border-[var(--bad)]/40 bg-[var(--bad)]/10 px-2 py-0.5"><b>لا</b> یہاں سانس نہ توڑیں</span>
+        <span className="rounded-md border border-white/10 bg-white/[.03] px-2 py-0.5"><b>۩</b> سجدۂ تلاوت</span>
+      </div>
+    </div>
+  );
+}
+
+  if (subjectId === 'tarjuma') {
+    return <TarjumaMemoryVisuals />;
   }
 
   // Pakistan Studies visual milestone, neighbours & Indus rivers strip

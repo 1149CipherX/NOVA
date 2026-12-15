@@ -504,12 +504,11 @@ try {
   await page.getByRole('button', { name: /Themes\s+8 boards/i }).click();
   await page.getByRole('button', { name: /Royal Walnut/i }).click();
   await page.getByRole('button', { name: 'Back to Chess menu' }).click();
-  await page.getByRole('button', { name: /All Puzzles & Import/i }).click();
-  await page.getByRole('button', { name: /Import FEN \/ JSON/i }).click();
-  await page.getByRole('button', { name: /Sample pack/i }).click();
-  await page.getByRole('button', { name: /Import Now/i }).click();
-  await page.getByRole('button', { name: 'Open puzzle list' }).click();
-  await page.getByText(/Imported \(3\)/i).first().waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /Upload Position \/ FEN/i }).click();
+  await page.getByLabel('Paste FEN, JSON, or PGN chess positions').fill('6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1 | Back Rank | Re8# | easy');
+  await page.getByRole('button', { name: /Load to Lab/i }).click();
+  await page.getByRole('button', { name: 'Upload or manage positions' }).click();
+  await page.getByText(/Your Uploaded Positions \(1\)/i).first().waitFor({ timeout: 4000 });
 
   // Arcade UI Spotlight + Category Filter check
   await page.evaluate(() => { location.hash = 'arcade'; });
@@ -885,9 +884,10 @@ try {
   await page.getByText(/Score [1-9]\d*/i).first().waitFor({ timeout: 4000 });
 
   await page.evaluate(() => { location.hash = 'arcade/runner'; });
+  await page.getByRole('button', { name: '3D Tunnel', exact: true }).click();
   await page.getByRole('button', { name: /Start 3D run/i }).click();
   await page.getByRole('button', { name: 'Lane left', exact: true }).click();
-  await page.getByRole('button', { name: 'Jump', exact: true }).click();
+  await page.getByRole('button', { name: 'Jump or Double-Jump', exact: true }).click();
   await page.getByRole('button', { name: 'Slide', exact: true }).click();
   await page.waitForTimeout(250);
   const runnerHasCanvas = await page.locator('canvas').count();
@@ -985,9 +985,45 @@ try {
   await page.getByRole('button', { name: /Open Playlist in YouTube Music/i }).waitFor({ timeout: 4000 });
   await page.getByRole('button', { name: 'Stop YouTube audio', exact: true }).click();
 
+  // Regression: Local player must NOT call Android.requestMediaAudioFocus() or self-pause on focus_pause
+  {
+    await page.evaluate(() => {
+      const w = window;
+      w.__afStats = { req: 0, aban: 0 };
+      const prev = w.Android || {};
+      w.Android = {
+        ...prev,
+        requestMediaAudioFocus: () => { w.__afStats.req++; return true; },
+        abandonMediaAudioFocus: () => { w.__afStats.aban++; },
+      };
+    });
+    await page.getByRole('button', { name: /Offline Media/i }).click();
+    const localWavBuf = Buffer.alloc(44 + 8000);
+    localWavBuf.write('RIFF', 0); localWavBuf.writeUInt32LE(36 + 8000, 4); localWavBuf.write('WAVE', 8);
+    localWavBuf.write('fmt ', 12); localWavBuf.writeUInt32LE(16, 16); localWavBuf.writeUInt16LE(1, 20);
+    localWavBuf.writeUInt16LE(1, 22); localWavBuf.writeUInt32LE(8000, 24); localWavBuf.writeUInt32LE(8000, 28);
+    localWavBuf.writeUInt16LE(1, 32); localWavBuf.writeUInt16LE(8, 34); localWavBuf.write('data', 36);
+    localWavBuf.writeUInt32LE(8000, 40);
+    localWavBuf.fill(128, 44);
+    await page.locator('input[aria-label="Add media files"]').setInputFiles({ name: 'test-tone.wav', mimeType: 'audio/wav', buffer: localWavBuf });
+    await page.getByRole('button', { name: /Play test-tone/i }).first().waitFor({ timeout: 4000 });
+    await page.getByRole('button', { name: /Play test-tone/i }).first().click();
+    await page.getByRole('button', { name: 'Pause', exact: true }).first().waitFor({ timeout: 4000 });
+    await page.evaluate(() => { window.__novaMediaNotificationAction?.('focus_pause'); });
+    await page.waitForTimeout(150);
+    const localAfCheck = await page.evaluate(() => ({ req: window.__afStats.req, aban: window.__afStats.aban, ms: navigator.mediaSession?.playbackState }));
+    assert.equal(localAfCheck.req, 0, `Local player must not call Android.requestMediaAudioFocus(), got ${localAfCheck.req}`);
+    assert.equal(localAfCheck.ms, 'playing', `Local player self-paused on spurious focus_pause: ${JSON.stringify(localAfCheck)}`);
+    await page.getByRole('button', { name: 'Pause', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Play', exact: true }).first().waitFor({ timeout: 3000 });
+    await page.getByRole('button', { name: 'Play', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Pause', exact: true }).first().waitFor({ timeout: 3000 });
+    await page.getByRole('button', { name: 'Pause', exact: true }).first().click();
+  }
+
   // Lingua Module: Popular & Rare Languages, Phrasebook + Quiz Arena
   await page.evaluate(() => { location.hash = 'lingua'; });
-  await page.getByRole('button', { name: /Rare \(8\)/i }).click();
+  await page.getByRole('button', { name: /Rare \(10\)/i }).click();
   await page.getByRole('button', { name: /Burushaski/i }).first().click();
   await page.getByText(/Hunza, Nagar/i).first().waitFor({ timeout: 4000 });
   await page.getByRole('button', { name: /Mark Peace/i }).first().click();
@@ -1014,17 +1050,16 @@ try {
   await page.locator('[aria-label="NOVA three pillars"]').getByRole('button', { name: /1\. NOVA Core/i }).first().click();
   await page.waitForFunction(() => location.hash.includes('more/core'), null, { timeout: 4000 });
 
-  // Chess regression check: Play flip must not invert White-to-move Puzzles orientation
+  // Chess regression check: Play flip must not invert White-to-move Custom Position Lab orientation
   await page.evaluate(() => { location.hash = 'chess'; });
   await page.getByRole('button', { name: /Play\s+Play with AI/i }).click();
   await page.getByRole('button', { name: /♚ Black/i }).click();
   await page.getByRole('button', { name: /Start Play with AI/i }).click();
   await page.getByRole('button', { name: 'Back to Chess menu' }).click();
-  await page.getByRole('button', { name: /Puzzles/i }).first().click();
-  await page.getByRole('button', { name: 'Open puzzle list' }).click();
-  await page.getByRole('button', { name: /Puzzle 1:/i }).click();
+  await page.getByRole('button', { name: /Position Lab/i }).first().click();
+  await page.getByRole('button', { name: /Interact/i }).first().click();
   const topLeftPuzzleCell = await page.locator('[role="gridcell"]').first().getAttribute('aria-label');
-  assert.ok(topLeftPuzzleCell?.startsWith('a8'), `Expected unflipped White-to-move Puzzle #1 (top-left a8), got ${topLeftPuzzleCell}`);
+  assert.ok(topLeftPuzzleCell?.startsWith('a8'), `Expected unflipped White-to-move custom position #1 (top-left a8), got ${topLeftPuzzleCell}`);
 
   assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);
   console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, Exam Season Modes & Web Search, KaTeX math rendering & YT audio-only playlists, notification media controls, .ics alarms & Study visuals verified.`);

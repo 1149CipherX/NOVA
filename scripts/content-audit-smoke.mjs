@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 const root = process.cwd();
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-audit-'));
 let audit, SUBJECTS, STARTER_DECK, BANK_K, BANK_L, BANK_M, BANK_N, BANK_O, GLOSSARY, FORMULAS, RIDDLES, EVENTS, CAREERS, FACTS, QUOTES;
-let PY_EXERCISES, URDU_DICT, WORDLE_WORDS, SOLVED_ANSWERS, BOOKS;
+let PY_EXERCISES, MORE_V1160_PY_EXERCISES, URDU_DICT, WORDLE_WORDS, SOLVED_ANSWERS, BOOKS;
 let CYBER, PSYCH, VIRTUES, VICES, LEGAL_MYTHS, ETHIC_SCENARIOS, UNIVERSITIES, AID_CHECKLIST;
 let VERSES, HADITH, DUAS, VOCAB, SPEED_PHASES, VEDIC, ICS_CHAPTERS, TEMPLATES, LEARNING_PATHS;
 let GK_ITEMS, GK_CAPITALS, GK_MCQS, WORLD_PLACES, WORLD_FLAGS, WORLD_NATURE, FORMULA_TECHNIQUES, FORMULA_MEMORY_HOOKS, FBISE_SUBJECT_FOCUS;
@@ -59,7 +59,7 @@ try {
   ({ EVENTS } = require(path.join(tmp, 'data', 'knowledge', 'timeline.js')));
   ({ CAREERS } = require(path.join(tmp, 'data', 'knowledge', 'careers.js')));
   ({ FACTS, QUOTES } = require(path.join(tmp, 'data', 'knowledge', 'dailyInspire.js')));
-  ({ PY_EXERCISES, URDU_DICT, WORDLE_WORDS } = require(path.join(tmp, 'data', 'knowledge', 'toolsData.js')));
+  ({ PY_EXERCISES, MORE_V1160_PY_EXERCISES, URDU_DICT, WORDLE_WORDS } = require(path.join(tmp, 'data', 'knowledge', 'toolsData.js')));
   ({ SOLVED_ANSWERS } = require(path.join(tmp, 'data', 'subjects', 'solvedAnswers.js')));
   ({ BOOKS } = require(path.join(tmp, 'data', 'knowledge', 'books.js')));
   ({ CYBER, PSYCH, VIRTUES, VICES, LEGAL_MYTHS, ETHIC_SCENARIOS, UNIVERSITIES, AID_CHECKLIST } = require(path.join(tmp, 'data', 'knowledge', 'knowledge.js')));
@@ -201,9 +201,33 @@ const solutions = [
   'a = "HSSC"\nb = "II"\nprint(f"{a}-{b}")',
   'scores = [64, 91, 77, 83]\nprint(max(scores) - min(scores))',
 ];
-const newExercises = PY_EXERCISES.slice(-solutions.length);
+const x5Offset = MORE_V1160_PY_EXERCISES.length;
+const newExercises = PY_EXERCISES.slice(-(solutions.length + x5Offset), PY_EXERCISES.length - x5Offset);
 newExercises.forEach((ex, i) => {
   const res = runPython(solutions[i]);
+  assert.equal(res.error, null, `Python error in "${ex.title}": ${res.error}`);
+  assert.deepEqual(res.output, ex.expected, `Output mismatch in "${ex.title}"`);
+});
+
+const v1160Solutions = [
+  'x = 10\ny = 25\nt = x\nx = y\ny = t\nprint(x)\nprint(y)',
+  'c = 25\nprint(int(c * 9 / 5 + 32))',
+  'word = "Islamabad"\ncount = 0\nfor ch in word:\n    if ch in "aeiouAEIOU":\n        count += 1\nprint(count)',
+  'total = 0\nfor i in range(1, 10, 2):\n    total += i\nprint(total)',
+  'for i in [2, 4, 6]:\n    print(i ** 2)',
+  'a = 5\nb = 7\nc = 9\nprint(f"Perimeter = {a + b + c}")',
+  'marks = [45, 62, 88, 55, 71]\nfor m in marks:\n    if m >= 60:\n        print(m)',
+  'for n in range(5, 25, 5):\n    print(n)',
+  'print(abs(12 - 29))',
+  'for p in range(5):\n    print(2 ** p)',
+  'nums = [11, 4, 19, 7]\nprint(max(nums) - min(nums))',
+  'for ch in "CS":\n    print(f"[{ch}]")',
+  'vals = [3, -1, 0, -5, 8, -2]\ncount = 0\nfor n in vals:\n    if n < 0:\n        count += 1\nprint(count)',
+  'total = 0\nfor i in range(1, 5):\n    total += i * i\nprint(total)',
+  'marks = 49\nprint("Pass" if marks >= 50 else "Supplementary")',
+];
+MORE_V1160_PY_EXERCISES.forEach((ex, i) => {
+  const res = runPython(v1160Solutions[i]);
   assert.equal(res.error, null, `Python error in "${ex.title}": ${res.error}`);
   assert.deepEqual(res.output, ex.expected, `Output mismatch in "${ex.title}"`);
 });

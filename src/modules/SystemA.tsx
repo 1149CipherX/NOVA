@@ -140,13 +140,13 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   }, []);
   useEffect(() => {
     if (target === 'yt') { setMediaTab('yt'); return; }
-    if (target === 'recaps') setPlayerView('recaps');
-    else if (target === 'most-played') setPlayerView('most');
-    else if (target === 'playlists') setPlayerView('playlists');
-    else if (target === 'liked') setPlayerView('liked');
-    else if (target === 'songs') { setPlayerView('library'); setListKind('song'); }
-    else if (target === 'other') { setPlayerView('library'); setListKind('other'); }
-    else if (target === 'local') setPlayerView('library');
+    if (target === 'recaps') { setMediaTab('local'); setPlayerView('recaps'); }
+    else if (target === 'most-played') { setMediaTab('local'); setPlayerView('most'); }
+    else if (target === 'playlists') { setMediaTab('local'); setPlayerView('playlists'); }
+    else if (target === 'liked') { setMediaTab('local'); setPlayerView('liked'); }
+    else if (target === 'songs') { setMediaTab('local'); setPlayerView('library'); setListKind('song'); }
+    else if (target === 'other') { setMediaTab('local'); setPlayerView('library'); setListKind('other'); }
+    else if (target === 'local') { setMediaTab('local'); setPlayerView('library'); }
   }, [target]);
   useEffect(() => {
     if (mediaTab === 'yt' && yt.online) ytMusic.prewarm();
@@ -169,7 +169,26 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   const [listQuery, setListQuery] = useState('');
   const [settings, setSettings] = useState(getSettings);
   const [landscapeMode, setLandscapeMode] = useState(false);
+  const [deckTop, setDeckTop] = useState(96);
   const [, setStatsRev] = useState(0);
+  // Pin the transport deck directly under the fixed app header, whatever its
+  // measured height is (mode tabs make it taller than the profile row alone).
+  useEffect(() => {
+    const measure = () => {
+      const header = document.querySelector('header');
+      const h = header ? Math.round(header.getBoundingClientRect().height) : 0;
+      setDeckTop(h > 0 ? h + 2 : 96);
+    };
+    measure();
+    const t = window.setTimeout(measure, 700);
+    window.addEventListener('resize', measure);
+    window.addEventListener('orientationchange', measure);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('orientationchange', measure);
+    };
+  }, []);
   useEffect(() => {
     const bump = (ev: Event) => {
       const key = (ev as CustomEvent<string>).detail;
@@ -387,20 +406,12 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
 
       {mediaTab === 'yt' ? (
         <div className="space-y-3">
-          <div className="bento-hero p-3.5">
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--accent-2)]">
-                <Radio size={13} /> Background Audio-Only YouTube Player
-              </span>
-              <Chip tone={yt.online ? 'ok' : 'warn'}>
-                {yt.online ? <><Wifi size={10} /> Online</> : <><WifiOff size={10} /> Offline</>}
-              </Chip>
-            </div>
-            <p className="text-[10px] leading-relaxed text-[var(--muted)]">
-              Plays popular YouTube &amp; YouTube Music playlists in the background while you study or minimize NOVA — <b>no video shown</b>, pure audio with MediaSession keepalive when online.
-            </p>
-            {yt.playlist && (
-              <div className="mt-3 rounded-xl border border-[var(--accent-2)]/35 bg-black/25 p-3">
+          {yt.playlist && (
+            <div
+              className={cn(settings.experimental?.stickyPlayerDeck !== false && 'sticky z-30')}
+              style={settings.experimental?.stickyPlayerDeck !== false ? { top: deckTop } : undefined}
+            >
+              <div className="bento-hero rounded-2xl border border-[var(--accent-2)]/35 p-3.5 shadow-[0_18px_40px_-18px_rgba(0,0,0,.85)] ring-1 ring-white/10 backdrop-blur-md">
                 <div className="flex items-center gap-2.5">
                   <div className="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-[#080d1e]">
                     {(yt.currentVideoId || yt.embedKind === 'video') ? (
@@ -503,7 +514,20 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
                   </div>
                 </div>
               </div>
-            )}
+            </div>
+          )}
+          <div className="bento p-3.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--accent-2)]">
+                <Radio size={13} /> Background Audio-Only YouTube Player
+              </span>
+              <Chip tone={yt.online ? 'ok' : 'warn'}>
+                {yt.online ? <><Wifi size={10} /> Online</> : <><WifiOff size={10} /> Offline</>}
+              </Chip>
+            </div>
+            <p className="text-[10px] leading-relaxed text-[var(--muted)]">
+              Plays popular YouTube &amp; YouTube Music playlists in the background while you study or minimize NOVA — <b>no video shown</b>, pure audio with MediaSession keepalive when online.
+            </p>
           </div>
 
           <Section title="Add Any YouTube Playlist or Track">
@@ -683,7 +707,11 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
         </div>
       )}
       {s.track ? (
-        <div className="bento-hero mb-3 p-4">
+        <div
+          className={cn('mb-3', settings.experimental?.stickyPlayerDeck !== false && 'sticky z-30')}
+          style={settings.experimental?.stickyPlayerDeck !== false ? { top: deckTop } : undefined}
+        >
+        <div className="bento-hero p-4 shadow-[0_18px_40px_-18px_rgba(0,0,0,.8)] ring-1 ring-white/10 backdrop-blur-md">
           <div className="mb-1 flex items-center justify-between gap-2">
             <p className="min-w-0 flex-1 truncate text-[13.5px] font-bold">{s.track.name}</p>
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
@@ -781,8 +809,9 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
           </div>
           {s.sleepAt && <p className="mt-1.5 text-center text-[9px] text-[var(--warn)]">Pausing at {new Date(s.sleepAt).toLocaleTimeString()}</p>}
           <p className="mt-2.5 border-t border-white/10 pt-2 text-[9.5px] text-[var(--muted)]">
-            Lock-screen &amp; notification shade media controls active
+            Lock-screen &amp; notification shade media controls active · deck stays pinned while you scroll the library
           </p>
+        </div>
         </div>
       ) : (
         tracks.length > 0 && <div className="bento mb-3 p-4 text-center"><p className="text-[12px] text-[var(--muted)]">Pick a track below — one plays at a time, guaranteed.</p></div>

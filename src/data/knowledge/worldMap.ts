@@ -382,6 +382,7 @@ import { X12_WORLD_PLACES } from '../expansions/expansionAllSections7';
 import { X13_WORLD_PLACES } from '../expansions/expansionAllSections8';
 import { X14_WORLD_PLACES } from '../expansions/expansionAllSections9';
 import { X19_WORLD_PLACES } from '../expansions/expansionV1154Nexus';
-for (const p of [...X6_WORLD_PLACES, ...X7_WORLD_PLACES, ...X8_WORLD_PLACES, ...X9_WORLD_PLACES, ...X10_WORLD_PLACES, ...X11_WORLD_PLACES, ...X12_WORLD_PLACES, ...X13_WORLD_PLACES, ...X14_WORLD_PLACES, ...X19_WORLD_PLACES]) {
+import { ALL_WORLD_COUNTRY_PLACES } from './worldCountries';
+for (const p of [...X6_WORLD_PLACES, ...X7_WORLD_PLACES, ...X8_WORLD_PLACES, ...X9_WORLD_PLACES, ...X10_WORLD_PLACES, ...X11_WORLD_PLACES, ...X12_WORLD_PLACES, ...X13_WORLD_PLACES, ...X14_WORLD_PLACES, ...X19_WORLD_PLACES, ...ALL_WORLD_COUNTRY_PLACES]) {
   if (!WORLD_PLACES.some(y => y.id === p.id || y.name.toLowerCase() === p.name.toLowerCase())) WORLD_PLACES.push(p);
 }

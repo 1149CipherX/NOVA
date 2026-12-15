@@ -1,10 +1,11 @@
 import { Gamepad2, Play, RotateCcw, Pause, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, ChevronUp, Settings2, Timer, Flag, Sparkles, Trophy, Shuffle, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { newSnake, setSnakeDir, snakeSpeed, stepSnake, type SnakeEdgeMode, type SnakeSpeedPreset, type SnakeState } from '@/lib/snake';
-import { cellsOf, collides, dropTetris, moveTetris, newTetris, rotateTetris, T_COLORS, tetrisInterval, TH, TW, type TetrisState } from '@/lib/tetris';
+import { cellsOf, collides, dropTetris, holdTetris, moveTetris, newTetris, rotateTetris, T_COLORS, tetrisInterval, TH, TW, type TetrisState } from '@/lib/tetris';
 import { newRunner, runnerJump, runnerLane, runnerSlide, stepRunner, type RunnerState } from '@/lib/runner';
 import { bestC4Col, dropC4, findC4Winner, generateSudoku, newC4Board, newMines, revealMineCell, toggleMineFlag, type C4Cell, type MineBoard } from '@/lib/arcadeGames';
-import { anyMoveLeft, BS_SIZE, drawSmartTray, emptyBlockGrid, getClearPreview, placeBlockOnGrid, type BlockGrid, type BlockShape } from '@/lib/blockSmash';
+import { anyMoveLeft, BS_SIZE, drawSmartTray, emptyBlockGrid, getClearPreview, placeBlockOnGrid, rotateBlockShape, type BlockGrid, type BlockShape } from '@/lib/blockSmash';
+import { getSettings } from '@/lib/storage';
 import { WORDLE_WORDS } from '@/data/knowledge/toolsData';
 import { addXp } from '@/lib/xp';
 import { dayKey, hashStr, haptic, playChime, toast } from '@/lib/utils';
@@ -71,22 +72,23 @@ export function Arcade({ onBack, target }: ModuleProps) {
       return { ...b, [k]: next };
     });
   }, [setBests]);
+  const neonGlow = getSettings().experimental?.arcadeNeonGlow !== false;
   const titles: Record<ArcadeGame, string> = {
     menu: 'Arcade Studio', blocksmash: 'Block Smash', ttt: 'Tic Tac Toe', reflex: 'Reflex Test', wordle: 'Wordle', snake: 'Snake',
-    tetris: 'Tetris', runner: 'NOVA 3D Runner', memory: 'Memory Match', '2048': '2048',
+    tetris: 'Tetris Neon', runner: 'Cyber Runner 2D/3D', memory: 'Memory Match', '2048': '2048',
     mines: 'Minesweeper', connect4: 'Connect 4', sudoku: 'Sudoku', simon: 'Simon Echo',
   };
 
   const catalog: ArcadeMeta[] = useMemo(() => [
-    { id: 'blocksmash', name: 'Block Smash', cat: 'Puzzle', glyph: '❖', gradient: 'from-violet-500 to-fuchsia-500', tag: '8×8 Grid', note: (bests.blockSmash ?? 0) > 0 ? `Best ${bests.blockSmash}` : 'Combos & line clears', hasBest: (bests.blockSmash ?? 0) > 0 },
-    { id: 'runner', name: '3D Runner', cat: 'Action', glyph: '▶', gradient: 'from-cyan-500 to-blue-600', tag: '3D Lane', note: bests.runner > 0 ? `Best ${bests.runner} m` : 'Jump, slide & shield', hasBest: bests.runner > 0 },
+    { id: 'blocksmash', name: 'Block Smash', cat: 'Puzzle', glyph: '❖', gradient: 'from-violet-500 to-fuchsia-500', tag: 'Rotate + 8×8', note: (bests.blockSmash ?? 0) > 0 ? `Best ${bests.blockSmash}` : 'Combos, rotate & line smash', hasBest: (bests.blockSmash ?? 0) > 0 },
+    { id: 'runner', name: 'Cyber Runner', cat: 'Action', glyph: '▶', gradient: 'from-cyan-500 to-blue-600', tag: '2D / 3D', note: bests.runner > 0 ? `Best ${bests.runner} m` : 'Double-jump, slide & shield', hasBest: bests.runner > 0 },
+    { id: 'tetris', name: 'Tetris Neon', cat: 'Action', glyph: '▦', gradient: 'from-fuchsia-500 to-purple-600', tag: 'Hold + 3 Next', note: bests.tetris > 0 ? `Best ${bests.tetris}` : 'Hold slot, ghost & swipe', hasBest: bests.tetris > 0 },
     { id: 'sudoku', name: 'Sudoku', cat: 'Puzzle', glyph: '9', gradient: 'from-emerald-500 to-teal-600', tag: '6×6 / 9×9', note: (bests.sudokuWins ?? 0) > 0 ? `${bests.sudokuWins} solved` : 'Pure logic grid', hasBest: (bests.sudokuWins ?? 0) > 0 },
     { id: 'mines', name: 'Minesweeper', cat: 'Puzzle', glyph: '⚑', gradient: 'from-amber-500 to-orange-600', tag: 'Safe Flags', note: bests.minesBest ? `Fastest ${bests.minesBest}s` : 'Deduce mines fast', hasBest: (bests.minesBest ?? 0) > 0 },
     { id: 'connect4', name: 'Connect 4', cat: 'Strategy', glyph: '◉', gradient: 'from-rose-500 to-pink-600', tag: 'vs Minimax', note: (bests.c4Wins ?? 0) > 0 ? `${bests.c4Wins} wins` : '4-in-a-row duel', hasBest: (bests.c4Wins ?? 0) > 0 },
     { id: 'simon', name: 'Simon Echo', cat: 'Word & Memory', glyph: '◈', gradient: 'from-indigo-500 to-purple-600', tag: 'Audio-Visual', note: (bests.simonBest ?? 0) > 0 ? `Level ${bests.simonBest}` : 'Sequence memory', hasBest: (bests.simonBest ?? 0) > 0 },
     { id: 'wordle', name: 'Wordle', cat: 'Word & Memory', glyph: 'W', gradient: 'from-lime-500 to-emerald-600', tag: '900+ Words', note: bests.wordleWins > 0 ? `${bests.wordleWins} solved` : '6-try daily & endless', hasBest: bests.wordleWins > 0 },
     { id: 'snake', name: 'Snake', cat: 'Action', glyph: '∿', gradient: 'from-teal-500 to-cyan-500', tag: '5 Skins', note: bests.snake > 0 ? `Best ${bests.snake}` : 'Classic & wrap modes', hasBest: bests.snake > 0 },
-    { id: 'tetris', name: 'Tetris', cat: 'Action', glyph: '▦', gradient: 'from-fuchsia-500 to-purple-600', tag: 'Ghost Piece', note: bests.tetris > 0 ? `Best ${bests.tetris}` : '7-bag block stacker', hasBest: bests.tetris > 0 },
     { id: '2048', name: '2048', cat: 'Puzzle', glyph: '2K', gradient: 'from-orange-500 to-amber-500', tag: '4×4 Merge', note: bests.best2048 > 0 ? `Best tile ${bests.best2048}` : 'Reach the 2048 tile', hasBest: bests.best2048 > 0 },
     { id: 'memory', name: 'Memory Match', cat: 'Word & Memory', glyph: '🧠', gradient: 'from-pink-500 to-rose-500', tag: '3 Decks', note: '4×4 or 6×6 timed pairs', hasBest: false },
     { id: 'ttt', name: 'Tic Tac Toe', cat: 'Strategy', glyph: '✕◯', gradient: 'from-sky-500 to-indigo-600', tag: 'Smart AI', note: bests.tttWins > 0 ? `${bests.tttWins} wins` : 'Draw the perfect bot', hasBest: bests.tttWins > 0 },
@@ -184,7 +186,10 @@ export function Arcade({ onBack, target }: ModuleProps) {
               <button
                 key={item.id}
                 onClick={() => { haptic(6); setGame(item.id); }}
-                className="bento bento-tile group relative flex flex-col items-start gap-2 overflow-hidden p-3 text-left"
+                className={cn(
+                  'bento bento-tile group relative flex flex-col items-start gap-2 overflow-hidden p-3 text-left transition',
+                  neonGlow && 'hover:border-[var(--accent-2)]/60 hover:shadow-[0_0_20px_rgba(34,211,238,0.14)]',
+                )}
               >
                 <div className="flex w-full items-center justify-between gap-2">
                   <span className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-[17px] font-bold text-white shadow-md transition-transform group-hover:scale-105', item.gradient)}>
@@ -742,7 +747,9 @@ function Tetris({ onScore, best }: { onScore: (s: number) => void; best: number 
   const [running, setRunning] = useState(false);
   const [ghost, setGhost] = useLocalState('nova_tetris_ghost', true);
   const [showGrid, setShowGrid] = useLocalState('nova_tetris_grid', true);
+  const neonGlow = getSettings().experimental?.arcadeNeonGlow !== false;
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const touchRef = useRef<{ x: number; y: number } | null>(null);
   const counted = useRef(false);
   useEffect(() => {
     if (!running || s.over) return;
@@ -759,60 +766,102 @@ function Tetris({ onScore, best }: { onScore: (s: number) => void; best: number 
     const cell = 18, dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.width = TW * cell * dpr; cv.height = TH * cell * dpr;
     ctx.scale(dpr, dpr);
-    ctx.fillStyle = '#0a0d13'; ctx.fillRect(0, 0, TW * cell, TH * cell);
-    ctx.strokeStyle = 'rgba(255,255,255,.04)';
+    ctx.fillStyle = '#070a12'; ctx.fillRect(0, 0, TW * cell, TH * cell);
+    ctx.strokeStyle = 'rgba(255,255,255,.045)';
     if (showGrid) for (let x = 0; x <= TW; x++) { ctx.beginPath(); ctx.moveTo(x * cell, 0); ctx.lineTo(x * cell, TH * cell); ctx.stroke(); }
     if (showGrid) for (let y = 0; y <= TH; y++) { ctx.beginPath(); ctx.moveTo(0, y * cell); ctx.lineTo(TW * cell, y * cell); ctx.stroke(); }
+    const drawBlock = (x: number, y: number, col: string) => {
+      ctx.save();
+      if (neonGlow) { ctx.shadowColor = col; ctx.shadowBlur = 7; }
+      ctx.fillStyle = col;
+      ctx.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(x * cell + 1, y * cell + 1, cell - 2, 3);
+      ctx.restore();
+    };
     for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) {
-      if (s.grid[y][x]) { ctx.fillStyle = T_COLORS[s.grid[y][x] - 1]; ctx.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2); }
+      if (s.grid[y][x]) drawBlock(x, y, T_COLORS[s.grid[y][x] - 1]);
     }
     let ghostY = s.y;
     while (!collides(s, s.type, s.rot, s.x, ghostY + 1)) ghostY++;
     if (ghost) for (const [cx, cy] of cellsOf(s.type, s.rot, s.x, ghostY)) {
-      if (cy >= 0) { ctx.strokeStyle = T_COLORS[s.type]; ctx.strokeRect(cx * cell + 2, cy * cell + 2, cell - 4, cell - 4); }
+      if (cy >= 0) { ctx.strokeStyle = T_COLORS[s.type]; ctx.lineWidth = 1.2; ctx.strokeRect(cx * cell + 2, cy * cell + 2, cell - 4, cell - 4); }
     }
     for (const [cx, cy] of cellsOf(s.type, s.rot, s.x, s.y)) {
-      if (cy >= 0) { ctx.fillStyle = T_COLORS[s.type]; ctx.fillRect(cx * cell + 1, cy * cell + 1, cell - 2, cell - 2); }
+      if (cy >= 0) drawBlock(cx, cy, T_COLORS[s.type]);
     }
-  }, [s, ghost, showGrid]);
+  }, [s, ghost, showGrid, neonGlow]);
   const act = useCallback((a: string) => {
-    setS(prev => a === 'left' ? moveTetris(prev, -1) : a === 'right' ? moveTetris(prev, 1) : a === 'rot' ? rotateTetris(prev) : a === 'soft' ? dropTetris(prev) : dropTetris(prev, true));
+    setS(prev => a === 'left' ? moveTetris(prev, -1) : a === 'right' ? moveTetris(prev, 1) : a === 'rot' ? rotateTetris(prev) : a === 'hold' ? holdTetris(prev) : a === 'soft' ? dropTetris(prev) : dropTetris(prev, true));
     haptic(6);
   }, []);
   useEffect(() => {
     const fn = (e: KeyboardEvent) => {
-      const map: Record<string, string> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'rot', ArrowDown: 'soft', ' ': 'hard' };
+      const map: Record<string, string> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'rot', ArrowDown: 'soft', ' ': 'hard', c: 'hold', C: 'hold' };
       if (map[e.key]) { e.preventDefault(); if (running) act(map[e.key]); }
     };
     window.addEventListener('keydown', fn);
     return () => window.removeEventListener('keydown', fn);
   }, [act, running]);
   const restart = () => { counted.current = false; setS(newTetris()); setRunning(true); };
+  const nextQueue = [s.next, s.bag[1] ?? s.next, s.bag[2] ?? s.next];
   return (
     <div>
       <div className="mb-2 flex justify-between">
         <Chip tone="accent">score {s.score}</Chip>
         <Chip>lv {s.level} · {s.lines} lines</Chip>
-        <Chip>best {best}</Chip>
+        <Chip>best {Math.max(best, s.score)}</Chip>
       </div>
-      <div className="flex items-start justify-center gap-3">
-        <div className="relative">
-          <canvas ref={canvasRef} style={{ width: TW * 18, height: TH * 18 }} className="rounded-lg border border-white/10" aria-label="Tetris board" />
+      <div className="flex items-start justify-center gap-2.5">
+        <div className="w-14 shrink-0 space-y-2">
+          <div>
+            <p className="micro mb-1 text-center">Hold</p>
+            <div className={cn('bento grid h-14 place-items-center', s.canHold ? '' : 'opacity-50')}>
+              {s.hold !== null ? (
+                <div className="relative h-8 w-10">
+                  {cellsOf(s.hold, 0, 0, 0).map(([x, y], i) => <span key={i} className="absolute h-2 w-2 rounded-[2px]" style={{ left: x * 9 + 2, top: y * 9 + 6, background: T_COLORS[s.hold!] }} />)}
+                </div>
+              ) : <span className="text-[9px] text-[var(--muted)]">—</span>}
+            </div>
+          </div>
+          <Btn small className="w-full" onClick={() => act('hold')} disabled={!running || !s.canHold || s.over}>Hold</Btn>
+        </div>
+
+        <div
+          className="relative touch-none select-none"
+          onTouchStart={e => { touchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
+          onTouchEnd={e => {
+            if (!touchRef.current || !running || s.over) return;
+            const dx = e.changedTouches[0].clientX - touchRef.current.x;
+            const dy = e.changedTouches[0].clientY - touchRef.current.y;
+            touchRef.current = null;
+            if (Math.abs(dx) < 16 && Math.abs(dy) < 16) { act('rot'); return; }
+            if (Math.abs(dx) > Math.abs(dy)) act(dx > 0 ? 'right' : 'left');
+            else if (dy > 42) act('hard');
+            else if (dy > 16) act('soft');
+            else act('rot');
+          }}
+        >
+          <canvas ref={canvasRef} style={{ width: TW * 18, height: TH * 18 }} className={cn('rounded-xl border border-white/15', neonGlow && 'shadow-[0_0_24px_rgba(139,92,246,0.22)]')} aria-label="Tetris board" />
           {(!running || s.over) && (
-            <div className="absolute inset-0 grid place-items-center rounded-lg bg-black/70">
+            <div className="absolute inset-0 grid place-items-center rounded-xl bg-black/75">
               <div className="text-center">
-                <p className="mb-2 text-[14px] font-bold">{s.over ? `Game over — ${s.score}` : 'Tetris'}</p>
+                <p className="mb-1 text-[14px] font-bold">{s.over ? `Game over — ${s.score}` : 'Tetris Neon'}</p>
+                <p className="mb-2 text-[9px] text-[var(--muted)]">Tap canvas to rotate · swipe to move/drop</p>
                 <Btn small variant="grad" onClick={s.over ? restart : () => setRunning(true)}><Play size={12} /> {s.over ? 'Restart' : 'Start'}</Btn>
               </div>
             </div>
           )}
         </div>
-        <div className="w-16">
-          <p className="micro mb-1">Next</p>
-          <div className="bento grid h-16 place-items-center">
-            <div className="relative h-10 w-12">
-              {cellsOf(s.next, 0, 0, 0).map(([x, y], i) => <span key={i} className="absolute h-2.5 w-2.5 rounded-[2px]" style={{ left: x * 11, top: y * 11 + 8, background: T_COLORS[s.next] }} />)}
-            </div>
+
+        <div className="w-14 shrink-0">
+          <p className="micro mb-1 text-center">Next 3</p>
+          <div className="bento flex flex-col items-center gap-2 py-2">
+            {nextQueue.map((pieceType, qIdx) => (
+              <div key={qIdx} className="relative h-8 w-10">
+                {cellsOf(pieceType, 0, 0, 0).map(([x, y], i) => <span key={i} className="absolute h-2 w-2 rounded-[2px]" style={{ left: x * 9 + 2, top: y * 9 + 4, background: T_COLORS[pieceType] }} />)}
+              </div>
+            ))}
           </div>
           {running && !s.over && <Btn small className="mt-2 w-full" onClick={() => setRunning(false)} ariaLabel="Pause"><Pause size={12} /></Btn>}
         </div>
@@ -838,6 +887,9 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
   const rafRef = useRef(0);
   const [display, setDisplay] = useState({ score: 0, coins: 0, combo: 1, shield: false, over: false });
   const [running, setRunning] = useState(false);
+  const [viewMode, setViewMode] = useLocalState<'2d' | '3d'>('nova_runner_view', '2d');
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
   const counted = useRef(false);
   const lastEventSeq = useRef(0);
   const popupRef = useRef<{ text: string; color: string; ttl: number } | null>(null);
@@ -848,7 +900,7 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
 
   const act = useCallback((a: 'l' | 'r' | 'j' | 's') => {
     if (!running || stateRef.current.over) return;
-    if (a === 'j' && stateRef.current.jumpT === 0) playTone(520);
+    if (a === 'j' && stateRef.current.jumpsUsed < 2) playTone(stateRef.current.jumpsUsed === 0 ? 520 : 680);
     if (a === 's') playTone(220);
     stateRef.current = a === 'l' ? runnerLane(stateRef.current, -1) : a === 'r' ? runnerLane(stateRef.current, 1) : a === 's' ? runnerSlide(stateRef.current) : runnerJump(stateRef.current);
     haptic(6);
@@ -941,8 +993,9 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
       const W = cv.clientWidth || 330;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
+      const is2d = viewModeRef.current === '2d';
       const s = stateRef.current;
-      if (running && !s.over) stateRef.current = stepRunner(s, dt, paceRef.current);
+      if (running && !s.over) stateRef.current = stepRunner(s, dt, paceRef.current, is2d);
       const st = stateRef.current;
       if (st.eventSeq && st.eventSeq !== lastEventSeq.current && st.lastEvent) {
         lastEventSeq.current = st.eventSeq;
@@ -957,6 +1010,92 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
         popupRef.current.ttl -= dt;
         if (popupRef.current.ttl <= 0) popupRef.current = null;
       }
+
+      if (is2d) {
+        const groundY = H - 46;
+        const playerX = Math.max(54, W * 0.19);
+        const sky = ctx.createLinearGradient(0, 0, 0, H);
+        sky.addColorStop(0, '#070914'); sky.addColorStop(0.6, '#141232'); sky.addColorStop(1, '#090d16');
+        ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+        // Parallax neon skyline silhouettes
+        ctx.fillStyle = 'rgba(139,92,246,0.14)';
+        for (let i = 0; i < 10; i++) {
+          const bw = 34 + (i % 3) * 14;
+          const bh = 42 + ((i * 29) % 68);
+          const bx = ((i * 58 - st.dist * 90) % (W + 120) + (W + 120)) % (W + 120) - 60;
+          ctx.fillRect(bx, groundY - bh, bw, bh);
+        }
+        // Neon ground track + speed dashes
+        ctx.fillStyle = '#0c1220';
+        ctx.fillRect(0, groundY, W, H - groundY);
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(0, groundY); ctx.lineTo(W, groundY); ctx.stroke();
+        ctx.fillStyle = 'rgba(34,211,238,0.28)';
+        for (let i = 0; i < 12; i++) {
+          const dx = ((i * 44 - st.dist * 260) % (W + 44) + (W + 44)) % (W + 44) - 22;
+          ctx.fillRect(dx, groundY + 14, 22, 3);
+        }
+        // 2D Obstacles & Pickups mapped along X from z in [-0.1..1.1]
+        for (const o of st.obstacles) {
+          if (o.z > 1.08 || o.z < -0.15) continue;
+          const ox = playerX + o.z * (W - playerX + 18);
+          if (o.kind === 'coin') {
+            const bob = Math.sin(now * 0.008 + o.z * 7) * 5;
+            ctx.fillStyle = '#22d3ee'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.arc(ox, groundY - 38 + bob, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          } else if (o.kind === 'shield') {
+            ctx.fillStyle = 'rgba(52,211,153,0.45)'; ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(ox, groundY - 40, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          } else if (o.kind === 'bar') {
+            ctx.fillStyle = '#f59e0b'; ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 1.4;
+            ctx.fillRect(ox - 10, groundY - 24, 20, 24);
+            ctx.strokeRect(ox - 10, groundY - 24, 20, 24);
+          } else if (o.kind === 'block') {
+            ctx.fillStyle = '#ef4444'; ctx.strokeStyle = '#fecaca'; ctx.lineWidth = 1.5;
+            ctx.fillRect(ox - 13, groundY - 46, 26, 46);
+            ctx.strokeRect(ox - 13, groundY - 46, 26, 46);
+          } else if (o.kind === 'overhead') {
+            ctx.fillStyle = '#a855f7'; ctx.strokeStyle = '#e9d5ff'; ctx.lineWidth = 1.5;
+            ctx.fillRect(ox - 16, groundY - 58, 32, 24);
+            ctx.strokeRect(ox - 16, groundY - 58, 32, 24);
+          }
+        }
+        // 2D Cyber Runner Character
+        const jumpHeight = st.jumpT > 0 ? Math.sin((st.jumpT / 0.56) * Math.PI) * 76 : 0;
+        const sliding = st.slideT > 0;
+        const cw = sliding ? 34 : 22;
+        const ch = sliding ? 18 : 38;
+        const cy = groundY - jumpHeight - ch;
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.beginPath(); ctx.ellipse(playerX, groundY + 4, cw * 0.6, 4, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.save();
+        ctx.shadowColor = st.shield ? '#34d399' : '#22d3ee';
+        ctx.shadowBlur = 16;
+        ctx.fillStyle = accent;
+        ctx.fillRect(playerX - cw / 2, cy, cw, ch);
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillRect(playerX - cw / 2 + 4, cy + 4, cw - 8, 6);
+        if (st.jumpsUsed >= 2 && jumpHeight > 0) {
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(playerX - 10, cy + ch, 8, 8);
+          ctx.fillRect(playerX + 2, cy + ch, 8, 8);
+        }
+        ctx.restore();
+        if (st.shield) {
+          ctx.strokeStyle = '#34d399'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(playerX, cy + ch / 2, 26, 0, Math.PI * 2); ctx.stroke();
+        }
+        if (popupRef.current) {
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, popupRef.current.ttl * 2);
+          ctx.fillStyle = popupRef.current.color;
+          ctx.font = 'bold 13px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(popupRef.current.text, playerX + 18, cy - 12);
+          ctx.restore();
+        }
+      } else {
 
       const horizon = H * 0.30;
       const camTilt = (st.laneX - 1);
@@ -1061,6 +1200,7 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
         ctx.fillText(popupRef.current.text, pp.x, pp.y - ph - jump - 14 - (0.75 - popupRef.current.ttl) * 28);
         ctx.restore();
       }
+      }
 
       uiTick += dt;
       if (uiTick > 0.10) {
@@ -1105,28 +1245,35 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
           else if (dy > 24) act('s');
           else if (Math.abs(dx) >= 22) act(dx > 0 ? 'r' : 'l');
         }}>
-        <canvas ref={canvasRef} className="w-full rounded-xl border border-white/10" style={{ height: 310 }} aria-label="3D runner game" />
+        <canvas ref={canvasRef} className="w-full rounded-xl border border-white/10" style={{ height: 310 }} aria-label="Cyber runner game" />
         {(!running || display.over) && (
           <div className="absolute inset-0 grid place-items-center rounded-xl bg-black/75 p-4">
             <div className="text-center">
-              <p className="text-[16px] font-bold">{display.over ? `Crashed — ${display.score}` : 'NOVA 3D Runner'}</p>
-              <p className="mb-2 mt-1 text-[10px] leading-relaxed text-[var(--muted)]">Red blocks: dodge · Amber bars: jump ↑ · Violet beams: slide ↓ · Cyan orbs &amp; green shield</p>
+              <p className="text-[16px] font-bold">{display.over ? `Crashed — ${display.score}` : viewMode === '2d' ? 'NOVA 2D Neon Runner' : 'NOVA 3D Tunnel Runner'}</p>
+              <p className="mb-2 mt-1 text-[10px] leading-relaxed text-[var(--muted)]">
+                {viewMode === '2d' ? 'Tap/↑ Jump & Double-Jump over blocks · ↓ Slide under drones · Grab Cyan Orbs & Shields' : 'Red blocks: switch lane · Amber bars: jump ↑ · Violet drones: slide ↓'}
+              </p>
+              <div className="mb-2 flex justify-center gap-1.5">
+                {([['2D Side', '2d'], ['3D Tunnel', '3d']] as const).map(([lbl, m]) => (
+                  <button key={m} onClick={() => setViewMode(m)} className={cn('min-h-8 rounded-lg border px-2.5 text-[10px] font-bold', viewMode === m ? 'border-[var(--accent-2)] bg-[var(--accent-2)]/15 text-[var(--accent-2)]' : 'border-white/15 text-[var(--muted)]')}>{lbl}</button>
+                ))}
+              </div>
               <div className="mb-2 flex justify-center gap-1.5">
                 {([['Relaxed', 0.8], ['Normal', 1], ['Fast', 1.25]] as const).map(([label, v]) => (
                   <button key={label} onClick={() => setPace(v)} aria-pressed={pace === v} className={cn('min-h-9 rounded-lg border px-2.5 text-[10.5px] font-bold', pace === v ? 'grad border-transparent text-white' : 'border-white/15 text-[var(--muted)]')}>{label}</button>
                 ))}
               </div>
               {pace !== 1 && <p className="mb-2 text-[9px] text-[var(--muted)]">Only Normal pace counts toward your best score.</p>}
-              <Btn small variant="grad" onClick={display.over ? restart : () => setRunning(true)}><Play size={12} /> {display.over ? 'Run again' : 'Start 3D run'}</Btn>
+              <Btn small variant="grad" onClick={display.over ? restart : () => setRunning(true)}><Play size={12} /> {display.over ? 'Run again' : `Start ${viewMode.toUpperCase()} Run`}</Btn>
             </div>
           </div>
         )}
       </div>
-      <div className="mx-auto mt-3 grid max-w-[320px] grid-cols-4 gap-1.5">
-        <Btn onClick={() => act('l')} ariaLabel="Lane left"><ArrowLeft size={16} /></Btn>
-        <Btn variant="soft" onClick={() => act('j')} ariaLabel="Jump"><ArrowUp size={16} /></Btn>
-        <Btn variant="soft" onClick={() => act('s')} ariaLabel="Slide"><ArrowDown size={16} /></Btn>
-        <Btn onClick={() => act('r')} ariaLabel="Lane right"><ArrowRight size={16} /></Btn>
+      <div className={cn('mx-auto mt-3 grid gap-1.5', viewMode === '2d' ? 'max-w-[260px] grid-cols-2' : 'max-w-[320px] grid-cols-4')}>
+        {viewMode === '3d' && <Btn onClick={() => act('l')} ariaLabel="Lane left"><ArrowLeft size={16} /></Btn>}
+        <Btn variant="soft" onClick={() => act('j')} ariaLabel="Jump or Double-Jump"><ArrowUp size={16} />{viewMode === '2d' ? ' Jump (2×)' : ''}</Btn>
+        <Btn variant="soft" onClick={() => act('s')} ariaLabel="Slide"><ArrowDown size={16} />{viewMode === '2d' ? ' Slide' : ''}</Btn>
+        {viewMode === '3d' && <Btn onClick={() => act('r')} ariaLabel="Lane right"><ArrowRight size={16} /></Btn>}
       </div>
     </div>
   );
@@ -1478,8 +1625,11 @@ function BlockSmashGame({ onBest, best }: { onBest: (score: number) => void; bes
   const [drag, setDrag] = useState<{ idx: number; shape: BlockShape; x: number; y: number; liftY: number; startX: number; startY: number; moved: boolean } | null>(null);
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
+  const [rotCharges, setRotCharges] = useState(3);
+  const [swapCharges, setSwapCharges] = useState(1);
   const [over, setOver] = useState(false);
   const [burst, setBurst] = useState<{ text: string; color: string; rows: number[]; cols: number[] } | null>(null);
+  const neonGlow = getSettings().experimental?.arcadeNeonGlow !== false;
   const boardRef = useRef<HTMLDivElement>(null);
 
   const activeIdx = drag ? drag.idx : pickedIdx;
@@ -1517,6 +1667,8 @@ function BlockSmashGame({ onBest, best }: { onBest: (score: number) => void; bes
     setDrag(null);
     setScore(0);
     setCombo(0);
+    setRotCharges(3);
+    setSwapCharges(1);
     setOver(false);
     setBurst(null);
   };
@@ -1544,7 +1696,10 @@ function BlockSmashGame({ onBest, best }: { onBest: (score: number) => void; bes
     setScore(nextScore);
     setCombo(res.nextCombo);
     if (nextScore > best) onBest(nextScore);
-    if (res.clearedLines > 1) addXp(res.clearedLines * 3, 'Block Smash combo');
+    if (res.clearedLines > 1) {
+      addXp(res.clearedLines * 3, 'Block Smash combo');
+      setRotCharges(c => Math.min(5, c + 1));
+    }
 
     const nextTray = tray.map((s, i) => (i === slotIdx ? null : s));
     const refill = nextTray.every(s => s === null) ? drawSmartTray(res.nextGrid) : nextTray;
@@ -1599,12 +1754,37 @@ function BlockSmashGame({ onBest, best }: { onBest: (score: number) => void; bes
     };
   }, [draggingNow]);
 
+  const rotateSelected = () => {
+    if (over || rotCharges <= 0 || pickedIdx < 0 || !tray[pickedIdx]) return;
+    const rotated = rotateBlockShape(tray[pickedIdx]!);
+    const nextTray = tray.map((s, i) => (i === pickedIdx ? rotated : s));
+    setTray(nextTray);
+    setRotCharges(c => c - 1);
+    haptic(8);
+  };
+  const refreshTray = () => {
+    if (over || swapCharges <= 0) return;
+    const nextTray = drawSmartTray(grid);
+    setTray(nextTray);
+    setPickedIdx(0);
+    setSwapCharges(c => c - 1);
+    haptic(10);
+  };
+
   return (
     <div className="relative">
-      <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
         <Chip tone={over ? 'bad' : 'accent'}>Score {score}{combo > 1 ? ` · ${combo}× Combo` : ''}</Chip>
         <Chip><Sparkles size={11} className="mr-1 inline" />best {Math.max(best, score)}</Chip>
-        <Btn small onClick={reset}><RotateCcw size={12} /> New</Btn>
+        <div className="flex gap-1">
+          <Btn small variant="soft" disabled={over || rotCharges <= 0 || !selectedShape} onClick={rotateSelected} ariaLabel="Rotate selected shape 90 degrees">
+            ↻ {rotCharges}
+          </Btn>
+          <Btn small variant="soft" disabled={over || swapCharges <= 0} onClick={refreshTray} ariaLabel="Deal fresh tray">
+            <Shuffle size={11} /> {swapCharges}
+          </Btn>
+          <Btn small onClick={reset} ariaLabel="New"><RotateCcw size={12} /> New</Btn>
+        </div>
       </div>
       {burst && (
         <div className="pointer-events-none fixed left-1/2 top-24 z-40 -translate-x-1/2 rounded-full border border-white/25 px-3.5 py-1 text-[12px] font-black text-white shadow-lg anim-pop" style={{ background: burst.color }}>
@@ -1613,7 +1793,10 @@ function BlockSmashGame({ onBest, best }: { onBest: (score: number) => void; bes
       )}
       <div
         ref={boardRef}
-        className="mx-auto grid w-full max-w-[330px] touch-none select-none gap-1 rounded-2xl border border-white/15 bg-black/40 p-2 shadow-xl"
+        className={cn(
+          'mx-auto grid w-full max-w-[330px] touch-none select-none gap-1 rounded-2xl border border-white/15 bg-black/45 p-2 shadow-xl',
+          neonGlow && 'shadow-[0_0_26px_rgba(34,211,238,0.16)]',
+        )}
         style={{ gridTemplateColumns: `repeat(${BS_SIZE}, minmax(0, 1fr))` }}
         onMouseLeave={() => { if (!drag) setHoverCell(null); }}
         aria-label="Block Smash board"

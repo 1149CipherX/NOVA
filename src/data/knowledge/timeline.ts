@@ -137,4 +137,5 @@ import { X12_EVENTS } from '../expansions/expansionAllSections7';
 import { X13_EVENTS } from '../expansions/expansionAllSections8';
 import { X14_EVENTS } from '../expansions/expansionAllSections9';
 import { X19_EVENTS } from '../expansions/expansionV1154Nexus';
-pushEventsUnique([...X6_EVENTS, ...X7_EVENTS, ...X8_EVENTS, ...X9_EVENTS, ...X10_EVENTS, ...X11_EVENTS, ...X12_EVENTS, ...X13_EVENTS, ...X14_EVENTS, ...X19_EVENTS]);
+import { X20_EVENTS } from '../expansions/expansionV1160Atlas';
+pushEventsUnique([...X6_EVENTS, ...X7_EVENTS, ...X8_EVENTS, ...X9_EVENTS, ...X10_EVENTS, ...X11_EVENTS, ...X12_EVENTS, ...X13_EVENTS, ...X14_EVENTS, ...X19_EVENTS, ...X20_EVENTS]);

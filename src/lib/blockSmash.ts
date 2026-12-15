@@ -32,6 +32,16 @@ export function emptyBlockGrid(): BlockGrid {
   return Array.from({ length: BS_SIZE }, () => Array<string | null>(BS_SIZE).fill(null));
 }
 
+/** Rotates a polyomino 90 degrees clockwise and normalizes coordinates to (0, 0). */
+export function rotateBlockShape(shape: BlockShape): BlockShape {
+  const maxR = Math.max(...shape.cells.map(c => c[0]));
+  const rotated = shape.cells.map(([r, c]): [number, number] => [c, maxR - r]);
+  const minR = Math.min(...rotated.map(c => c[0]));
+  const minC = Math.min(...rotated.map(c => c[1]));
+  const norm = rotated.map(([r, c]): [number, number] => [r - minR, c - minC]);
+  return { ...shape, cells: norm };
+}
+
 export function drawBlockTray(): BlockShape[] {
   return Array.from({ length: 3 }, () => BLOCK_SHAPES[Math.floor(Math.random() * BLOCK_SHAPES.length)]);
 }

@@ -249,6 +249,54 @@ export async function saveBlobToPicker(
 export function triggerDirectDownload(filename: string, content: string | Blob, mime = 'text/plain') {
   const safeName = sanitizeDownloadFilename(filename);
   const blob = typeof content === 'string' ? new Blob([content], { type: mime }) : content;
+  const nativeBridge = typeof window !== 'undefined'
+    ? (window as unknown as {
+      NovaNative?: {
+        saveBase64File?: (name: string, mimeType: string, payload: string) => string;
+        beginFileSave?: () => string;
+        appendFileChunk?: (token: string, chunk: string) => boolean;
+        finishFileSave?: (token: string, name: string, mimeType: string) => string;
+      };
+    }).NovaNative
+    : undefined;
+  if (nativeBridge?.saveBase64File && blob.size <= 50_000_000 && typeof FileReader !== 'undefined') {
+    try {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          const comma = reader.result.indexOf(',');
+          const b64 = comma >= 0 ? reader.result.slice(comma + 1) : reader.result;
+          try {
+            if (b64.length > 262144 && nativeBridge.beginFileSave && nativeBridge.appendFileChunk && nativeBridge.finishFileSave) {
+              const tok = nativeBridge.beginFileSave();
+              for (let k = 0; k < b64.length; k += 262144) {
+                nativeBridge.appendFileChunk(tok, b64.slice(k, k + 262144));
+              }
+              nativeBridge.finishFileSave(tok, safeName, mime);
+            } else {
+              nativeBridge.saveBase64File?.(safeName, mime, b64);
+            }
+            return;
+          } catch { /* fallback below */ }
+          const a = document.createElement('a');
+          a.href = reader.result;
+          a.download = safeName;
+          a.rel = 'noopener';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }
+      };
+      reader.onerror = () => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = safeName; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      };
+      reader.readAsDataURL(blob);
+      return;
+    } catch { /* fall through to WebView data URL or object URL */ }
+  }
   const caps = detectAndroidCapabilities();
   // Android WebViews often ignore or fail blob: anchor downloads; payloads (<= 3.5 MB) download reliably via data: URLs.
   if (caps.isAndroidWebView && blob.size <= 3_500_000 && typeof FileReader !== 'undefined') {

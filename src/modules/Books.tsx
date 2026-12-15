@@ -3,6 +3,7 @@ import { BookOpen, Check, ExternalLink, Layers, Search, Sparkles } from 'lucide-
 import { Btn, Chip, Empty, Modal, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { BOOKS, BOOK_CATS, bookOfTheDay, type Book } from '@/data/knowledge/books';
 import type { SrsCard } from '@/lib/srs';
+import { getSettings } from '@/lib/storage';
 import { addXp } from '@/lib/xp';
 import { cn, copyText, dayKey, hashStr, toast, uid } from '@/lib/utils';
 
@@ -110,7 +111,17 @@ export function Books({ onBack }: ModuleProps) {
           <div>
             <p className="text-[10.5px] text-[var(--muted)]">{open.author} · {open.year}</p>
             <div className="mt-1.5 flex flex-wrap gap-1"><Chip tone="accent">{open.cat}</Chip><Chip tone={LEVEL_TONE[open.level]}>{open.level}</Chip></div>
-            <p className="mt-3 text-[12px] leading-relaxed">{open.summary}</p>
+            {getSettings().experimental?.booksSummaryPoints !== false ? (
+              <Section title="Summary points" className="mt-3">
+                <ul className="list-disc space-y-1.5 pl-4 text-[12px] leading-relaxed">
+                  {open.summary.split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean).map((pt, idx) => (
+                    <li key={idx}>{pt}</li>
+                  ))}
+                </ul>
+              </Section>
+            ) : (
+              <p className="mt-3 text-[12px] leading-relaxed">{open.summary}</p>
+            )}
 
             <Section title="Key ideas" className="mt-3">
               <ul className="list-disc space-y-1.5 pl-4 text-[11.5px] leading-relaxed">{open.ideas.map((i, k) => <li key={k}>{i}</li>)}</ul>

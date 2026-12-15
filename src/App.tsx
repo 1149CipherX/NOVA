@@ -13,6 +13,7 @@ import { getAppLock } from '@/lib/appLock';
 import { flushPendingIdbWrites, initIdbDatasetLayer, requestPersistentStorage } from '@/lib/idbDatasets';
 import { hydrateReminderEngine } from '@/lib/reminders';
 import { checkExamLifecycleAlerts } from '@/lib/examModes';
+import { bootLiveEarth, bootWorldDesk } from '@/lib/online';
 import { hideNativeSplash, registerNativeBackButtonBridge, registerNativeLifecycleBridge, setKeepAwakeNative, setPrivacyScreenNative, syncNativeSystemBars } from '@/lib/androidBridge';
 import { markModuleVisit, recordModuleSeconds } from '@/lib/usageTracker';
 import { isNovaModuleTarget, onNovaEvent } from '@/lib/events';
@@ -193,6 +194,16 @@ function initialRoute(): Route {
   if (nativeTarget?.module && moduleById(nativeTarget.module)) {
     return { id: nativeTarget.module, target: nativeTarget.target, nonce: uid() };
   }
+  try {
+    const bridge = (window as unknown as { NovaNative?: { consumeLaunchRoute?: () => string } }).NovaNative;
+    const rawRoute = bridge?.consumeLaunchRoute?.();
+    if (rawRoute) {
+      const parsedRoute = JSON.parse(rawRoute) as { module?: string; target?: string };
+      if (parsedRoute?.module && moduleById(parsedRoute.module)) {
+        return { id: parsedRoute.module, target: parsedRoute.target, nonce: uid() };
+      }
+    }
+  } catch { /* ignore launch bridge errors */ }
   const pending = lsGet<{ module?: string; target?: string } | null>('nova_pending_route', null);
   if (pending?.module && moduleById(pending.module)) {
     lsSet('nova_pending_route', null);
@@ -325,8 +336,15 @@ export default function App() {
     const deferBg = () => {
       try { hydrateReminderEngine(); } catch { /* engine optional */ }
       try { checkExamLifecycleAlerts(true); } catch { /* optional */ }
-      if (getSettings().experimental?.autoPersistStorage !== false) {
+      const cfg = getSettings();
+      if (cfg.experimental?.autoPersistStorage !== false) {
         void requestPersistentStorage();
+      }
+      if (cfg.experimental?.worldDeskAutoload !== false) {
+        void bootWorldDesk(false);
+      }
+      if (cfg.experimental?.liveEarthAutoload !== false) {
+        void bootLiveEarth(false);
       }
     };
     window.setTimeout(deferBg, 80);

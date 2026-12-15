@@ -263,4 +263,6 @@ GLOSSARY.push(...X18_GLOSSARY.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() 
 // intentionally chosen HSSC-II terms remain available for revision.
 import { X19_GLOSSARY } from '../expansions/expansionV1154Nexus';
 GLOSSARY.push(...X19_GLOSSARY.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() === x.t.toLowerCase() && y.s === x.s)));
+import { X20_GLOSSARY } from '../expansions/expansionV1160Atlas';
+GLOSSARY.push(...X20_GLOSSARY.filter(x => !GLOSSARY.some(y => y.t.toLowerCase() === x.t.toLowerCase() && y.s === x.s)));
 

@@ -15,6 +15,7 @@ export interface TetrisState {
   grid: number[][]; // 0 empty, 1–7 colour
   type: number; rot: number; x: number; y: number;
   bag: number[]; next: number;
+  hold: number | null; canHold: boolean;
   score: number; lines: number; level: number;
   over: boolean;
 }
@@ -35,8 +36,19 @@ export function newTetris(): TetrisState {
   return {
     grid: Array.from({ length: TH }, () => Array(TW).fill(0)),
     type, rot: 0, x: 3, y: -1, bag, next: bag[0],
+    hold: null, canHold: true,
     score: 0, lines: 0, level: 1, over: false,
   };
+}
+export function holdTetris(s: TetrisState): TetrisState {
+  if (s.over || !s.canHold) return s;
+  if (s.hold === null) {
+    const bag = refill(s.bag.slice(1));
+    const type = s.next;
+    const next = bag[0];
+    return { ...s, hold: s.type, type, next, bag, rot: 0, x: 3, y: -1, canHold: false };
+  }
+  return { ...s, hold: s.type, type: s.hold, rot: 0, x: 3, y: -1, canHold: false };
 }
 export function collides(s: TetrisState, type = s.type, rot = s.rot, x = s.x, y = s.y): boolean {
   return cellsOf(type, rot, x, y).some(([cx, cy]) => cx < 0 || cx >= TW || cy >= TH || (cy >= 0 && s.grid[cy][cx] !== 0));
@@ -70,7 +82,7 @@ function lock(s: TetrisState): TetrisState {
   let bag = refill(s.bag.slice(1));
   const type = s.next;
   const next = bag[0];
-  const ns: TetrisState = { ...s, grid, lines, level, score, bag, type, next, rot: 0, x: 3, y: -1, over };
+  const ns: TetrisState = { ...s, grid, lines, level, score, bag, type, next, rot: 0, x: 3, y: -1, canHold: true, over };
   if (!over && collides(ns)) return { ...ns, over: true };
   return ns;
 }
