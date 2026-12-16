@@ -8,7 +8,7 @@ import { isModuleAllowedInMode, getModeTabs, moduleById } from '@/modules/regist
 import { exportAvatarDataUrl, importAvatarDataUrl, restoreExactAvatarDataUrl } from '@/lib/profile';
 import { exportLifeAudioClips, importLifeAudioClips } from '@/lib/lifeOsAudio';
 import { exportSubjectFileBlobs, importSubjectFileBlobs } from '@/lib/subjectFiles';
-import { exportMediaForBackup, importMediaFromBackup } from '@/lib/mediaPlayer';
+import { exportMediaForBackup, importMediaFromBackup, refreshMediaPlaceholders } from '@/lib/mediaPlayer';
 import { getAppLock } from '@/lib/appLock';
 import { flushPendingIdbWrites, initIdbDatasetLayer, requestPersistentStorage } from '@/lib/idbDatasets';
 import { hydrateReminderEngine } from '@/lib/reminders';
@@ -346,6 +346,9 @@ export default function App() {
       if (cfg.experimental?.liveEarthAutoload !== false) {
         void bootLiveEarth(false);
       }
+      // Detect media whose blob is gone (e.g. skipped by a backup size cap) so the file can
+      // be re-added onto its original track id with likes/playlists intact.
+      void refreshMediaPlaceholders().catch(() => undefined);
     };
     window.setTimeout(deferBg, 80);
     if (pendingInvalidDeepLink) {

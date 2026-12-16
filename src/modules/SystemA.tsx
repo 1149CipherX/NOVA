@@ -2,11 +2,12 @@ import { ArrowDown, ArrowUp, FolderSearch, FolderPlus, Maximize2, Music, Graduat
 import { useEffect, useRef, useState } from 'react';
 import {
   addMediaFiles, assignTrackPlaylist, buildMediaRecapText, clearMediaStats, createVideoFallbackPoster,
-  deleteOfflinePlaylist, engine, getLikedTrackIds, getMediaRecap, getMostPlayed, getOfflinePlaylists, getSavedPosition,
-  getTracks, moveTrack, removeTrack, renameOfflinePlaylist, reorderTrack, resolveTrackCategory,
+  deleteOfflinePlaylist, engine, getLikedTrackIds, getMediaPlaceholders, getMediaRecap, getMostPlayed, getOfflinePlaylists, getSavedPosition,
+  getTracks, moveTrack, refreshMediaPlaceholders, removeTrack, renameOfflinePlaylist, reorderTrack, resolveTrackCategory,
   saveOfflinePlaylist, scanApkMediaDirectory, scanDirectoryHandle, setTrackCategory, sortTracks,
   toggleLikedTrack, useMediaState, useTrackThumb, wipeMedia, type RecapPeriod, type TrackCategory, type TrackMeta,
 } from '@/lib/mediaPlayer';
+import type { MediaPlaceholderRecord } from '@/lib/mediaPlaceholders';
 import { NowPlayingSheet } from '@/components/NowPlayingSheet';
 import {
   getSavedYtPlaylists, lookupYtPlaylistMeta, parseYtInput, removeCustomYtPlaylist,
@@ -170,7 +171,23 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   const [settings, setSettings] = useState(getSettings);
   const [landscapeMode, setLandscapeMode] = useState(false);
   const [deckTop, setDeckTop] = useState(96);
+  const [placeholders, setPlaceholders] = useState<MediaPlaceholderRecord[]>(() => getMediaPlaceholders());
   const [, setStatsRev] = useState(0);
+  // Keep the missing-media placeholder list in sync with IndexedDB (and after each import).
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      void refreshMediaPlaceholders()
+        .then(() => { if (alive) setPlaceholders(getMediaPlaceholders()); })
+        .catch(() => undefined);
+    };
+    refresh();
+    window.addEventListener('nova:media', refresh);
+    return () => {
+      alive = false;
+      window.removeEventListener('nova:media', refresh);
+    };
+  }, []);
   // Pin the transport deck directly under the fixed app header, whatever its
   // measured height is (mode tabs make it taller than the profile row alone).
   useEffect(() => {
@@ -233,9 +250,20 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   const add = async (files: FileList | null) => {
     if (!files?.length) return;
     const targetPl = selectedPlaylist !== '__all__' ? selectedPlaylist : undefined;
-    const { added, scanned } = await addMediaFiles(files, effectiveFilter, importCategory, targetPl);
-    setScanStatus(`Scanned ${scanned} file${scanned === 1 ? '' : 's'} · imported ${added} matching (${effectiveFilter})`);
-    toast(added ? `${added} file${added > 1 ? 's' : ''} added` : 'No matching audio/video files found', { body: added ? `Stored locally in IndexedDB${targetPl ? ` → ${targetPl}` : ''}.` : `No files matched ${effectiveFilter}.` });
+    const { added, scanned, relinked } = await addMediaFiles(files, effectiveFilter, importCategory, targetPl);
+    setScanStatus(`Scanned ${scanned} file${scanned === 1 ? '' : 's'} · imported ${added} matching (${effectiveFilter})${relinked ? ` · ${relinked} relinked to restored metadata` : ''}`);
+    toast(
+      added
+        ? `${added} file${added > 1 ? 's' : ''} added${relinked ? ` · ${relinked} relinked` : ''}`
+        : 'No matching audio/video files found',
+      {
+        body: added
+          ? relinked
+            ? `Matched ${relinked} missing-media placeholder${relinked > 1 ? 's' : ''} by content hash / name / size / type — likes, playlists, positions and stats stayed attached.`
+            : `Stored locally in IndexedDB${targetPl ? ` → ${targetPl}` : ''}.`
+          : `No files matched ${effectiveFilter}.`,
+      },
+    );
   };
   const scanFolder = async () => {
     setScanning(true);
@@ -840,6 +868,23 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
           </div>
         ) : undefined}
       >
+        {placeholders.length > 0 && (
+          <div className="bento mb-2.5 border-[var(--warn)]/40 p-3" role="status">
+            <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-[var(--warn)]"><AlertTriangle size={13} /> Missing media files ({placeholders.length})</p>
+            <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">
+              Restored from backup metadata without the audio/video itself. Re-add the same files from your device — NOVA matches by SHA-256 content hash, file name, size, MIME type and timestamp, then reuses the original
+              track ID so likes, playlists, saved positions and play counts stay attached.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1">
+              {placeholders.slice(0, 8).map(p => (
+                <span key={p.id} className="max-w-full truncate rounded-md border border-white/10 px-1.5 py-0.5 text-[9.5px] text-[var(--muted)]">
+                  {p.fingerprint.fileName || 'track'} · {fmtBytes(p.fingerprint.size)} · {p.fingerprint.sha256 ? 'SHA-256' : 'metadata only'}
+                </span>
+              ))}
+              {placeholders.length > 8 && <span className="text-[9.5px] text-[var(--muted)]">+{placeholders.length - 8} more</span>}
+            </div>
+          </div>
+        )}
         <div className="bento mb-2.5 space-y-2 p-2.5">
           <div className="flex flex-wrap items-center gap-1">
             <button

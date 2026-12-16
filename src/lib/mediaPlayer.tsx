@@ -4,6 +4,13 @@ import { useEffect, useState } from 'react';
 import { lsGet, lsRemove, lsSet } from './storage';
 import { uid, fmtClock, toast } from './utils';
 import { dismissPostedNotifications } from './notifications';
+import {
+  buildMediaFingerprint,
+  chooseMediaPlaceholder,
+  hashMediaBlob,
+  sanitizeMediaPlaceholders,
+  type MediaPlaceholderRecord,
+} from './mediaPlaceholders';
 
 export type TrackCategory = 'song' | 'other';
 export interface TrackMeta {
@@ -17,6 +24,15 @@ export interface TrackMeta {
   mime: string;
   size: number;
   added: string;
+  /** Original file name (with extension) captured at import time. */
+  fileName?: string;
+  /** Full-content SHA-256 of the stored blob when it has been computed. */
+  sha256?: string;
+  sha256Scope?: 'full' | 'composite';
+  /** Source `File.lastModified`, used only to reinforce a metadata match. */
+  lastModified?: number;
+  /** Set when the metadata survived a restore but the audio/video blob did not. */
+  missingSince?: string;
 }
 
 /* ── Listening intelligence ─────────────────────────────────────────────── */
@@ -498,6 +514,144 @@ function updateTrackFields(id: string, patch: Partial<TrackMeta>): void {
   }
 }
 
+/* ── Missing-media placeholders ─────────────────────────────────────────── */
+
+export const MEDIA_PLACEHOLDER_KEY = 'nova_media_placeholders';
+
+const MIME_EXTENSIONS: Record<string, string> = {
+  'audio/mpeg': '.mp3', 'audio/mp3': '.mp3', 'audio/mp4': '.m4a', 'audio/x-m4a': '.m4a',
+  'audio/aac': '.aac', 'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/wave': '.wav',
+  'audio/flac': '.flac', 'audio/x-flac': '.flac', 'audio/ogg': '.ogg', 'audio/opus': '.opus',
+  'audio/webm': '.webm', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/x-matroska': '.mkv',
+  'video/quicktime': '.mov', 'video/x-msvideo': '.avi',
+};
+
+function extensionFromMime(mime: string, kind: 'audio' | 'video'): string {
+  return MIME_EXTENSIONS[mime] ?? (kind === 'video' ? '.mp4' : '.mp3');
+}
+
+/** Placeholder list for tracks whose blob is gone (or was too large to travel in a backup). */
+export function getMediaPlaceholders(): MediaPlaceholderRecord[] {
+  try {
+    return sanitizeMediaPlaceholders(lsGet<unknown>(MEDIA_PLACEHOLDER_KEY, []));
+  } catch {
+    return [];
+  }
+}
+
+function setMediaPlaceholders(list: MediaPlaceholderRecord[]): void {
+  lsSet(MEDIA_PLACEHOLDER_KEY, sanitizeMediaPlaceholders(list));
+}
+
+export function fingerprintForTrack(track: TrackMeta) {
+  const fileName = track.fileName ?? `${track.name}${extensionFromMime(track.mime, track.kind)}`;
+  return buildMediaFingerprint({
+    fileName,
+    kind: track.kind,
+    size: track.size,
+    mime: track.mime,
+    lastModified: track.lastModified,
+    sha256: track.sha256,
+    sha256Scope: track.sha256Scope,
+  });
+}
+
+function dropPlaceholder(id: string): void {
+  const list = getMediaPlaceholders();
+  if (!list.some(p => p.id === id)) return;
+  setMediaPlaceholders(list.filter(p => p.id !== id));
+}
+
+/**
+ * Reconciles the placeholder registry with what is actually stored in IndexedDB.
+ * Tracks whose blob is present lose their placeholder (and their `missingSince` flag);
+ * tracks whose blob is gone gain one. Cheap enough to run on boot and after a restore.
+ */
+export async function refreshMediaPlaceholders(): Promise<{ missing: number; resolved: number }> {
+  if (typeof indexedDB === 'undefined') return { missing: 0, resolved: 0 };
+  const tracks = getTracks();
+  if (!tracks.length) {
+    if (getMediaPlaceholders().length) setMediaPlaceholders([]);
+    return { missing: 0, resolved: 0 };
+  }
+  const existing = new Map(getMediaPlaceholders().map(p => [p.id, p] as const));
+  const known = new Set(tracks.map(t => t.id));
+  let missing = 0;
+  let resolved = 0;
+  let changed = false;
+  for (const track of tracks) {
+    let blob: Blob | undefined;
+    try {
+      blob = await get<Blob>(track.id, store);
+    } catch {
+      blob = undefined;
+    }
+    const present = blob instanceof Blob && blob.size > 0;
+    if (present) {
+      if (existing.has(track.id)) {
+        existing.delete(track.id);
+        resolved++;
+        changed = true;
+      }
+      if (track.missingSince) {
+        updateTrackFields(track.id, { missingSince: undefined });
+        changed = true;
+      }
+      continue;
+    }
+    missing++;
+    const prev = existing.get(track.id);
+    const fingerprint = fingerprintForTrack(track);
+    if (!fingerprint.sha256 && prev?.fingerprint.sha256) {
+      fingerprint.sha256 = prev.fingerprint.sha256;
+      fingerprint.sha256Scope = prev.fingerprint.sha256Scope;
+    }
+    const now = new Date().toISOString();
+    existing.set(track.id, {
+      id: track.id,
+      fingerprint,
+      missingSince: prev?.missingSince ?? track.missingSince ?? now,
+      updatedAt: now,
+      ...(prev?.clipIncluded ? { clipIncluded: true } : {}),
+      source: prev?.source ?? 'detected',
+    });
+    if (!track.missingSince) {
+      updateTrackFields(track.id, { missingSince: existing.get(track.id)!.missingSince });
+      changed = true;
+    }
+  }
+  // Drop placeholders for tracks that no longer exist in the library at all.
+  for (const id of [...existing.keys()]) {
+    if (!known.has(id)) {
+      existing.delete(id);
+      changed = true;
+    }
+  }
+  setMediaPlaceholders([...existing.values()]);
+  if (changed) emit();
+  return { missing, resolved };
+}
+
+/** Persists hashes for stored blobs so future backups carry exact-content fingerprints. */
+async function hashTrackBlob(track: TrackMeta, blob: Blob): Promise<void> {
+  if (track.sha256) return;
+  const hashed = await hashMediaBlob(blob);
+  if (!hashed) return;
+  updateTrackFields(track.id, { sha256: hashed.sha256, sha256Scope: hashed.scope });
+}
+
+async function mediaIdForNewFile(fingerprint: ReturnType<typeof buildMediaFingerprint>): Promise<{ id: string; relinked: MediaPlaceholderRecord | null }> {
+  const match = chooseMediaPlaceholder(getMediaPlaceholders(), fingerprint);
+  if (!match) return { id: uid(), relinked: null };
+  // Only reuse a placeholder id while its blob is actually absent from IndexedDB —
+  // a track whose audio/video is still stored must never be overwritten or relinked.
+  try {
+    const stored = await get<Blob>(match.placeholder.id, store);
+    if (stored instanceof Blob && stored.size > 0) return { id: uid(), relinked: null };
+  } catch { /* no blob stored: placeholder is still open */ }
+  return { id: match.placeholder.id, relinked: match.placeholder };
+}
+
 export async function getCachedTrackThumb(id: string): Promise<string | null> {
   if (thumbMemCache.has(id)) return thumbMemCache.get(id)!;
   try {
@@ -682,29 +836,67 @@ export async function addMediaFiles(
   extFilter = 'all-media',
   categoryChoice: 'auto' | TrackCategory = 'auto',
   playlistName?: string,
-): Promise<{ added: number; scanned: number }> {
+): Promise<{ added: number; scanned: number; relinked: number }> {
   const arr = Array.from(files);
   const cleanPl = playlistName?.trim() || undefined;
   let added = 0;
+  let relinkedCount = 0;
   const importedVideos: { track: TrackMeta; file: File }[] = [];
   for (const f of arr) {
     if (!matchesMediaExtension(f, extFilter)) continue;
     const kind = inferMediaKind(f);
     if (!kind) continue;
     const category: TrackCategory = categoryChoice === 'auto' ? inferTrackCategory(f, kind) : categoryChoice;
-    const id = uid();
+    const mime = f.type || (kind === 'video' ? 'video/mp4' : 'audio/mpeg');
+    // Hash the incoming bytes so an exact re-upload of a restored placeholder is provable.
+    const hashed = await hashMediaBlob(f);
+    const fingerprint = buildMediaFingerprint({
+      fileName: f.name,
+      kind,
+      size: f.size,
+      mime,
+      lastModified: Number.isFinite(f.lastModified) ? f.lastModified : undefined,
+      sha256: hashed?.sha256,
+      sha256Scope: hashed?.scope,
+    });
+    // Reuse the restored track id when this file is clearly the same media, so likes,
+    // playlist membership, saved positions, play counts and thumbnails stay attached.
+    const { id, relinked } = await mediaIdForNewFile(fingerprint);
     await set(id, f, store);
+    const meta = getTracks();
+    const existingIndex = meta.findIndex(t => t.id === id);
+    if (relinked && existingIndex >= 0) {
+      const existing = meta[existingIndex];
+      meta[existingIndex] = {
+        ...existing,
+        mime: mime || existing.mime,
+        size: f.size,
+        fileName: f.name,
+        sha256: hashed?.sha256,
+        sha256Scope: hashed?.scope,
+        lastModified: Number.isFinite(f.lastModified) && f.lastModified > 0 ? f.lastModified : existing.lastModified,
+        missingSince: undefined,
+        playlist: existing.playlist ?? cleanPl,
+      };
+      lsSet('nova_media_meta', meta);
+      dropPlaceholder(id);
+      relinkedCount++;
+      added++;
+      continue;
+    }
     const track: TrackMeta = {
       id,
       name: f.name.replace(/\.[^.]+$/, ''),
       kind,
       category,
       playlist: cleanPl,
-      mime: f.type || (kind === 'video' ? 'video/mp4' : 'audio/mpeg'),
+      mime,
       size: f.size,
       added: new Date().toISOString(),
+      fileName: f.name,
+      ...(hashed ? { sha256: hashed.sha256, sha256Scope: hashed.scope } : {}),
+      ...(Number.isFinite(f.lastModified) && f.lastModified > 0 ? { lastModified: f.lastModified } : {}),
     };
-    const meta = getTracks();
     meta.push(track);
     lsSet('nova_media_meta', meta);
     if (kind === 'video') importedVideos.push({ track, file: f });
@@ -719,7 +911,7 @@ export async function addMediaFiles(
       }
     })();
   }
-  return { added, scanned: arr.length };
+  return { added, scanned: arr.length, relinked: relinkedCount };
 }
 
 /** Saves an in-app downloaded Blob directly into IndexedDB and adds it to Media Player library. */
@@ -734,8 +926,38 @@ export async function addMediaBlobToLibrary(
   const kind: 'audio' | 'video' = forceKind ?? (blob.type.startsWith('video/') || /\.(mp4|webm|mkv|mov)$/i.test(cleanName) ? 'video' : 'audio');
   const category: TrackCategory = categoryChoice === 'auto' ? inferTrackCategory(cleanName, kind) : categoryChoice;
   const file = new File([blob], cleanName, { type: blob.type || (kind === 'video' ? 'video/mp4' : 'audio/mpeg') });
-  const id = uid();
+  const hashed = await hashMediaBlob(file);
+  const fingerprint = buildMediaFingerprint({
+    fileName: file.name,
+    kind,
+    size: file.size,
+    mime: file.type,
+    sha256: hashed?.sha256,
+    sha256Scope: hashed?.scope,
+  });
+  const { id, relinked } = await mediaIdForNewFile(fingerprint);
   await set(id, file, store);
+  const meta = getTracks();
+  const existingIndex = meta.findIndex(t => t.id === id);
+  if (relinked && existingIndex >= 0) {
+    const existing = meta[existingIndex];
+    const track: TrackMeta = {
+      ...existing,
+      mime: file.type || existing.mime,
+      size: file.size,
+      fileName: file.name,
+      sha256: hashed?.sha256,
+      sha256Scope: hashed?.scope,
+      missingSince: undefined,
+      playlist: existing.playlist ?? (playlistName?.trim() || undefined),
+    };
+    meta[existingIndex] = track;
+    lsSet('nova_media_meta', meta);
+    dropPlaceholder(id);
+    emit();
+    if (track.kind === 'video') void ensureVideoThumbnail(track).catch(() => null);
+    return track;
+  }
   const track: TrackMeta = {
     id,
     name: cleanName.replace(/\.[^.]+$/, ''),
@@ -745,8 +967,9 @@ export async function addMediaBlobToLibrary(
     mime: file.type,
     size: file.size,
     added: new Date().toISOString(),
+    fileName: file.name,
+    ...(hashed ? { sha256: hashed.sha256, sha256Scope: hashed.scope } : {}),
   };
-  const meta = getTracks();
   meta.unshift(track);
   lsSet('nova_media_meta', meta);
   emit();
@@ -898,17 +1121,73 @@ export async function exportMediaForBackup(
   const skippedIds: string[] = [];
   let totalBytes = 0;
   const rawFiles = await entries<string, Blob>(store).catch(() => []);
+  const storedIds = new Set<string>();
+  const storedById = new Map<string, Blob>();
   for (const [id, blob] of rawFiles) {
     if (!(blob instanceof Blob)) continue;
+    storedIds.add(String(id));
+    storedById.set(String(id), blob);
     if (!includeSmallClips || blob.size > maxFileBytes || totalBytes + blob.size > maxTotalBytes) {
       skippedIds.push(String(id));
       continue;
     }
+    // Fingerprint the clips we can carry so a later restore proves identity by content.
+    const track = getTracks().find(t => t.id === String(id));
+    if (track && !track.sha256) await hashTrackBlob(track, blob);
     const dataUrl = await mediaBlobToDataUrl(blob);
     clips[String(id)] = { type: blob.type || 'audio/mpeg', dataUrl, size: blob.size };
     totalBytes += blob.size;
   }
+  await syncPlaceholdersForBackup(new Set(Object.keys(clips)), storedIds, storedById);
   return { clips, thumbs, skippedIds, totalBytes };
+}
+
+/**
+ * Records a placeholder for every library track whose blob is NOT travelling in this
+ * backup (missing, skipped as too large, or clips disabled). A placeholder keeps the
+ * track id plus the best fingerprint we have (content hash when computable, else
+ * name/size/MIME/timestamp), so re-adding the same file after a restore relinks its
+ * likes, playlists, positions and stats instead of creating a duplicate. Stored blobs
+ * that are skipped are still hashed here (cheap composite hash for very large files)
+ * so the placeholder can be matched by content.
+ */
+async function syncPlaceholdersForBackup(
+  clipIds: Set<string>,
+  storedIds: Set<string>,
+  storedById: Map<string, Blob>,
+): Promise<void> {
+  const tracks = getTracks();
+  const previous = new Map(getMediaPlaceholders().map(p => [p.id, p] as const));
+  const now = new Date().toISOString();
+  const records: MediaPlaceholderRecord[] = [];
+  for (const track of tracks) {
+    if (clipIds.has(track.id)) continue;
+    const prev = previous.get(track.id);
+    const blob = storedById.get(track.id);
+    if (blob && !track.sha256) {
+      const hashed = await hashMediaBlob(blob);
+      if (hashed) {
+        updateTrackFields(track.id, { sha256: hashed.sha256, sha256Scope: hashed.scope });
+        track.sha256 = hashed.sha256;
+        track.sha256Scope = hashed.scope;
+      }
+    }
+    const fingerprint = fingerprintForTrack(track);
+    if (!fingerprint.sha256 && prev?.fingerprint.sha256) {
+      fingerprint.sha256 = prev.fingerprint.sha256;
+      fingerprint.sha256Scope = prev.fingerprint.sha256Scope;
+    }
+    const blobPresent = storedIds.has(track.id);
+    if (!blobPresent && !track.missingSince) updateTrackFields(track.id, { missingSince: now });
+    records.push({
+      id: track.id,
+      fingerprint,
+      missingSince: prev?.missingSince ?? track.missingSince ?? now,
+      updatedAt: now,
+      source: prev?.source ?? (blobPresent ? 'detected' : 'backup'),
+    });
+  }
+  setMediaPlaceholders(records);
 }
 
 /** Restores Media Player thumbnails and bounded offline media clips into IndexedDB (`nova_media_db` / `nova_media_thumbs`). */
@@ -945,11 +1224,15 @@ export async function importMediaFromBackup(
     try {
       const blob = dataUrlToMediaBlob(entry.dataUrl, entry.type);
       await set(id, blob, store);
+      const track = getTracks().find(t => t.id === id);
+      if (track && !track.sha256) await hashTrackBlob(track, blob);
       clipsRestored++;
     } catch {
       failed++;
     }
   }
+  // Anything still without a blob becomes a reusable placeholder for the next re-upload.
+  await refreshMediaPlaceholders();
   emit();
   return { clipsRestored, thumbsRestored, failed };
 }
@@ -961,6 +1244,7 @@ export async function wipeMedia() {
   thumbMemCache.clear();
   lsSet('nova_media_meta', []);
   lsSet('nova_media_positions', {});
+  lsSet(MEDIA_PLACEHOLDER_KEY, []);
   lsRemove('nova_media_last_track');
   emit();
 }
@@ -1019,6 +1303,7 @@ export async function removeTrack(id: string) {
   await del(id, store).catch(() => undefined);
   await del(id, thumbStore).catch(() => undefined);
   lsSet('nova_media_meta', getTracks().filter(t => t.id !== id));
+  dropPlaceholder(id);
   emit();
 }
 export function moveTrack(id: string, delta: -1 | 1): void {

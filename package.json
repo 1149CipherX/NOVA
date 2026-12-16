@@ -53,6 +53,7 @@
     "audit:apk": "node scripts/audit-apk-package.mjs",
     "test:ui-all": "node scripts/ui-test-all.mjs",
   "test:requirements": "node scripts/test-requirements.mjs",
+  "test:media-placeholders": "node scripts/media-placeholder-smoke.mjs",
     "verify": "node -e \"import('node:fs').then(async fs=>{const {execSync}=await import('node:child_process');execSync('npm run appmint:build',{stdio:'inherit'});const p=JSON.parse(fs.readFileSync('package.json','utf8'));for(const s of Object.keys(p.scripts).filter(k=>/^(audit:|test:)/.test(k))){console.log('=== '+s+' ===');execSync('npm run '+s,{stdio:'inherit'});}});\""
   },
   "dependencies": {

@@ -462,4 +462,43 @@ if (storage.importBackup(signBackup(4, { nova_yt_playlists: [{ id: 'ok', title: 
   throw new Error('Unsafe URL inside nova_yt_playlists was accepted');
 }
 
-console.log(`Storage smoke tests passed (${events.length} change events, including pre-read file limit, durable snapshot verification, Life OS audio & Subject file backup sync, IDB failure recovery, quota-safe restore, backup inspect, schema v1-v4 migration, and oversized/corrupted rejection).`);
+// Missing-media placeholders: carried in new backups, validated on restore, absent in older backups.
+const validPlaceholder = [{
+  id: 'track-restored-1',
+  fingerprint: { kind: 'audio', fileName: 'suno.mp3', baseName: 'suno', size: 1234, mime: 'audio/mpeg', sha256: 'a'.repeat(64), sha256Scope: 'full' },
+  missingSince: '2026-12-16T00:00:00.000Z',
+  updatedAt: '2026-12-16T00:00:00.000Z',
+}];
+storage.lsSet('nova_media_placeholders', validPlaceholder);
+const phRaw = storage.exportBackup();
+const phObj = JSON.parse(phRaw);
+if (!Array.isArray(phObj.data?.nova_media_placeholders) || phObj.data.nova_media_placeholders.length !== 1) {
+  throw new Error('Media placeholders were not carried by exportBackup().');
+}
+storage.lsSet('nova_media_placeholders', []);
+if (!storage.importBackup(phRaw).ok || storage.lsGet('nova_media_placeholders', []).length !== 1) {
+  throw new Error('Valid media placeholders did not round-trip through backup.');
+}
+const rejectedPlaceholders = [
+  [{ id: 'x', fingerprint: { size: 10, sha256: 'not-a-sha256' } }],
+  [{ id: 'x', fingerprint: { size: 'ten' } }],
+  [{ id: 'x' }],
+  [{ id: '', fingerprint: { size: 10 } }],
+  'not-an-array',
+];
+for (const bad of rejectedPlaceholders) {
+  if (storage.importBackup(signBackup(4, { nova_media_placeholders: bad })).ok) {
+    throw new Error(`Malformed media placeholders were accepted: ${JSON.stringify(bad)}`);
+  }
+}
+// Older backups written before placeholders existed carry no such key and still restore.
+const legacyMedia = storage.importBackup(signBackup(4, {
+  nova_media_meta: [{ id: 'legacy1', name: 'Old Song', kind: 'audio', mime: 'audio/mpeg', size: 10, added: '2026-01-01T00:00:00.000Z' }],
+}));
+if (!legacyMedia.ok || storage.lsGet('nova_media_meta', [])[0]?.id !== 'legacy1') {
+  throw new Error('Legacy backup without media placeholders failed to restore.');
+}
+// Legacy backup may even contain a placeholder-less restored track with a stale placeholder list.
+storage.lsSet('nova_media_placeholders', []);
+
+console.log(`Storage smoke tests passed (${events.length} change events, including pre-read file limit, durable snapshot verification, Life OS audio & Subject file backup sync, IDB failure recovery, quota-safe restore, backup inspect, media placeholder backup validation, schema v1-v4 migration, and oversized/corrupted rejection).`);

@@ -43,6 +43,7 @@ export const ALL_LS_KEYS = [
   'nova_arroxy_endpoint', 'nova_nudge_prefs', 'nova_nudge_last',
   'nova_usage_history', 'nova_event_triggers', 'nova_media_positions', 'nova_media_last_track', 'nova_media_stats', 'nova_media_liked',
   'nova_interest_profile', 'nova_streak_shield', 'nova_nexus_history', 'nova_live_earth_cache',
+  'nova_media_placeholders',
 ] as const;
 
 export type IdbLifecycleState = 'healthy' | 'degraded' | 'blocked' | 'quota-exceeded' | 'unavailable';
@@ -940,6 +941,20 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     if (data.nova_media_meta.length > 500) return 'Too many media tracks.';
     for (const track of data.nova_media_meta) {
       if (!isPlainObj(track) || typeof track.id !== 'string' || typeof track.name !== 'string') return 'Invalid media track metadata.';
+    }
+  }
+
+  if ('nova_media_placeholders' in data && data.nova_media_placeholders != null) {
+    if (!Array.isArray(data.nova_media_placeholders)) return 'Invalid missing-media placeholder list.';
+    if (data.nova_media_placeholders.length > 4000) return 'Too many missing-media placeholders.';
+    for (const ph of data.nova_media_placeholders) {
+      if (!isPlainObj(ph) || typeof ph.id !== 'string' || !ph.id || ph.id.length > 64) return 'Invalid missing-media placeholder entry.';
+      const fp = ph.fingerprint;
+      if (!isPlainObj(fp)) return 'Invalid missing-media placeholder fingerprint.';
+      if (typeof fp.size !== 'number' || !Number.isFinite(fp.size) || fp.size < 0) return 'Invalid missing-media placeholder size.';
+      if (fp.sha256 !== undefined && (typeof fp.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(fp.sha256))) return 'Invalid missing-media placeholder hash.';
+      if (fp.fileName !== undefined && (typeof fp.fileName !== 'string' || fp.fileName.length > 220)) return 'Invalid missing-media placeholder file name.';
+      if (fp.mime !== undefined && (typeof fp.mime !== 'string' || fp.mime.length > 120)) return 'Invalid missing-media placeholder type.';
     }
   }
 

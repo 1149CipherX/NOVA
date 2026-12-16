@@ -156,6 +156,53 @@ try {
   assert.ok(/FEN/i.test(lab), 'position lab does not mention FEN');
   console.log('chess: puzzles removed, FEN position lab OK');
 
+  // Missing-media placeholder -> re-adding the same file reclaims its original track id.
+  await page.evaluate(() => { location.hash = 'media'; });
+  await page.waitForTimeout(500);
+  const sweepAudio = Buffer.from('NOVA placeholder sweep audio payload '.repeat(400));
+  const mediaInput = () => page.locator('input[aria-label="Add media files"]').first();
+  await mediaInput().setInputFiles({ name: 'nova-relink-sweep.mp3', mimeType: 'audio/mpeg', buffer: sweepAudio });
+  await page.waitForTimeout(1100);
+  let mediaText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/1 file added/.test(mediaText), 'media add failed: ' + mediaText.slice(0, 160).replace(/\n+/g, ' | '));
+  const readMediaIds = () => page.evaluate(async () => {
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('nova_media_db'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const keys = await new Promise((res, rej) => {
+      const r = db.transaction('files', 'readonly').objectStore('files').getAllKeys();
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    db.close();
+    return keys.map(String);
+  });
+  const idsBefore = await readMediaIds();
+  assert.equal(idsBefore.length, 1, 'expected one stored media blob');
+  // Simulate a restore that kept the metadata but not the audio blob, then reload so
+  // refreshMediaPlaceholders() detects the gap and records a placeholder.
+  await page.evaluate(async () => {
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('nova_media_db'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const tx = db.transaction('files', 'readwrite');
+    const store = tx.objectStore('files');
+    const keys = await new Promise((res, rej) => { const r = store.getAllKeys(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    keys.forEach(k => store.delete(k));
+    await new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+    db.close();
+  });
+  await page.reload();
+  await page.waitForSelector('#boot', { state: 'detached', timeout: 15000 });
+  await page.evaluate(() => { location.hash = 'media'; });
+  await page.waitForTimeout(1200);
+  mediaText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/Missing media files \(1\)/.test(mediaText), 'placeholder card did not appear after blob loss');
+  await mediaInput().setInputFiles({ name: 'nova-relink-sweep.mp3', mimeType: 'audio/mpeg', buffer: sweepAudio });
+  await page.waitForTimeout(1300);
+  mediaText = await page.evaluate(() => document.body.innerText);
+  assert.ok(/1 relinked/.test(mediaText), 're-add did not report relink: ' + mediaText.slice(0, 200).replace(/\n+/g, ' | '));
+  assert.ok(!/Missing media files \(1\)/.test(mediaText), 'placeholder card remained after relink');
+  assert.ok(/Library \(1\)/.test(mediaText), 'relink created a duplicate instead of reusing the track id');
+  const idsAfter = await readMediaIds();
+  assert.deepEqual(idsAfter, idsBefore, 'relinked track did not reuse the original track id');
+  console.log('media: missing-media placeholder relinked original track id OK');
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log('REQUIREMENT SWEEP PASSED');
 } finally {
