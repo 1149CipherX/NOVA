@@ -56,7 +56,7 @@ export function SettingsExperimentsSection({
       defaultOpen={defaultOpen}
     >
       <p className="mb-2.5 text-[10px] leading-relaxed text-[var(--muted)]">
-        Opt-in experimental workflow upgrades &amp; Android app integrations. All 42 toggles run locally with zero network overhead.
+        Opt-in experimental workflow upgrades &amp; Android app integrations. All 44 toggles run locally with zero network overhead.
       </p>
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
