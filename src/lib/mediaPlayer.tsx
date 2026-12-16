@@ -1340,6 +1340,7 @@ export interface MediaSnapshot {
   track: TrackMeta | null; playing: boolean; time: number; duration: number;
   rate: number; shuffle: boolean; repeat: 'off' | 'all' | 'one'; sleepAt: number | null;
   loopA: number | null; loopB: number | null; activeQueue: string; error: string | null;
+  volume: number; muted: boolean;
 }
 
 type Repeat = 'off' | 'all' | 'one';
@@ -1537,6 +1538,9 @@ class MediaEngine {
   activeQueue = '__all__';
   error: string | null = null;
   videoHost: HTMLElement | null = null;
+  fullVideoHost: HTMLElement | null = null;
+  volume = 1;
+  muted = false;
   time = 0; duration = 0;
   private sleepTimer: number | null = null;
   private lastPositionSync = 0;
@@ -1695,6 +1699,8 @@ class MediaEngine {
     el.preload = 'metadata';
     el.src = this.url;
     el.playbackRate = this.rate;
+    el.volume = this.volume;
+    el.muted = this.muted;
     if (el instanceof HTMLVideoElement) {
       el.playsInline = true;
       el.controls = true;
@@ -1790,10 +1796,20 @@ class MediaEngine {
     emit();
   }
   attachVideo() {
-    if (this.el instanceof HTMLVideoElement && this.videoHost) {
-      this.videoHost.innerHTML = '';
-      this.videoHost.appendChild(this.el);
-    }
+    if (!(this.el instanceof HTMLVideoElement)) return;
+    // The full-screen Now Playing sheet temporarily borrows the element so the
+    // same <video> keeps playing while it is relocated between hosts.
+    const full = this.fullVideoHost;
+    const host = full ?? this.videoHost;
+    if (!host) return;
+    host.innerHTML = '';
+    this.el.style.width = '100%';
+    this.el.style.display = 'block';
+    this.el.style.borderRadius = full ? '0px' : '12px';
+    this.el.style.maxHeight = full ? 'min(56dvh, 420px)' : '260px';
+    this.el.style.background = '#050814';
+    this.el.style.objectFit = 'contain';
+    host.appendChild(this.el);
   }
   private onEnded() {
     if (this.repeat === 'one' && this.currentId) { void this.play(this.currentId); return; }
@@ -1866,6 +1882,28 @@ class MediaEngine {
     if (this.el) this.el.playbackRate = this.rate;
     emit();
   }
+  setVolume(v: number) {
+    this.volume = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 1));
+    if (this.volume > 0) this.muted = false;
+    if (this.el) {
+      this.el.volume = this.volume;
+      this.el.muted = this.muted;
+    }
+    emit();
+  }
+  toggleMute() {
+    if (this.volume === 0) {
+      this.volume = 0.7;
+      this.muted = false;
+    } else {
+      this.muted = !this.muted;
+    }
+    if (this.el) {
+      this.el.volume = this.volume;
+      this.el.muted = this.muted;
+    }
+    emit();
+  }
   toggleShuffle() { this.shuffle = !this.shuffle; emit(); }
   cycleRepeat() { this.repeat = this.repeat === 'off' ? 'all' : this.repeat === 'all' ? 'one' : 'off'; emit(); }
   setSleep(minutes: number | null) {
@@ -1901,6 +1939,7 @@ class MediaEngine {
       playing: this.playing, time: this.time, duration: this.duration,
       rate: this.rate, shuffle: this.shuffle, repeat: this.repeat, sleepAt: this.sleepAt,
       loopA: this.loopA, loopB: this.loopB, activeQueue: this.activeQueue, error: this.error,
+      volume: this.volume, muted: this.muted,
     };
   }
 }

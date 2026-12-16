@@ -168,6 +168,75 @@ html:not([data-eq="1"]) .nova-eq > span { animation: none !important; transform:
 .nova-art-glow { animation: novaArtGlow 7s ease-in-out infinite; }
 html[data-eq="0"] .nova-art-glow, html[data-perf="lite"] .nova-art-glow { animation: none !important; opacity: .3; }
 html[data-perf="lite"] .nova-eq > span { animation: none !important; }
+/* NOVA Music full-screen Now Playing: neon logo cover, halo, custom sliders */
+@keyframes novaNpFloat { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+@keyframes novaNpHaloSpin { to { transform: rotate(360deg) } }
+.nova-np-cover {
+  background:
+    radial-gradient(118% 92% at 50% 34%, color-mix(in srgb, var(--accent) 34%, transparent), transparent 62%),
+    radial-gradient(90% 80% at 86% 96%, color-mix(in srgb, var(--accent-2) 26%, transparent), transparent 66%),
+    linear-gradient(158deg, #101733 0%, #070b18 52%, #0a1326 100%);
+}
+.nova-np-cover::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, .04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, .04) 1px, transparent 1px);
+  background-size: 26px 26px;
+  -webkit-mask-image: radial-gradient(circle at 50% 46%, #000 20%, transparent 76%);
+  mask-image: radial-gradient(circle at 50% 46%, #000 20%, transparent 76%);
+}
+.nova-np-cover.is-playing .nova-np-logo { animation: novaNpFloat 5.6s ease-in-out infinite; }
+.nova-np-halo {
+  background: conic-gradient(from 0deg, transparent 0deg, color-mix(in srgb, var(--accent-2) 78%, transparent) 74deg, transparent 150deg, color-mix(in srgb, var(--accent) 78%, transparent) 230deg, transparent 310deg);
+  animation: novaNpHaloSpin 11s linear infinite;
+}
+html[data-eq="0"] .nova-np-halo,
+html[data-perf="lite"] .nova-np-halo,
+html[data-perf="lite"] .nova-np-cover.is-playing .nova-np-logo { animation: none !important; }
+
+input.nova-seek {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  background: transparent;
+  accent-color: var(--accent-2);
+  cursor: pointer;
+}
+input.nova-seek::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent-2) 0%, var(--accent-2) var(--pct, 0%), rgba(255, 255, 255, .16) var(--pct, 0%), rgba(255, 255, 255, .16) 100%);
+}
+input.nova-seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -4.5px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-2) 26%, transparent), 0 2px 8px rgba(0, 0, 0, .5);
+}
+input.nova-seek::-moz-range-track { height: 5px; border-radius: 99px; background: rgba(255, 255, 255, .16); }
+input.nova-seek::-moz-range-progress { height: 5px; border-radius: 99px; background: var(--accent-2); }
+input.nova-seek::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-2) 26%, transparent);
+}
+input.nova-seek.nova-seek-sm { height: 20px; }
+input.nova-seek.nova-seek-sm::-webkit-slider-runnable-track { height: 4px; }
+input.nova-seek.nova-seek-sm::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; }
+
 @media (pointer: coarse), (max-width: 640px) {
   .aurora { animation: none; opacity: 0.24; filter: blur(36px); }
   .field, input.field, textarea.field, select.field { font-size: 16px; min-height: 44px; }

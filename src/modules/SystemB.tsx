@@ -10,6 +10,7 @@ import { removeAvatar, useAvatarUrl } from '@/lib/profile';
 import { APP_LOCK_SECURITY_NOTE, biometricSupported, disableAppLock, getAppLock, isWebCryptoSubtleAvailable, LOCK_QUESTIONS, registerBiometricCredential, saveAppLock, updateAppLockOptions, type AppLockKind } from '@/lib/appLock';
 import { detectAndroidCapabilities, getNativeBatteryInfo, getNativeDeviceInfo, getNativeNetworkStatus, openExternalUrl } from '@/lib/androidBridge';
 import { PatternPad } from '@/components/AppLockGate';
+import emblemUrl from '@/assets/nova-emblem.webp';
 import { NovaLoadingScreen } from '@/components/LoadingScreen';
 import { USEFUL_LINKS, VERIFIED_LINKS } from '@/data/knowledge/knowledge';
 import { MODULES, resolvedModeSet } from './registry';
@@ -909,6 +910,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
               defaultOpen={category === 'about' || Boolean(qLc)}
             >
               <ul className="space-y-1.5 text-[11px] leading-relaxed">
+                <li>• <b>NOVA Emblem &amp; Full-Screen Player:</b> new neon NOVA logo across the app icon, boot splash, loading screen and branding, plus a rebuilt full-screen Now Playing sheet with live video, volume, A–B loop, sleep timer and Up Next queue.</li>
                 <li>• <b>NOVA Team · Built by Sami · v11.50 Reliability &amp; Speed:</b> Batched IndexedDB hydration, instant Settings/Search caching, SW timeout fallback, background YouTube Audio Keepalive (MediaSession + auto-resume when minimized), and backup file overwrite controls.</li>
                 <li>• <b>Academic Provenance &amp; HSSC-II Focus:</b> Complete Class 12 ICS curriculum with FBISE blueprints, SLO mastery, KaTeX math formulas, and Urdu (`اردو`) support inside Quran &amp; Islamic Studies.</li>
                 <li>• <b>Backup &amp; Network Clarity:</b> Complete offline state backup (user profile, custom YT playlists, study progress, notes, attachments &amp; AES-256-GCM encryption).</li>
@@ -924,6 +926,16 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
               defaultOpen={category === 'about' || Boolean(qLc)}
             >
               <div className="space-y-1.5 text-[10.5px] leading-relaxed text-[var(--muted)]">
+                <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-white/10 bg-[radial-gradient(circle_at_18%_40%,color-mix(in_srgb,var(--accent)_22%,transparent),transparent_62%)] p-2.5">
+                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl border border-white/12 bg-[radial-gradient(circle_at_50%_40%,#16203f,#060a16_74%)] p-1.5 shadow-[0_0_22px_color-mix(in_srgb,var(--accent)_45%,transparent)]">
+                    <img src={emblemUrl} alt="NOVA Emblem Logo" className="h-full w-full object-contain" draggable={false} />
+                  </span>
+                  <span>
+                    <b className="block text-[12px] text-[var(--ink)]">NOVA · Glasiar</b>
+                    <span className="block text-[9.5px] text-[var(--accent-2)]">Offline-first HSSC-II ICS study super-app</span>
+                    <span className="block text-[9px]">NOVA Team · Built by Sami</span>
+                  </span>
+                </div>
                 <p><b className="text-[var(--ink)]">NOVA ✦</b> — Everything you need. Nothing you don’t. <span className="font-semibold text-[var(--accent-2)]">· NOVA Team · Built by Sami</span></p>
                 <p>v{(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')} · Maintained by the NOVA Team (Built by Sami) · Schema v{NOVA_SCHEMA_VERSION} · {MODULES.length} modules · single-file build · no NOVA account or cloud tracking, no cookies, no analytics, no ads. Optional online features route through our centralized client to disclosed third-party providers (Open-Meteo, Wikipedia, RSS2JSON, USGS, WhereTheISS, ipify, and Cloudflare DoH). Core study content and tools run locally.</p>
                 <p>Extending NOVA? See <code className="text-[var(--accent-2)]">APP-ARCHITECTURE.md</code> and <code className="text-[var(--accent-2)]">AGENT.md</code> in the repo for the module registry, storage keys, and additive data-pack patterns.</p>

@@ -8,6 +8,12 @@ import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 const html = readFileSync('dist/index.html');
+{
+  const htmlText = html.toString('utf8');
+  assert.match(htmlText, /<link rel="icon" type="image\/png" href="data:image\/png;base64,[A-Za-z0-9+/=]{100,}" \/>/, 'NOVA emblem PNG favicon missing from single-file index.html');
+  assert.match(htmlText, /<link rel="apple-touch-icon" href="data:image\/png;base64,[A-Za-z0-9+/=]{100,}" \/>/, 'NOVA apple-touch-icon missing from single-file index.html');
+  assert.match(htmlText, /<div class="mark"><img src="data:image\/webp;base64,[A-Za-z0-9+/=]{100,}" alt="NOVA Emblem Logo" \/><\/div>/, 'NOVA logo boot splash mark missing from index.html');
+}
 const server = http.createServer((_req, res) => {
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.end(html);
@@ -797,6 +803,11 @@ try {
   const nowPlaying = page.getByRole('dialog', { name: 'Now playing' });
   await nowPlaying.waitFor({ timeout: 4000 });
   await nowPlaying.getByText(/Up next/i).first().waitFor({ timeout: 3000 });
+  assert.equal(await nowPlaying.locator('img[alt="NOVA Emblem Logo"]').count(), 1, 'Full player must show the neon NOVA logo artwork for audio tracks');
+  assert.equal(await nowPlaying.getByLabel('Seek in full player').count(), 1, 'Full player seek bar missing');
+  assert.equal(await nowPlaying.getByLabel('Volume').count(), 1, 'Full player volume slider missing');
+  assert.equal(await nowPlaying.getByLabel('Sleep timer in full player').count(), 1, 'Full player sleep timer missing');
+  assert.equal(await nowPlaying.getByRole('button', { name: /Playback speed/i }).count(), 1, 'Full player speed control missing');
   await nowPlaying.getByRole('button', { name: /Like lofi-melody/i }).click();
   await nowPlaying.getByRole('button', { name: /Stop playback & close controls/i }).click();
   await nowPlaying.getByRole('button', { name: /Close now playing/i }).click();
@@ -998,12 +1009,14 @@ try {
       };
     });
     await page.getByRole('button', { name: /Offline Media/i }).click();
-    const localWavBuf = Buffer.alloc(44 + 8000);
-    localWavBuf.write('RIFF', 0); localWavBuf.writeUInt32LE(36 + 8000, 4); localWavBuf.write('WAVE', 8);
+    // 4-second 8 kHz mono 8-bit clip so pause/resume assertions cannot race track end.
+    const localPcmBytes = 8000 * 4;
+    const localWavBuf = Buffer.alloc(44 + localPcmBytes);
+    localWavBuf.write('RIFF', 0); localWavBuf.writeUInt32LE(36 + localPcmBytes, 4); localWavBuf.write('WAVE', 8);
     localWavBuf.write('fmt ', 12); localWavBuf.writeUInt32LE(16, 16); localWavBuf.writeUInt16LE(1, 20);
     localWavBuf.writeUInt16LE(1, 22); localWavBuf.writeUInt32LE(8000, 24); localWavBuf.writeUInt32LE(8000, 28);
     localWavBuf.writeUInt16LE(1, 32); localWavBuf.writeUInt16LE(8, 34); localWavBuf.write('data', 36);
-    localWavBuf.writeUInt32LE(8000, 40);
+    localWavBuf.writeUInt32LE(localPcmBytes, 40);
     localWavBuf.fill(128, 44);
     await page.locator('input[aria-label="Add media files"]').setInputFiles({ name: 'test-tone.wav', mimeType: 'audio/wav', buffer: localWavBuf });
     await page.getByRole('button', { name: /Play test-tone/i }).first().waitFor({ timeout: 4000 });

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, Globe2, Newspaper, Palette, Sparkles, Sun, X } from 'lucide-react';
 import { getStudioPrefs, type StudioPrefs } from '@/lib/storage';
+import logoUrl from '@/assets/nova-logo.webp';
 import { cn } from '@/utils/cn';
 
 export interface LoadingStep {
@@ -85,11 +86,19 @@ export function NovaLoadingScreen({
         </button>
       )}
       <div className="mx-auto mb-2.5 flex w-fit items-center justify-center">
-        <div
-          className="grad grid h-12 w-12 place-items-center rounded-2xl text-white shadow-lg"
-          style={{ boxShadow: '0 0 28px color-mix(in srgb, var(--accent) 55%, transparent)' }}
-        >
-          <Icon size={22} />
+        <div className="relative">
+          <div
+            className="grid h-16 w-16 place-items-center overflow-hidden rounded-2xl border border-white/15 p-1.5"
+            style={{
+              background: 'radial-gradient(circle at 50% 40%, #16203f, #060a16 74%)',
+              boxShadow: '0 0 30px color-mix(in srgb, var(--accent) 55%, transparent), 0 0 16px color-mix(in srgb, var(--accent-2) 32%, transparent)',
+            }}
+          >
+            <img src={logoUrl} alt="NOVA Emblem Logo" className="h-full w-full object-contain" draggable={false} />
+          </div>
+          <span className="grad absolute -bottom-1.5 -right-1.5 grid h-6 w-6 place-items-center rounded-full border-2 border-[var(--surface)] text-white shadow-md" aria-hidden="true">
+            <Icon size={12} />
+          </span>
         </div>
       </div>
       <p className="text-[10px] font-bold uppercase tracking-[.14em]" style={{ color: 'var(--accent-2)' }}>

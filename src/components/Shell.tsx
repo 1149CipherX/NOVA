@@ -9,6 +9,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { AlertTriangle, ArrowRight, ArrowUp, BatteryCharging, BookOpenCheck, CalendarDays, Camera, Code2, Compass, Crown, Dices, Flame, Gamepad2, Globe2, Home, Layers, BookOpen, History, Library, Link2, MoonStar, Network, NotebookPen, Pencil, Settings2, Timer, Grid3X3, Search, Settings, Sparkles, TerminalSquare, Trash2, Volume2, VolumeX, Wrench, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type TouchEvent } from 'react';
+import emblemUrl from '@/assets/nova-emblem.webp';
 import { cn } from '@/utils/cn';
 import { DEFAULT_STUDIO_PREFS, getSettings, getStorageSafetyStatus, saveSettings, storageBlocked, type ContentMode, type NovaSettings, type StudioPrefs } from '@/lib/storage';
 import { OPEN_PURPOSE_VAULT_EVENT, openPurposeVault, PURPOSE_TRIGGER_CODE } from '@/lib/purposeVault';
@@ -227,7 +228,10 @@ export function Shell({
             </button>
             <div className="flex items-center gap-1.5">
               <span className="truncate text-[15px] font-[650] tracking-tight">{settings.name}</span>
-              <span className="rounded border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1 py-px text-[8px] font-bold tracking-[.1em]">{(studioPrefs.appTitle || 'NOVA')} · ICS</span>
+              <span className="inline-flex items-center gap-1 rounded border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1 py-px text-[8px] font-bold tracking-[.1em]">
+                <img src={emblemUrl} alt="" className="h-3 w-3 shrink-0 object-contain" draggable={false} />
+                {(studioPrefs.appTitle || 'NOVA')} · ICS
+              </span>
             </div>
           </div>
           {batterySaver.active && (
@@ -713,7 +717,10 @@ function ProfileModal({ open, onClose, settings }: { open: boolean; onClose: () 
       <input type="date" value={examDate} onChange={e => setExamDate(e.target.value)} className="field mb-4" aria-label="Exam date" />
       <Btn variant="grad" className="w-full" onClick={() => { saveSettings({ ...settings, name: name.trim() || 'Student', bio, examDate }); onClose(); }}>Save profile</Btn>
       <p className="mt-3 text-center text-[9.5px] text-[var(--muted)]">Picture is cropped to 256×256 and kept in IndexedDB. No account, no cloud — it never leaves your device.</p>
-      <p className="mt-1 text-center text-[8.5px] font-semibold tracking-wider text-[var(--muted)]">NOVA ✦ v11.50 · NOVA Team · Built by Sami</p>
+      <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-[8.5px] font-semibold tracking-wider text-[var(--muted)]">
+        <img src={emblemUrl} alt="" className="h-3.5 w-3.5 object-contain" draggable={false} />
+        NOVA ✦ v11.50 · NOVA Team · Built by Sami
+      </p>
     </Modal>
   );
 }

@@ -1,3 +1,4 @@
+import emblemUrl from '@/assets/nova-emblem.webp';
 import { Trophy, Brain, ArrowRight, BarChart2, BookOpen, BookOpenCheck, Crown, Download, Flame, Globe, Layers, Lightbulb, MoonStar, Network, QrCode, ScanSearch, Sparkles, TerminalSquare, Timer, Wrench, Settings2, CalendarClock, ShieldCheck, FunctionSquare, Compass, Zap, Globe2, Link2, Target, AlertTriangle, Gamepad2, Dices, Music, Sigma, Atom, Code2, BookOpenText, Palette, Lock, Sliders, BarChart3, TrendingUp, Shuffle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { getSettings, lsGet, saveSettings, storageQuotaStatus, type ExamSeasonMode } from '@/lib/storage';
@@ -879,7 +880,7 @@ export default function Home({ onNavigate }: ModuleProps) {
         </>
       )}
       <button onClick={() => onNavigate('settings', 'theme')} className="mt-3 flex w-full items-center justify-center gap-1.5 py-2 text-[9.5px] font-semibold tracking-wide text-[var(--muted)] hover:text-[var(--ink)]">
-        <Sparkles size={10} className="text-[var(--accent-2)]" /> NOVA ✦ v11.50 · NOVA Team · Built by Sami · Themes &amp; About
+        <img src={emblemUrl} alt="" className="h-4 w-4 object-contain" draggable={false} /> NOVA ✦ v11.50 · NOVA Team · Built by Sami · Themes &amp; About
       </button>
     </div>
   );
