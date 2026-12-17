@@ -13,12 +13,16 @@ import {
 import { computeSmartStudyPrescription } from '@/lib/studyIntelligence';
 import { computeUsageInsights, formatDurationShort } from '@/lib/usageTracker';
 import { getInterestSnapshot, type InterestTopicId } from '@/lib/interestEngine';
-import { pickNovaChallenge, runStreakGuardianCheck } from '@/lib/novaEngine';
+import { getStreakSaverAction, pickNovaChallenge, previewProactiveStreakGuard } from '@/lib/novaEngine';
+import { getRetentionSnapshot } from '@/lib/activityBrain';
+import { enableProactiveRetentionAlerts, getSmartNudgePrefs } from '@/lib/reminders';
+import { getMascotMood, type MascotEmotion } from '@/lib/mascotEngine';
+import { MascotMoodChip, MascotMoodTray, NovaMascot } from '@/components/NovaMascot';
 import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 import { getStreak, todayXp } from '@/lib/xp';
 import { dayKey, daysUntil, fmtBytes, timeAgo, toast } from '@/lib/utils';
 import { isModuleAllowedInMode, moduleById, MODULES, NOVA_PILLARS, PURPOSE_GROUPS } from './registry';
-import { Btn, Section, useLocalState, type ModuleProps } from '@/components/ui';
+import { Btn, Chip, Section, useLocalState, type ModuleProps } from '@/components/ui';
 import { OnboardingCard } from '@/components/OnboardingModal';
 import DailyInspire from './DailyInspire';
 import DailyBriefing from './DailyBriefing';
@@ -75,6 +79,14 @@ export default function Home({ onNavigate }: ModuleProps) {
   const [quota, setQuota] = useState(storageQuotaStatus);
   const [heroLineIdx, setHeroLineIdx] = useState(0);
   const [challengeShift, setChallengeShift] = useState(0);
+  const [missionShift, setMissionShift] = useState(0);
+  const [showMoodTray, setShowMoodTray] = useState(false);
+  const [previewEmotion, setPreviewEmotion] = useState<MascotEmotion | null>(null);
+  const [brainTick, setBrainTick] = useState(0);
+  const [nudgePrefsTick, setNudgePrefsTick] = useState(0);
+  useLocalState('nova_activity_signals', {});
+  useLocalState('nova_exploration', {});
+  useLocalState('nova_streak_guard', {});
   const [showOnboarding, setShowOnboarding] = useState(() => !lsGet<boolean>('nova_onboarding_done', false));
   useEffect(() => {
     let t: number | undefined;
@@ -83,12 +95,15 @@ export default function Home({ onNavigate }: ModuleProps) {
       if (t) window.clearTimeout(t);
       t = window.setTimeout(() => setQuota(storageQuotaStatus()), 350);
     };
+    const syncBrain = () => setBrainTick(x => x + 1);
     window.addEventListener('nova:settings', syncSettings);
     window.addEventListener('nova:ls', syncQuota);
+    window.addEventListener('nova:battery', syncBrain);
     return () => {
       if (t) window.clearTimeout(t);
       window.removeEventListener('nova:settings', syncSettings);
       window.removeEventListener('nova:ls', syncQuota);
+      window.removeEventListener('nova:battery', syncBrain);
     };
   }, []);
   const streak = getStreak();
@@ -114,10 +129,39 @@ export default function Home({ onNavigate }: ModuleProps) {
   const challengeData = useMemo(() => {
     if (settings.experimental?.novaChallenges === false) return null;
     return {
-      guard: runStreakGuardianCheck(false),
+      guard: previewProactiveStreakGuard(),
       candidates: Array.from({ length: 14 }, (_, offset) => pickNovaChallenge(challengeShift + offset)),
     };
   }, [challengeShift, settings.experimental?.novaChallenges]);
+  const companionData = useMemo(() => {
+    if (settings.experimental?.novaMascot === false || settings.purposeLock) return null;
+    try {
+      const guard = previewProactiveStreakGuard();
+      const retention = getRetentionSnapshot(settings.contentMode, settings, new Date(), missionShift);
+      const battery = retention.patterns.lastBattery;
+      const mood = getMascotMood({
+        name: settings.name,
+        streakCount: guard.streak,
+        streakStatus: guard.status,
+        risk: retention.patterns.risk,
+        daysSinceLastActive: retention.patterns.daysSinceLastActive,
+        batteryPct: battery?.pct ?? null,
+        charging: battery?.charging ?? false,
+        batteryInsight: retention.patterns.batteryInsight,
+        returnWindowLabel: retention.patterns.nextBestWindow.label,
+        missionDone: retention.missionDoneToday,
+        missionName: retention.mission.name,
+        isFirstRun: showOnboarding,
+      });
+      const streakSaver = getStreakSaverAction(settings.contentMode, settings);
+      const prefs = getSmartNudgePrefs();
+      const alertsArmed = !!(prefs['streak-guard']?.enabled && prefs['discovery-mission']?.enabled);
+      return { mood, guard, retention, streakSaver, alertsArmed };
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings, total, last, showOnboarding, missionShift, brainTick, nudgePrefsTick]);
   const nextPath = useMemo(() => LEARNING_PATHS.find(path => !pathProgress[path.id]?.passed), [pathProgress]);
   const nextPathProgress = nextPath ? pathProgress[nextPath.id] : undefined;
   const nextStepIndex = nextPath ? nextPath.steps.findIndex((_, index) => !(nextPathProgress?.completedSteps ?? []).includes(index)) : -1;
@@ -350,6 +394,218 @@ export default function Home({ onNavigate }: ModuleProps) {
           </div>
         </div>
       )}
+
+      {companionData && (() => {
+        const { mood, guard, retention, streakSaver, alertsArmed } = companionData;
+        const { patterns, coverage, mission, missionDoneToday, batteryPick } = retention;
+        const pillarRows = Object.values(coverage.byPillar);
+        const shownEmotion = previewEmotion ?? mood.emotion;
+        const needsStreakAction = guard.status === 'protect-today' || guard.status === 'shielded' || guard.status === 'broken';
+        return (
+          <div className="bento anim-rise mb-3 overflow-hidden" style={{ borderColor: `${mood.meta.accent}55` }} data-testid="nova-companion-card">
+            <div className="flex items-center gap-3 p-3" style={{ background: `linear-gradient(135deg, ${mood.meta.accent}22, transparent 65%)` }}>
+              <NovaMascot
+                emotion={shownEmotion}
+                size={72}
+                className="shrink-0"
+                onClick={() => setShowMoodTray(s => !s)}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="micro text-[var(--accent-2)]">{mood.salutation}</span>
+                  <MascotMoodChip mood={mood} />
+                  <button
+                    type="button"
+                    onClick={() => setShowMoodTray(s => !s)}
+                    className="rounded-full border border-white/10 bg-white/[.04] px-2 py-0.5 text-[8.5px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+                  >
+                    {showMoodTray ? 'Hide moods' : '10 moods'}
+                  </button>
+                </div>
+                <p className="mt-1 text-[12px] font-bold leading-snug">{mood.line}</p>
+                <p className="mt-1 truncate text-[9.5px] text-[var(--muted)]">{guard.message}</p>
+              </div>
+            </div>
+            <div className="space-y-2.5 border-t border-white/[.06] p-3">
+              {showMoodTray && (
+                <MascotMoodTray mood={mood} selected={previewEmotion} onSelect={setPreviewEmotion} />
+              )}
+              {needsStreakAction && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--warn)]/45 bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] p-2.5">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1 text-[10px] font-bold text-[var(--warn)]">
+                      <ShieldCheck size={12} /> {guard.status === 'broken' ? 'Restart streak in 1 minute' : guard.status === 'shielded' ? 'Shield saved yesterday — lock today in!' : `Protect your ${guard.streak}-day streak today`}
+                    </p>
+                    <p className="truncate text-[9px] text-[var(--muted)]">{streakSaver.hint}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(streakSaver.moduleId)}
+                    className="grad shrink-0 rounded-lg px-2.5 py-1.5 text-[9.5px] font-bold text-white shadow-sm"
+                  >
+                    {streakSaver.label}
+                  </button>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                  <p className="micro">Rhythm</p>
+                  <p className="truncate text-[10.5px] font-bold">{patterns.persona.label}</p>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                  <p className="micro">Best window</p>
+                  <p className="truncate text-[10.5px] font-bold">{patterns.nextBestWindow.label}</p>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                  <p className="micro">Avg session</p>
+                  <p className="truncate text-[10.5px] font-bold">{patterns.avgSessionSeconds > 0 ? formatDurationShort(patterns.avgSessionSeconds) : 'Collecting…'}</p>
+                </div>
+                <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                  <p className="micro">Repair tokens</p>
+                  <p className="truncate text-[10.5px] font-bold">
+                    {guard.repairTokens ?? 0}/2 · {guard.streak > 0 ? `${guard.streak % 7}/7d` : 'earn at 7d'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[.03] px-2.5 py-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[9px] font-bold text-[var(--muted)]">7-day visits</span>
+                  <div className="flex items-center gap-1" aria-label="7 day open rhythm">
+                    {patterns.weekRhythm.map(day => (
+                      <span
+                        key={day.day}
+                        title={day.day}
+                        className={`grid h-5 w-5 place-items-center rounded-full text-[8px] font-bold ${
+                          day.active
+                            ? 'grad text-white shadow-sm'
+                            : day.isToday
+                              ? 'border border-[var(--accent-2)]/60 text-[var(--accent-2)]'
+                              : 'border border-white/10 text-[var(--muted)] opacity-60'
+                        }`}
+                      >
+                        {day.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <span className="text-[9px] font-bold text-[var(--accent-2)]">
+                  {patterns.visitStreak > 0 ? `${patterns.visitStreak}d check-in streak` : 'First check-in logged'}
+                </span>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[.03] p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--accent-2)]">
+                    <Compass size={12} /> Daily Discovery Mission · +{mission.xp} XP
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {!missionDoneToday && coverage.unexplored.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setMissionShift(s => s + 1)}
+                        className="rounded-md border border-white/10 px-1.5 py-0.5 text-[8.5px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+                      >
+                        Another
+                      </button>
+                    )}
+                    {missionDoneToday ? <Chip tone="ok">Done today</Chip> : <span className="text-[8.5px] font-semibold text-[var(--muted)]">{mission.pillarName}</span>}
+                  </div>
+                </div>
+                {missionDoneToday ? (
+                  <p className="mt-1 text-[10px] text-[var(--muted)]">
+                    Cleared <b className="text-[var(--ink)]">{mission.name}</b> — every corner of NOVA counts. Come back tomorrow for a new mission.
+                  </p>
+                ) : (
+                  <>
+                    <p className="mt-1 text-[11px] font-bold">{mission.name}</p>
+                    <p className="text-[9.5px] leading-snug text-[var(--muted)]">{mission.reason}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(mission.moduleId)}
+                        className="grad inline-flex min-h-8 items-center gap-1 rounded-lg px-3 text-[10px] font-bold text-white"
+                      >
+                        Explore {mission.name} <ArrowRight size={11} />
+                      </button>
+                      {coverage.unexplored.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('more')}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-white/10 bg-white/[.04] px-2.5 text-[9.5px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+                        >
+                          {coverage.unexplored.length} unexplored →
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[9.5px]">
+                  <span className="font-semibold text-[var(--muted)]">Exploration coverage · {coverage.visitedCount}/{coverage.total} sections</span>
+                  <span className="font-bold text-[var(--accent-2)] tabular">{coverage.pct}%</span>
+                </div>
+                <div
+                  className="h-2 overflow-hidden rounded-full bg-white/10"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={coverage.pct}
+                  aria-label="Exploration coverage"
+                >
+                  <div className="grad h-full rounded-full transition-all" style={{ width: `${Math.max(2, coverage.pct)}%` }} />
+                </div>
+                <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                  {pillarRows.map(p => (
+                    <div key={p.name} className="min-w-0">
+                      <div className="flex items-center justify-between text-[8.5px]">
+                        <span className="truncate font-semibold">{p.shortName}</span>
+                        <span className="text-[var(--muted)] tabular">{p.visited}/{p.total}</span>
+                      </div>
+                      <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-white/10">
+                        <div className="h-full rounded-full" style={{ width: `${p.pct}%`, background: p.accent }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[.02] px-2.5 py-2">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1 text-[9.5px] font-bold">
+                    <Zap size={11} className="shrink-0 text-[var(--warn)]" /> {batteryPick.modeLabel} · {batteryPick.name} ({batteryPick.minutes}m)
+                  </p>
+                  <p className="truncate text-[9px] text-[var(--muted)]">{batteryPick.reason}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(batteryPick.moduleId)}
+                  className="shrink-0 rounded-lg border border-[var(--accent-2)]/40 bg-[var(--accent)]/15 px-2 py-1 text-[9px] font-bold text-[var(--accent-2)]"
+                >
+                  Open
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <p className="text-[9px] leading-snug text-[var(--muted)]">{patterns.batteryInsight}</p>
+                {!alertsArmed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      enableProactiveRetentionAlerts();
+                      setNudgePrefsTick(x => x + 1);
+                      toast('Smart check-in alerts armed', {
+                        body: `Daily streak guard timed for ${patterns.nextBestWindow.label}.`,
+                        mascot: 'confident',
+                      });
+                    }}
+                    className="rounded-lg border border-white/10 bg-white/[.04] px-2 py-1 text-[8.5px] font-bold text-[var(--accent-2)]"
+                  >
+                    Remind at best time
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {mode === 'all' && !settings.purposeLock && (
         <div className="mb-3 grid grid-cols-3 gap-1.5" role="navigation" aria-label="NOVA three pillars">

@@ -463,7 +463,7 @@ export function toggleBrownNoise(): boolean {
   }
 }
 
-export function toast(title: string, opts: { body?: string; moduleId?: string; target?: string; urgency?: 'soft' | 'hard' | 'emotional' } = {}) {
+export function toast(title: string, opts: { body?: string; moduleId?: string; target?: string; urgency?: 'soft' | 'hard' | 'emotional'; mascot?: string } = {}) {
   try {
     if (opts.urgency !== 'hard' && getSettings().experimental?.quietStudyAlerts) {
       const h = (typeof location !== 'undefined' ? location.hash : '').toLowerCase();

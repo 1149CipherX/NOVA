@@ -19,6 +19,8 @@ import { getBatterySaverStatus } from '@/lib/reminders';
 import { getStreak, levelOf, levelProgress, xpToNext } from '@/lib/xp';
 import { dayKey, daysUntil, haptic, isBrownNoisePlaying, playChime, toast, toggleBrownNoise, uid } from '@/lib/utils';
 import { MiniPlayer, useMediaState } from '@/lib/mediaPlayer';
+import { isMascotEmotion } from '@/lib/mascotEngine';
+import { NovaMascot } from './NovaMascot';
 import { useYtMusicState, YtMusicBackgroundHost, YtMusicMiniBar } from '@/lib/ytMusicPlayer';
 
 import { Btn, Modal, Progress, useLocalState } from './ui';
@@ -615,7 +617,12 @@ function CommandPalette({ open, onClose, onNavigate }: { open: boolean; onClose:
           </div>
           <div className="max-h-[55dvh] overflow-y-auto p-1.5">
             {!q.trim() && recent.length > 0 && <div className="px-2 pb-2 pt-1"><p className="mb-1.5 text-[9px] font-bold uppercase tracking-wider text-[var(--muted)]">Recent searches</p><div className="flex flex-wrap gap-1">{recent.map(term => <button key={term} onClick={() => setQ(term)} className="rounded-full border border-white/10 px-2 py-1 text-[9px] text-[var(--muted)]">{term}</button>)}</div></div>}
-            {results.length === 0 && <p className="p-4 text-center text-[11px] text-[var(--muted)]">Nothing matches “{q}”. Try another keyword or category.</p>}
+            {results.length === 0 && (
+              <div className="p-4 text-center">
+                <NovaMascot emotion="thinking" size={42} className="mx-auto mb-1.5" />
+                <p className="text-[11px] text-[var(--muted)]">Nothing matches “{q}”. Try another keyword or category.</p>
+              </div>
+            )}
             {results.map((result, i) => (
               <button key={result.id} onClick={() => openResult(result)} onMouseEnter={() => setIdx(i)}
                 className={cn('flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 text-left', i === idx ? 'bg-[color-mix(in_srgb,var(--accent)_18%,transparent)]' : '')}>
@@ -725,7 +732,7 @@ function ProfileModal({ open, onClose, settings }: { open: boolean; onClose: () 
   );
 }
 
-interface ToastItem { id: string; title: string; body?: string; moduleId?: string; target?: string; urgency?: 'soft' | 'hard' | 'emotional' }
+interface ToastItem { id: string; title: string; body?: string; moduleId?: string; target?: string; urgency?: 'soft' | 'hard' | 'emotional'; mascot?: string }
 function Toasts({ onNavigate }: { onNavigate: (id: string, t?: string) => void }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const lastRef = useRef<{ title: string; at: number }>({ title: '', at: 0 });
@@ -740,7 +747,7 @@ function Toasts({ onNavigate }: { onNavigate: (id: string, t?: string) => void }
       setTimeout(() => setItems(prev => prev.filter(x => x.id !== t.id)), life);
     };
     const onToast = (e: Event) => add((e as CustomEvent).detail);
-    const onReminder = (e: Event) => { const r = (e as CustomEvent).detail; add({ title: r.title, body: r.body, moduleId: r.moduleId, target: r.target, urgency: r.urgency }); };
+    const onReminder = (e: Event) => { const r = (e as CustomEvent).detail; add({ title: r.title, body: r.body, moduleId: r.moduleId, target: r.target, urgency: r.urgency, mascot: r.mascot }); };
     window.addEventListener('nova:toast', onToast);
     window.addEventListener('nova:reminder', onReminder);
     return () => { window.removeEventListener('nova:toast', onToast); window.removeEventListener('nova:reminder', onReminder); };
@@ -749,7 +756,9 @@ function Toasts({ onNavigate }: { onNavigate: (id: string, t?: string) => void }
     <div className="pointer-events-none fixed left-1/2 top-2 z-[90] flex w-full max-w-[410px] -translate-x-1/2 flex-col gap-1.5 px-3" aria-live="polite">
       {items.map(t => (
         <div key={t.id} className="anim-pop pointer-events-auto flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--surface,#10131c)_96%,transparent)] p-2.5 shadow-2xl backdrop-blur">
-          <div className="grad grid h-8 w-8 shrink-0 place-items-center rounded-lg text-white"><Zap size={13} /></div>
+          {isMascotEmotion(t.mascot)
+            ? <NovaMascot emotion={t.mascot} size={36} glow={false} className="shrink-0" />
+            : <div className="grad grid h-8 w-8 shrink-0 place-items-center rounded-lg text-white"><Zap size={13} /></div>}
           <div className="min-w-0 flex-1">
             <p className="truncate text-[11.5px] font-bold">{t.title}</p>
             {t.body && <p className="line-clamp-2 text-[10px] leading-snug text-[var(--muted)]">{t.body}</p>}

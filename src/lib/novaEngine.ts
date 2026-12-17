@@ -8,6 +8,9 @@ import { getSettings, lsGet, lsSet } from './storage';
 import { getAdaptiveActiveHours } from './usageTracker';
 import { todayXp, type Streak } from './xp';
 import { dayKey, yesterdayKey } from './utils';
+import { getActivitySignals, getLearnedPatterns, getOptimalReturnTime } from './activityBrain';
+import { isModuleAllowedInMode, moduleById } from '@/modules/registry';
+import type { ContentMode, NovaSettings } from './storage';
 
 export interface StreakShieldState {
   freezesUsed: number;
@@ -26,6 +29,54 @@ export function getStreakShieldState(): StreakShieldState {
   };
 }
 
+export interface StreakGuardState {
+  tokensAwarded: number; // lifetime Repair Tokens earned (1 per 7 streak days)
+  repairTokens: number;  // banked tokens (max 2)
+  tokensUsed: number;    // lifetime tokens spent on rescues
+  shieldSaves: number;
+  repairSaves: number;
+  rescueLog: { day: string; kind: 'shield' | 'repair'; streak: number }[];
+  lastRescueReminderDay?: string;
+  lastTokenDay?: string;
+}
+
+const DEFAULT_STREAK_GUARD: StreakGuardState = {
+  tokensAwarded: 0,
+  repairTokens: 0,
+  tokensUsed: 0,
+  shieldSaves: 0,
+  repairSaves: 0,
+  rescueLog: [],
+};
+
+export function getStreakGuardState(): StreakGuardState {
+  const raw = lsGet<Partial<StreakGuardState>>('nova_streak_guard', DEFAULT_STREAK_GUARD);
+  const rescueLog = Array.isArray(raw?.rescueLog)
+    ? raw.rescueLog
+      .filter(x => x && typeof x.day === 'string' && (x.kind === 'shield' || x.kind === 'repair'))
+      .map(x => ({ day: x.day, kind: x.kind as 'shield' | 'repair', streak: Math.max(0, Number(x.streak) || 0) }))
+      .slice(-20)
+    : [];
+  return {
+    tokensAwarded: Math.max(0, Number(raw?.tokensAwarded) || 0),
+    repairTokens: Math.max(0, Math.min(2, Number(raw?.repairTokens) || 0)),
+    tokensUsed: Math.max(0, Number(raw?.tokensUsed) || 0),
+    shieldSaves: Math.max(0, Number(raw?.shieldSaves) || 0),
+    repairSaves: Math.max(0, Number(raw?.repairSaves) || 0),
+    rescueLog,
+    lastRescueReminderDay: typeof raw?.lastRescueReminderDay === 'string' ? raw.lastRescueReminderDay : undefined,
+    lastTokenDay: typeof raw?.lastTokenDay === 'string' ? raw.lastTokenDay : undefined,
+  };
+}
+
+export function saveStreakGuardState(state: StreakGuardState): void {
+  lsSet('nova_streak_guard', {
+    ...state,
+    repairTokens: Math.max(0, Math.min(2, state.repairTokens)),
+    rescueLog: state.rescueLog.slice(-20),
+  });
+}
+
 function dayDiff(fromDay: string, toDay: string): number {
   const a = Date.parse(`${fromDay}T00:00:00Z`);
   const b = Date.parse(`${toDay}T00:00:00Z`);
@@ -41,6 +92,9 @@ export interface StreakGuardianReport {
   message: string;
   ctaModule: string;
   ctaLabel: string;
+  rescueKind?: 'shield' | 'repair' | 'none';
+  repairTokens?: number;
+  tokensAwarded?: number;
 }
 
 /**
@@ -110,6 +164,7 @@ export function runStreakGuardianCheck(applyFreeze = true): StreakGuardianReport
           body: 'We protected yesterday cleanly. Earn XP in any drill today to continue!',
           moduleId: 'quickquiz',
           urgency: 'hard',
+          mascot: 'confident',
         },
       }));
     }
@@ -121,6 +176,8 @@ export function runStreakGuardianCheck(applyFreeze = true): StreakGuardianReport
       message: `Streak Shield saved your ${count}-day streak! Do 1 quick round today to extend to ${count + 1}.`,
       ctaModule: 'quickquiz',
       ctaLabel: 'Extend Streak',
+      rescueKind: applyFreeze ? 'shield' : 'none',
+      repairTokens: getStreakGuardState().repairTokens,
     };
   }
 
@@ -132,6 +189,132 @@ export function runStreakGuardianCheck(applyFreeze = true): StreakGuardianReport
     message: `Previous ${count}-day run ended — start a fresh streak today!`,
     ctaModule: 'dailyquest',
     ctaLabel: 'Rebuild Streak',
+    rescueKind: 'none',
+    repairTokens: getStreakGuardState().repairTokens,
+  };
+}
+
+/**
+ * Proactive streak protection layer:
+ *  - Runs the weekly Streak Shield exactly as before.
+ *  - Awards 1 bankable Repair Token every 7 consecutive streak days (max 2 banked).
+ *  - Spends a Repair Token automatically on the first missed day when the weekly
+ *    shield is still cooling down, so a healthy streak never silently dies.
+ *  - Logs every rescue so Home / Activity / Mascot can celebrate and learn.
+ */
+export function runProactiveStreakGuard(applyFreeze = true): StreakGuardianReport {
+  const today = dayKey();
+  const yest = yesterdayKey();
+  const guard = getStreakGuardState();
+  const rawStreak = lsGet<Streak>('nova_daily_streak', { count: 0, last: '' });
+  const count = Number.isInteger(rawStreak.count) && rawStreak.count >= 0 && rawStreak.count <= 2000 ? rawStreak.count : 0;
+  const last = typeof rawStreak.last === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawStreak.last) && rawStreak.last <= today ? rawStreak.last : '';
+
+  // Award Repair Tokens as the streak passes each 7-day threshold.
+  const desiredTokens = Math.floor(count / 7);
+  let guardChanged = false;
+  if (last && count >= 7 && desiredTokens > guard.tokensAwarded) {
+    const newly = desiredTokens - guard.tokensAwarded;
+    guard.tokensAwarded = desiredTokens;
+    guard.repairTokens = Math.min(2, guard.repairTokens + newly);
+    guard.lastTokenDay = today;
+    guardChanged = true;
+    if (applyFreeze) {
+      window.dispatchEvent(new CustomEvent('nova:toast', {
+        detail: {
+          title: `Repair Token earned · ${count}-day streak`,
+          body: 'Banked up to 2 tokens — we can automatically rescue a future missed day.',
+          urgency: 'soft',
+          mascot: 'confident',
+        },
+      }));
+    }
+  }
+
+  const preview = runStreakGuardianCheck(false);
+  const experimental = getSettings().experimental;
+  const streakShieldEnabled = experimental?.streakShield !== false;
+  const streakRescueEnabled = experimental?.streakRescue !== false;
+  let report: StreakGuardianReport = preview;
+
+  if (preview.status === 'shielded') {
+    report = applyFreeze ? runStreakGuardianCheck(true) : preview;
+    if (applyFreeze && report.shieldJustActivated) {
+      guard.shieldSaves += 1;
+      guard.rescueLog = [...guard.rescueLog, { day: today, kind: 'shield' as const, streak: report.streak }].slice(-20);
+      guardChanged = true;
+    }
+    report.rescueKind = applyFreeze && report.shieldJustActivated ? 'shield' : (report.rescueKind ?? 'none');
+  } else if (preview.status === 'broken' && streakShieldEnabled && streakRescueEnabled && last && count >= 2) {
+    const gap = dayDiff(last, today);
+    if (gap === 2 && guard.repairTokens > 0) {
+      if (applyFreeze) {
+        lsSet('nova_daily_streak', { count, last: yest });
+        guard.repairTokens -= 1;
+        guard.tokensUsed += 1;
+        guard.repairSaves += 1;
+        guard.rescueLog = [...guard.rescueLog, { day: today, kind: 'repair' as const, streak: count }].slice(-20);
+        guardChanged = true;
+        window.dispatchEvent(new CustomEvent('nova:toast', {
+          detail: {
+            title: `Comeback Repair saved your ${count}-day streak`,
+            body: 'A Repair Token from your 7-day rhythm protected yesterday. Earn XP today to keep it rolling!',
+            moduleId: 'quickquiz',
+            urgency: 'hard',
+            mascot: 'confident',
+          },
+        }));
+        report = {
+          ...preview,
+          status: 'shielded',
+          shieldReady: false,
+          shieldJustActivated: true,
+          message: `Comeback Repair saved your ${count}-day streak! 1 quick round today extends it to ${count + 1}.`,
+          ctaModule: 'quickquiz',
+          ctaLabel: 'Extend Streak',
+          rescueKind: 'repair',
+        };
+      } else {
+        report = {
+          ...preview,
+          status: 'shielded',
+          shieldReady: false,
+          shieldJustActivated: false,
+          message: `Your ${count}-day streak earned a Repair Token — it will be used automatically to save yesterday.`,
+          ctaModule: 'quickquiz',
+          ctaLabel: 'Protect Streak',
+          rescueKind: 'repair',
+        };
+      }
+    }
+  }
+
+  // Preview mode (applyFreeze=false) must stay side-effect free so render code can read it.
+  if (guardChanged && applyFreeze) saveStreakGuardState(guard);
+  return {
+    ...report,
+    repairTokens: guard.repairTokens,
+    tokensAwarded: guard.tokensAwarded,
+  };
+}
+
+/** Pure, side-effect free view of the proactive streak guardian for UI display. */
+export function previewProactiveStreakGuard(): StreakGuardianReport {
+  return runProactiveStreakGuard(false);
+}
+
+/** Resolves a fast 1-tap module to protect/extend/rebuild the streak in any active mode. */
+export function getStreakSaverAction(
+  mode: ContentMode = 'all',
+  settings?: Partial<NovaSettings>,
+): { moduleId: string; label: string; hint: string } {
+  const order = ['quickquiz', 'dailyquest', 'review', 'speedcalc', 'typing', 'chess', 'arcade'];
+  const picked = order.find(id => isModuleAllowedInMode(id, mode, settings)) ?? 'home';
+  const mod = moduleById(picked);
+  return {
+    moduleId: picked,
+    label: `1-Min ${mod?.name ?? 'Quick Quiz'}`,
+    hint: 'One short round locks in today’s XP & keeps your streak unbroken.',
   };
 }
 
@@ -326,11 +509,19 @@ export function pickNovaChallenge(shift = 0): NovaChallenge {
 export function resolveAdaptiveTopicTime(fallbackHHMM: string, defaultHHMM: string, slotIndex = 0): string {
   if (fallbackHHMM !== defaultHHMM) return fallbackHHMM; // respect manual user time selection
   if (getSettings().experimental?.adaptiveTiming === false) return fallbackHHMM;
+  const signals = getActivitySignals();
+  const hasOpenRhythm = signals.opens.length > 0 || signals.sessions.length > 0;
   const peaks = getAdaptiveActiveHours(3);
-  if (!peaks.length) return fallbackHHMM;
-  const pick = peaks[slotIndex % peaks.length];
+  if (!hasOpenRhythm && !peaks.length) return fallbackHHMM;
+  const learned = getOptimalReturnTime();
+  const learnedHours = hasOpenRhythm ? getLearnedPatterns().topHours : [];
+  const hour = learnedHours.length > 0
+    ? learnedHours[slotIndex % learnedHours.length].hour
+    : hasOpenRhythm
+      ? learned.hour
+      : peaks[slotIndex % peaks.length].hour;
   const minOffset = (slotIndex * 15) % 45;
-  const hh = String(pick.hour).padStart(2, '0');
+  const hh = String(hour).padStart(2, '0');
   const mm = String(Math.min(50, 5 + minOffset)).padStart(2, '0');
   return `${hh}:${mm}`;
 }

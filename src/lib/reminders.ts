@@ -1,9 +1,10 @@
-import { lsGet, lsSet } from './storage';
+import { getSettings, lsGet, lsSet } from './storage';
 import { uid, toast } from './utils';
 import { emitNovaEvent } from './events';
 import { detectAndroidCapabilities, getNativeBatteryInfo, subscribeNativeNetwork } from './androidBridge';
 import { buildPersonalizedNudge, getInterestProfile, getInterestSnapshot } from './interestEngine';
-import { pickNovaChallenge, resolveAdaptiveTopicTime, runStreakGuardianCheck } from './novaEngine';
+import { pickNovaChallenge, previewProactiveStreakGuard, resolveAdaptiveTopicTime, runProactiveStreakGuard, runStreakGuardianCheck } from './novaEngine';
+import { getDailyMission, getExplorationCoverage, getLearnedPatterns, getOptimalReturnTime, recordBatterySample } from './activityBrain';
 import { trackNotification } from './notifications';
 import { notificationRoute } from './appLinks';
 
@@ -131,6 +132,28 @@ export const SMART_NUDGE_TOPICS: SmartNudgeTopic[] = [
     bodies: [
       'Beat your pace across Speed Math, Typing Tutor, Python Lab, Chess or Quick Quiz.',
       '1 focused 2-minute challenge locks in your streak and sharpens reflexes.',
+    ],
+  },
+  {
+    id: 'streak-guard',
+    label: 'Streak rescue & your best return window',
+    defaultTime: '20:45',
+    moduleId: 'quickquiz',
+    titles: ['Your streak needs 1 short session today', 'Best time to check in is now'],
+    bodies: [
+      'One 2-minute round keeps your streak alive — NOVA timed this for your learned active hours.',
+      'NOVA learned when you usually open the app and will protect your streak at that window.',
+    ],
+  },
+  {
+    id: 'discovery-mission',
+    label: 'Daily Discovery Mission (explore every corner)',
+    defaultTime: '16:00',
+    moduleId: 'home',
+    titles: ['Today’s Discovery Mission is waiting', 'Explore a new corner of NOVA (+15 XP)'],
+    bodies: [
+      'Visit today’s suggested section to unlock +15 XP and discover every part of NOVA.',
+      'A fresh part of NOVA is picked for you daily — keep your exploration coverage growing.',
     ],
   },
   {
@@ -474,7 +497,8 @@ const armedTriggers = new Set<string>(); // tracks rules already fired until res
 
 function fireEventTrigger(rule: EventTriggerRule, actualLabel?: string): void {
   const title = actualLabel || rule.title;
-  toast(title, { body: rule.body, moduleId: rule.moduleId, target: rule.target, urgency: 'hard' });
+  const mascot = rule.kind === 'battery_drop' ? 'surprised' : rule.kind === 'battery_charge' ? 'excited' : 'happy';
+  toast(title, { body: rule.body, moduleId: rule.moduleId, target: rule.target, urgency: 'hard', mascot });
   showWebOrSwNotification(title, rule.body, `nova-ev-${rule.id}`, rule.moduleId, rule.target);
   try {
     window.dispatchEvent(new CustomEvent('nova:event-trigger', { detail: { rule, title } }));
@@ -571,6 +595,7 @@ export function syncAutoBatterySaver(
         body: 'Animations reduced, glows paused & timers slowed automatically to save power.',
         moduleId: 'settings',
         target: 'experimental',
+        mascot: 'sleeping',
       });
     }
   } else {
@@ -582,6 +607,7 @@ export function syncAutoBatterySaver(
       if (wasAuto && announce && batterySaverAnnounced) {
         toast('Battery Saver Paused', {
           body: charging ? 'Charger connected — full visual mode restored.' : `Battery at ${Math.round(pct!)}% — full visual mode restored.`,
+          mascot: 'happy',
         });
       }
       batterySaverAnnounced = false;
@@ -596,6 +622,7 @@ export function syncAutoBatterySaver(
 
 export function simulateBatteryEvent(pct = 26, charging = false): EventTriggerRule[] {
   cachedBattery = { supported: true, levelPct: Math.round(pct), charging };
+  try { recordBatterySample(Math.round(pct), charging); } catch { /* activity learning optional */ }
   const fired = evaluateBatteryLevel(pct, charging, true);
   syncAutoBatterySaver(cachedBattery.levelPct, charging, true);
   if (typeof window !== 'undefined') {
@@ -637,6 +664,19 @@ export function setAllSmartNudges(enabled: boolean): Record<string, SmartNudgePr
   return next;
 }
 
+/** Turns on Streak Guard + Daily Discovery alerts tuned to the user's learned open rhythm. */
+export function enableProactiveRetentionAlerts(): Record<string, SmartNudgePref> {
+  const cur = getSmartNudgePrefs();
+  const learned = getOptimalReturnTime();
+  const next: Record<string, SmartNudgePref> = {
+    ...cur,
+    'streak-guard': { enabled: true, time: cur['streak-guard']?.time ?? learned.hhmm },
+    'discovery-mission': { enabled: true, time: cur['discovery-mission']?.time ?? '16:00' },
+  };
+  saveSmartNudgePrefs(next);
+  return next;
+}
+
 export function firePersonalizedInterestAlert(): ReturnType<typeof buildPersonalizedNudge> {
   const nudge = buildPersonalizedNudge();
   rememberPendingRoute(nudge.moduleId, nudge.target);
@@ -645,10 +685,59 @@ export function firePersonalizedInterestAlert(): ReturnType<typeof buildPersonal
   return nudge;
 }
 
-function resolveTopicPayload(topic: SmartNudgeTopic, dayIdx: number): { title: string; body: string; moduleId: string; target?: string } {
+function resolveTopicPayload(topic: SmartNudgeTopic, dayIdx: number): { title: string; body: string; moduleId: string; target?: string; mascot?: string } {
   if (topic.id === 'personalized') {
     const p = buildPersonalizedNudge();
     return { title: p.title, body: p.body, moduleId: p.moduleId, target: p.target };
+  }
+  if (topic.id === 'streak-guard') {
+    const guard = previewProactiveStreakGuard();
+    const patterns = getLearnedPatterns();
+    if (guard.status === 'protect-today') {
+      return {
+        title: `Protect your ${guard.streak}-day streak today`,
+        body: `One 2-minute round keeps it alive. Your best check-in window: ${patterns.nextBestWindow.label}.`,
+        moduleId: guard.ctaModule,
+        mascot: 'surprised',
+      };
+    }
+    if (guard.status === 'broken' || guard.status === 'fresh') {
+      return {
+        title: guard.status === 'broken' ? 'Let’s rebuild your streak — one tiny step' : 'Your next check-in window is ready',
+        body: patterns.risk === 'lapsed' || patterns.risk === 'critical'
+          ? 'No guilt — a 2-minute quiz restarts everything and NOVA will adapt to your rhythm.'
+          : `Open at ${patterns.nextBestWindow.label} when your focus is strongest. ${patterns.batteryInsight}`,
+        moduleId: guard.status === 'broken' ? 'dailyquest' : guard.ctaModule,
+        mascot: guard.status === 'broken' ? 'sad' : 'welcome',
+      };
+    }
+    return {
+      title: guard.status === 'shielded' ? 'Streak protected — keep it rolling!' : `Check-in window: ${patterns.nextBestWindow.label}`,
+      body: guard.status === 'shielded'
+        ? `${guard.message} ${patterns.batteryInsight}`
+        : `${patterns.signalSummary}.${(guard.repairTokens ?? 0) > 0 ? ` ${guard.repairTokens} Repair Token${guard.repairTokens === 1 ? '' : 's'} banked.` : ''}`,
+      moduleId: guard.status === 'shielded' ? guard.ctaModule : 'home',
+      mascot: 'confident',
+    };
+  }
+  if (topic.id === 'discovery-mission') {
+    const mode = getSettings().contentMode;
+    const mission = getDailyMission(mode, getSettings());
+    if (mission.completed) {
+      const coverage = getExplorationCoverage(mode, getSettings());
+      return {
+        title: `You explored ${coverage.visitedCount}/${coverage.total} sections of NOVA`,
+        body: `${mission.name} is done for today. Keep discovering — every new section counts.`,
+        moduleId: 'home',
+        mascot: 'happy',
+      };
+    }
+    return {
+      title: `Discovery Mission · ${mission.name}`,
+      body: `${mission.reason} Visit ${mission.name} for +${mission.xp} XP.`,
+      moduleId: mission.moduleId,
+      mascot: 'excited',
+    };
   }
   if (topic.id === 'exam') {
     const s = lsGet<{ examSeasonMode?: string }>('nova_settings', {});
@@ -700,11 +789,14 @@ function resolveTopicPayload(topic: SmartNudgeTopic, dayIdx: number): { title: s
   if (topic.id === 'challenge') {
     const ch = pickNovaChallenge(dayIdx);
     const guard = runStreakGuardianCheck(false);
+    const proactive = previewProactiveStreakGuard();
+    const tokens = proactive.repairTokens ?? 0;
     return {
       title: guard.status === 'protect-today' ? `${guard.streak}-day streak check · ${ch.sectionLabel}` : `Can you beat NOVA in ${ch.sectionLabel}?`,
-      body: `${ch.title} (+${ch.xpBonus} XP challenge)`,
+      body: `${ch.title} (+${ch.xpBonus} XP challenge)${tokens > 0 ? ` · ${tokens} Repair Token${tokens === 1 ? '' : 's'} banked` : ''}`,
       moduleId: ch.moduleId,
       target: ch.target,
+      mascot: 'confident',
     };
   }
   return {
@@ -727,7 +819,7 @@ export function fireSampleSmartNudge(topicId?: string): SmartNudgeTopic {
     return topic;
   }
   const resolved = resolveTopicPayload(topic, daySeed);
-  toast(resolved.title, { body: resolved.body, moduleId: resolved.moduleId, target: resolved.target, urgency: 'soft' });
+  toast(resolved.title, { body: resolved.body, moduleId: resolved.moduleId, target: resolved.target, urgency: 'soft', mascot: resolved.mascot });
   showWebOrSwNotification(resolved.title, resolved.body, `nova-nudge-sample-${topic.id}`, resolved.moduleId, resolved.target);
   return topic;
 }
@@ -1109,7 +1201,7 @@ function checkSmartNudgesDue() {
         const dayIdx = Math.floor(now.getTime() / 86400000);
         const resolved = resolveTopicPayload(topic, dayIdx);
         rememberPendingRoute(resolved.moduleId, resolved.target);
-        toast(resolved.title, { body: resolved.body, moduleId: resolved.moduleId, target: resolved.target, urgency: 'soft' });
+        toast(resolved.title, { body: resolved.body, moduleId: resolved.moduleId, target: resolved.target, urgency: 'soft', mascot: resolved.mascot });
         showWebOrSwNotification(resolved.title, resolved.body, `nova-nudge-${topic.id}-${todayKey}`, resolved.moduleId, resolved.target);
       }
       firedCount++;
@@ -1255,6 +1347,7 @@ let started = false;
 async function attachEventTriggerMonitors(): Promise<void> {
   const applyBatterySample = (pct: number, charging: boolean) => {
     cachedBattery = { supported: true, levelPct: pct, charging };
+    try { recordBatterySample(pct, charging); } catch { /* activity learning optional */ }
     evaluateBatteryLevel(pct, charging, false);
     syncAutoBatterySaver(pct, charging, true);
     window.dispatchEvent(new CustomEvent('nova:battery', { detail: cachedBattery }));
@@ -1329,7 +1422,9 @@ async function attachEventTriggerMonitors(): Promise<void> {
 
 /** Called on boot: fires overdue items, schedules exact timer, registers SW/periodic sync, watches focus & native taps. */
 export function hydrateReminderEngine() {
-  runStreakGuardianCheck(true);
+  // Proactive streak guardian: applies the weekly Streak Shield AND spends a banked
+  // Repair Token automatically when the weekly shield is still cooling down.
+  runProactiveStreakGuard(true);
   // Arm native alarms first: the synchronous Android alarm queue records which
   // prompts it owns today before the in-app due check runs.
   void syncNativeReminders();

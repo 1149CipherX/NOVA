@@ -44,6 +44,8 @@ export const ALL_LS_KEYS = [
   'nova_usage_history', 'nova_event_triggers', 'nova_media_positions', 'nova_media_last_track', 'nova_media_stats', 'nova_media_liked',
   'nova_interest_profile', 'nova_streak_shield', 'nova_nexus_history', 'nova_live_earth_cache',
   'nova_media_placeholders',
+  // Activity brain (open/session/battery rhythm), exploration coverage/missions & streak guardian state
+  'nova_activity_signals', 'nova_exploration', 'nova_streak_guard',
 ] as const;
 
 export type IdbLifecycleState = 'healthy' | 'degraded' | 'blocked' | 'quota-exceeded' | 'unavailable';
@@ -912,7 +914,7 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     }
     if (data.nova_settings.experimental !== undefined) {
       if (!isPlainObj(data.nova_settings.experimental)) return 'Invalid experimental flags in settings.';
-      for (const flag of ['swipeNav', 'slideTransitions', 'studyWakeLock', 'smartWeakRadar', 'autoPersistStorage', 'lowPowerMode', 'adaptiveHomeFeed', 'batteryAwareLite', 'readingRuler', 'zenStudyChrome', 'dyslexiaFont', 'compactCards', 'showExamCountdownPill', 'showFloatingFab', 'quietStudyAlerts', 'streakShield', 'adaptiveTiming', 'novaChallenges', 'vibrantCategoryColors', 'largeTouchTargets', 'focusDimInactive', 'smartDailyCourseNudge', 'soundFx', 'privacyScreenGuard', 'nativeStatusBarSync', 'autoQueueWrongMcqs', 'studyScratchpad', 'focusAmbientNoise', 'pomodoroMicroBreak', 'musicImmersivePlayer', 'musicQueueShelf', 'musicArtworkGlow', 'formulaSignColors', 'studyVisualZoom', 'stickyPlayerDeck', 'arcadeNeonGlow', 'worldDeskAutoload', 'liveEarthAutoload', 'tarjumaMemoryGraphs', 'pythonInbox', 'chessPositionLab', 'bigStorageMode', 'booksSummaryPoints', 'countryAtlasFull']) {
+      for (const flag of ['swipeNav', 'slideTransitions', 'studyWakeLock', 'smartWeakRadar', 'autoPersistStorage', 'lowPowerMode', 'adaptiveHomeFeed', 'batteryAwareLite', 'readingRuler', 'zenStudyChrome', 'dyslexiaFont', 'compactCards', 'showExamCountdownPill', 'showFloatingFab', 'quietStudyAlerts', 'streakShield', 'adaptiveTiming', 'novaChallenges', 'vibrantCategoryColors', 'largeTouchTargets', 'focusDimInactive', 'smartDailyCourseNudge', 'soundFx', 'privacyScreenGuard', 'nativeStatusBarSync', 'autoQueueWrongMcqs', 'studyScratchpad', 'focusAmbientNoise', 'pomodoroMicroBreak', 'musicImmersivePlayer', 'musicQueueShelf', 'musicArtworkGlow', 'formulaSignColors', 'studyVisualZoom', 'stickyPlayerDeck', 'arcadeNeonGlow', 'worldDeskAutoload', 'liveEarthAutoload', 'tarjumaMemoryGraphs', 'pythonInbox', 'chessPositionLab', 'bigStorageMode', 'booksSummaryPoints', 'countryAtlasFull', 'novaMascot', 'streakRescue', 'discoveryMissions']) {
         const val = data.nova_settings.experimental[flag];
         if (val !== undefined && typeof val !== 'boolean') return `Invalid experimental.${flag} setting.`;
       }
@@ -961,6 +963,42 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
 
   if ('nova_interest_profile' in data && data.nova_interest_profile != null && !isPlainObj(data.nova_interest_profile)) {
     return 'Invalid interest profile object.';
+  }
+
+  if ('nova_activity_signals' in data && data.nova_activity_signals != null) {
+    const sig = data.nova_activity_signals;
+    if (!isPlainObj(sig)) return 'Invalid activity signals object.';
+    for (const listKey of ['opens', 'sessions', 'battery', 'comebacks', 'activeDays'] as const) {
+      if (sig[listKey] !== undefined && (!Array.isArray(sig[listKey]) || (sig[listKey] as unknown[]).length > 400)) {
+        return `Invalid activity signals.${listKey} list.`;
+      }
+    }
+    if (sig.dayOfWeek !== undefined && !isPlainObj(sig.dayOfWeek)) return 'Invalid activity signals.dayOfWeek map.';
+    if (sig.timeOfDay !== undefined && !isPlainObj(sig.timeOfDay)) return 'Invalid activity signals.timeOfDay map.';
+  }
+
+  if ('nova_exploration' in data && data.nova_exploration != null) {
+    const exp = data.nova_exploration;
+    if (!isPlainObj(exp)) return 'Invalid exploration state object.';
+    if (exp.discovered !== undefined && !isPlainObj(exp.discovered)) return 'Invalid exploration discovered map.';
+    for (const listKey of ['missions', 'completedDays', 'milestonesEarned'] as const) {
+      if (exp[listKey] !== undefined && (!Array.isArray(exp[listKey]) || (exp[listKey] as unknown[]).length > 400)) {
+        return `Invalid exploration.${listKey} list.`;
+      }
+    }
+  }
+
+  if ('nova_streak_guard' in data && data.nova_streak_guard != null) {
+    const sg = data.nova_streak_guard;
+    if (!isPlainObj(sg)) return 'Invalid streak guard object.';
+    for (const numKey of ['tokensAwarded', 'repairTokens', 'tokensUsed', 'shieldSaves', 'repairSaves'] as const) {
+      if (sg[numKey] !== undefined && (typeof sg[numKey] !== 'number' || !Number.isFinite(sg[numKey]))) {
+        return `Invalid streak guard field "${numKey}".`;
+      }
+    }
+    if (sg.rescueLog !== undefined && (!Array.isArray(sg.rescueLog) || sg.rescueLog.length > 100)) {
+      return 'Invalid streak guard rescueLog.';
+    }
   }
 
   if ('nova_freq' in data && data.nova_freq != null && !isPlainObj(data.nova_freq)) {
@@ -1864,6 +1902,9 @@ export interface ExperimentalPrefs {
   bigStorageMode?: boolean;       // keep heavy media & study datasets inside IndexedDB only
   booksSummaryPoints?: boolean;   // render book summaries as scannable bullet points
   countryAtlasFull?: boolean;     // full 195-country atlas with capitals & flags
+  novaMascot?: boolean;           // NOVA mascot face companion (mood engine + daily check-in)
+  streakRescue?: boolean;         // proactive Repair Token rescue for missed streak days
+  discoveryMissions?: boolean;    // daily "explore every part of NOVA" discovery missions
 }
 
 export const DEFAULT_EXPERIMENTAL: ExperimentalPrefs = {
@@ -1911,6 +1952,9 @@ export const DEFAULT_EXPERIMENTAL: ExperimentalPrefs = {
   bigStorageMode: true,
   booksSummaryPoints: true,
   countryAtlasFull: true,
+  novaMascot: true,
+  streakRescue: true,
+  discoveryMissions: true,
 };
 
 export interface NovaSettings {

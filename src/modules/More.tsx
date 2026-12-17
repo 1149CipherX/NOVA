@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Search, Grid3X3, Library, Sparkles, Gamepad2, Target, Wrench, X } from 'lucide-react';
+import { BookOpen, Compass, Search, Grid3X3, Library, Sparkles, Gamepad2, Target, Wrench, X } from 'lucide-react';
 import { ENTERTAINMENT_MODULE_IDS, GROUPS, MODULES, NOVA_PILLARS, PURPOSE_GROUPS, STUDY_MODULE_IDS, TOOLS_MODULE_IDS, isModuleAllowedInMode, moduleById, modulePillar, resolvedModeSet, type NovaPillarId } from '@/modules/registry';
 import { SUBJECTS } from '@/data/subjects/study';
+import { getExplorationCoverage } from '@/lib/activityBrain';
 import { getSettings, saveSettings } from '@/lib/storage';
+import { NovaMascot } from '@/components/NovaMascot';
 import { Btn, ModuleShell, Section, type ModuleProps } from '@/components/ui';
 
 const STUDY_SECTIONS: { title: string; ids: string[] }[] = [
@@ -39,6 +41,7 @@ export default function More({ onBack, onNavigate, target }: ModuleProps) {
     if (target === 'core' || target === 'academy' || target === 'universe') setPillar(target);
   }, [target]);
   const [settings, setSettings] = useState(getSettings);
+  const [onlyNew, setOnlyNew] = useState(false);
   useEffect(() => {
     const sync = () => setSettings(getSettings());
     window.addEventListener('nova:settings', sync);
@@ -46,15 +49,18 @@ export default function More({ onBack, onNavigate, target }: ModuleProps) {
   }, []);
 
   const mode = settings.contentMode;
+  const coverage = useMemo(() => getExplorationCoverage(mode, settings), [mode, settings]);
+  const unexploredIds = useMemo(() => new Set(coverage.unexplored.map(u => u.id)), [coverage]);
   const term = query.trim().toLowerCase();
   const filtered = useMemo(
     () => MODULES.filter(m =>
       m.id !== 'home' && m.id !== 'more' &&
       isModuleAllowedInMode(m.id, mode, settings) &&
       (pillar === 'all' || modulePillar(m.id) === pillar) &&
+      (!onlyNew || unexploredIds.has(m.id)) &&
       (!term || `${m.name} ${m.desc} ${m.group}`.toLowerCase().includes(term)),
     ),
-    [term, mode, pillar, settings],
+    [term, mode, pillar, settings, onlyNew, unexploredIds],
   );
   const customExtraIds = (sections: { ids: string[] }[]) => {
     const listed = new Set(sections.flatMap(s => s.ids));
@@ -270,7 +276,37 @@ export default function More({ onBack, onNavigate, target }: ModuleProps) {
 
   // Mode 1: All (default) — Complete directory organized by NOVA Core / Academy / Universe + groups
   const activePillarMeta = pillar === 'all' ? null : NOVA_PILLARS.find(p => p.id === pillar);
+  const nextUnexplored = coverage.unexplored[0];
   return <ModuleShell title={activePillarMeta ? activePillarMeta.name : 'More'} sub={activePillarMeta ? activePillarMeta.desc : 'NOVA Core · NOVA Academy · NOVA Universe'} onBack={onBack} icon={<Grid3X3 size={18} />}>
+    <div className="bento mb-2.5 flex flex-wrap items-center justify-between gap-2 px-3 py-2" data-testid="more-exploration-bar">
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1 text-[10px] font-bold text-[var(--accent-2)]">
+          <Compass size={12} /> Explored {coverage.visitedCount}/{coverage.total} sections ({coverage.pct}%)
+        </p>
+        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
+          <div className="grad h-full rounded-full" style={{ width: `${Math.max(2, coverage.pct)}%` }} />
+        </div>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-pressed={onlyNew}
+          onClick={() => setOnlyNew(v => !v)}
+          className={`rounded-lg border px-2 py-1 text-[9px] font-bold ${onlyNew ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]'}`}
+        >
+          New only ({coverage.unexplored.length})
+        </button>
+        {nextUnexplored && (
+          <button
+            type="button"
+            onClick={() => onNavigate(nextUnexplored.id)}
+            className="grad rounded-lg px-2 py-1 text-[9px] font-bold text-white"
+          >
+            Try next
+          </button>
+        )}
+      </div>
+    </div>
     <div className="mb-2.5 flex gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="NOVA Pillars">
       <button type="button" onClick={() => setPillar('all')} className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-[10px] font-bold ${pillar === 'all' ? 'grad border-transparent text-white' : 'bento border-white/10 text-[var(--muted)]'}`}>
         All Modules
@@ -282,7 +318,7 @@ export default function More({ onBack, onNavigate, target }: ModuleProps) {
       ))}
     </div>
     <div className="relative mb-3"><Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search modules…" aria-label="Search modules" className="field pl-9 pr-9" />{query && <button type="button" onClick={() => setQuery('')} aria-label="Clear search" className="absolute right-2.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center text-[var(--muted)]"><X size={14} /></button>}</div>
-    {GROUPS.map(group => { const items = filtered.filter(m => m.group === group); if (!items.length) return null; const badge = GROUP_COLORS[group] ?? 'bg-white/10 text-[var(--accent-2)] border-white/10'; return <section key={group} className="mb-4"><h2 className="micro mb-2 flex items-center gap-1.5">{group} <span className="rounded-full bg-white/[.06] px-1.5 py-0.5 text-[8px] font-bold">{items.length}</span></h2><div className="grid grid-cols-2 gap-2">{items.map(m => <button key={m.id} onClick={()=>onNavigate(m.id)} className="bento bento-tile flex min-h-[68px] items-center gap-2.5 p-3 text-left"><span className={`nova-cat-badge grid h-9 w-9 shrink-0 place-items-center rounded-xl border ${badge}`}><m.icon size={17}/></span><span className="min-w-0"><span className="block truncate text-[11px] font-semibold">{m.name}</span><span className="mt-0.5 block line-clamp-2 text-[9px] leading-snug text-[var(--muted)]">{m.desc}</span></span></button>)}</div></section>; })}
-    {!filtered.length && <p className="bento p-4 text-center text-[11px] text-[var(--muted)]">No modules match that search.</p>}
+    {GROUPS.map(group => { const items = filtered.filter(m => m.group === group); if (!items.length) return null; const badge = GROUP_COLORS[group] ?? 'bg-white/10 text-[var(--accent-2)] border-white/10'; return <section key={group} className="mb-4"><h2 className="micro mb-2 flex items-center gap-1.5">{group} <span className="rounded-full bg-white/[.06] px-1.5 py-0.5 text-[8px] font-bold">{items.length}</span></h2><div className="grid grid-cols-2 gap-2">{items.map(m => <button key={m.id} onClick={()=>onNavigate(m.id)} className="bento bento-tile flex min-h-[68px] items-center gap-2.5 p-3 text-left"><span className={`nova-cat-badge grid h-9 w-9 shrink-0 place-items-center rounded-xl border ${badge}`}><m.icon size={17}/></span><span className="min-w-0 flex-1"><span className="flex items-center gap-1"><span className="block truncate text-[11px] font-semibold">{m.name}</span>{unexploredIds.has(m.id) && <span className="shrink-0 rounded-full bg-[var(--accent)]/20 px-1.5 py-0.5 text-[7.5px] font-bold text-[var(--accent-2)]">New</span>}</span><span className="mt-0.5 block line-clamp-2 text-[9px] leading-snug text-[var(--muted)]">{m.desc}</span></span></button>)}</div></section>; })}
+    {!filtered.length && <div className="bento p-4 text-center"><NovaMascot emotion="thinking" size={44} className="mx-auto mb-1" /><p className="text-[11px] text-[var(--muted)]">No modules match that filter.</p></div>}
   </ModuleShell>;
 }

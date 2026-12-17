@@ -6,6 +6,7 @@ import { saveAvatarFromFile, useAvatarUrl } from '@/lib/profile';
 import { Btn, Slider, Toggle, useLocalState } from '@/components/ui';
 import { cn } from '@/utils/cn';
 import { toast } from '@/lib/utils';
+import { NovaMascot } from '@/components/NovaMascot';
 
 const QUICK_THEMES = ['nebula', 'obsidian', 'crimson', 'daylight', 'mint', 'lavender'];
 const TOPIC_ICONS: Record<InterestTopicId, typeof Sparkles> = {
@@ -50,7 +51,7 @@ export function OnboardingCard({
     });
     lsSet('nova_onboarding_done', true);
     setInterestPersonalization(interestProf.enabled);
-    toast(`Welcome, ${cleanName}!`, { body: 'Our team saved your profile, interests & countdown locally.' });
+    toast(`Welcome, ${cleanName}!`, { body: 'Our team saved your profile, interests & countdown locally.', mascot: 'excited' });
     onDone();
     if (openAfter) onNavigate(openAfter[0], openAfter[1]);
   };
@@ -59,12 +60,13 @@ export function OnboardingCard({
     <section aria-label="First-time setup wizard" className="bento-hero anim-rise mb-3 p-3.5">
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="grad grid h-7 w-7 place-items-center rounded-lg text-white shadow"><Sparkles size={14} /></span>
+          <NovaMascot emotion={step === 1 ? 'welcome' : step === 2 ? 'thinking' : 'confident'} size={46} force className="shrink-0" />
           <div>
             <p className="micro text-[var(--accent-2)]">New to NOVA · Step {step} of 3</p>
             <h2 className="text-[14px] font-bold leading-tight">
               {step === 1 ? 'Set up your profile & photo' : step === 2 ? 'Important dates & study goal' : 'Choose theme & device lock'}
             </h2>
+            <p className="text-[9.5px] leading-snug text-[var(--muted)]">Hi, I’m NOVA — I’ll learn your rhythm, protect your streak & keep every section within reach.</p>
           </div>
         </div>
         <button

@@ -1074,6 +1074,25 @@ try {
   const topLeftPuzzleCell = await page.locator('[role="gridcell"]').first().getAttribute('aria-label');
   assert.ok(topLeftPuzzleCell?.startsWith('a8'), `Expected unflipped White-to-move custom position #1 (top-left a8), got ${topLeftPuzzleCell}`);
 
+  // NOVA Mascot Companion Card (10 stickers tray, live battery reaction, 7-day rhythm, More hub exploration)
+  await page.evaluate(() => { location.hash = 'home'; });
+  const card = page.locator('[data-testid="nova-companion-card"]');
+  await card.waitFor({ timeout: 4000 });
+  await card.getByRole('button', { name: /10 moods/i }).click();
+  const tray = page.locator('[data-testid="mascot-mood-tray"]');
+  await tray.waitFor({ timeout: 3000 });
+  assert.equal(await tray.locator('img').count(), 10, 'Expected all 10 mascot stickers inside mood tray');
+  // Emit a live low-battery event and verify companion card reacts with Sleeping / Micro Sprint
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('nova:battery', { detail: { supported: true, levelPct: 16, charging: false } }));
+  });
+  await card.getByText(/Micro Sprint/i).waitFor({ timeout: 3000 });
+  assert.ok(/Repair tokens/i.test(await card.innerText()), 'Expected Repair tokens indicator on companion card');
+  // Verify More hub surfaces Unexplored coverage & New badges
+  await page.evaluate(() => { location.hash = 'more'; });
+  await page.locator('[data-testid="more-exploration-bar"]').waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /New only/i }).waitFor({ timeout: 3000 });
+
   assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);
   console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, Exam Season Modes & Web Search, KaTeX math rendering & YT audio-only playlists, notification media controls, .ics alarms & Study visuals verified.`);
 } finally {

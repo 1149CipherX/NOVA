@@ -1,5 +1,10 @@
-import { useMemo } from 'react';
-import { Atom, BarChart3, Bell, BookOpen, CalendarClock, Check, Circle, Clock, Code2, Globe, ListTodo, MoonStar, ShieldCheck, Sigma, TrendingUp, VolumeX, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Atom, BarChart3, BatteryCharging, Bell, BookOpen, CalendarClock, Check, Circle, Clock, Code2, Compass, Globe, ListTodo, MoonStar, RotateCcw, ShieldCheck, Sigma, Sparkles, TrendingUp, VolumeX, X } from 'lucide-react';
+import { formatHourLabel, getExplorationState, getRetentionSnapshot, resetActivitySignals, resetExploration } from '@/lib/activityBrain';
+import { getMascotMood, type MascotEmotion } from '@/lib/mascotEngine';
+import { getStreakGuardState } from '@/lib/novaEngine';
+import { MascotMoodChip, MascotMoodTray, NovaMascot } from '@/components/NovaMascot';
+import { openAppLink } from '@/lib/appLinks';
 import { addReminder, getReminders } from '@/lib/reminders';
 import { computeUsageInsights, formatDurationShort, getAdaptiveActiveHours, getDailyUsageSeries, resetUsageHistory } from '@/lib/usageTracker';
 import { getInterestSnapshot, INTEREST_TOPICS, removeInterestKeyword, resetInterestProfile, setInterestPersonalization, setInterestSource, toggleMutedTopic, type InterestTopicId } from '@/lib/interestEngine';
@@ -29,7 +34,20 @@ export function ActivityHub() {
   const [savedIds] = useLocalState<string[]>(SAVED_KEY, []);
   useLocalState('nova_interest_profile', {});
   useLocalState('nova_usage_history', { modules: {}, daily: {} });
+  const [brainTick, setBrainTick] = useState(0);
+  const [showMoodTray, setShowMoodTray] = useState(false);
+  const [previewEmotion, setPreviewEmotion] = useState<MascotEmotion | null>(null);
+  useLocalState('nova_activity_signals', {});
+  useLocalState('nova_exploration', {});
+  useLocalState('nova_streak_guard', {});
   const usage = computeUsageInsights('all');
+  const retention = useMemo(() => getRetentionSnapshot('all'), [brainTick, usage.totalVisits, savedIds.length]);
+  const exploration = useMemo(() => getExplorationState(), [brainTick]);
+  const streakGuard = useMemo(() => getStreakGuardState(), [brainTick]);
+  const mascotMood = useMemo(() => {
+    try { return getMascotMood(); } catch { return null; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [brainTick]);
   const interestSnap = getInterestSnapshot([
     ...QUOTES.filter(q => savedIds.includes(q.id)).map(q => q.theme),
     ...FACTS.filter(f => savedIds.includes(f.id)).map(f => f.topic),
@@ -64,6 +82,205 @@ export function ActivityHub() {
       <div><p className="micro">PROJECT ACTIONS</p><b className="text-2xl">{openLife.length}</b><p className="text-[9px] text-[var(--muted)]">across projects</p></div>
       <div><p className="micro">REMINDERS</p><b className="text-2xl">{pendingReminders.length}</b><p className="text-[9px] text-[var(--muted)]">pending</p></div>
     </div>
+
+    {(() => {
+      const { patterns, coverage, mission, missionDoneToday, batteryPick } = retention;
+      const riskTone = patterns.risk === 'none' ? 'ok' : patterns.risk === 'watch' ? 'muted' : patterns.risk === 'at-risk' ? 'warn' : 'bad';
+      const riskLabel = patterns.risk === 'none' ? 'On track' : patterns.risk === 'watch' ? 'Check-in soon' : patterns.risk === 'at-risk' ? 'Streak at risk' : patterns.risk === 'critical' ? 'Come back now' : 'Lapsed — restart';
+      return (
+        <Section
+          title="LEARNED ACTIVITY BRAIN · RHYTHM & EXPLORATION"
+          right={
+            <div className="flex items-center gap-2">
+              <Chip tone="accent">{patterns.confidence}% signal</Chip>
+              <button
+                type="button"
+                onClick={() => { resetActivitySignals(); resetExploration(); setBrainTick(t => t + 1); toast('Learned activity & exploration reset'); }}
+                className="flex items-center gap-1 text-[9px] font-bold text-[var(--muted)] hover:text-[var(--bad)]"
+              >
+                <RotateCcw size={10} /> Reset
+              </button>
+            </div>
+          }
+        >
+          <div className="bento space-y-2.5 p-3" data-testid="activity-brain-panel">
+            {mascotMood && (
+              <>
+                <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[.03] p-2">
+                  <NovaMascot
+                    emotion={previewEmotion ?? mascotMood.emotion}
+                    size={52}
+                    className="shrink-0"
+                    onClick={() => setShowMoodTray(s => !s)}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-bold text-[var(--accent-2)]">{mascotMood.salutation}</span>
+                      <MascotMoodChip mood={mascotMood} />
+                      <button
+                        type="button"
+                        onClick={() => setShowMoodTray(s => !s)}
+                        className="rounded-full border border-white/10 bg-white/[.04] px-2 py-0.5 text-[8.5px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+                      >
+                        {showMoodTray ? 'Hide moods' : '10 moods'}
+                      </button>
+                    </div>
+                    <p className="mt-0.5 text-[10.5px] font-semibold leading-snug">{mascotMood.line}</p>
+                  </div>
+                </div>
+                {showMoodTray && (
+                  <MascotMoodTray mood={mascotMood} selected={previewEmotion} onSelect={setPreviewEmotion} />
+                )}
+              </>
+            )}
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                <p className="micro">Opens learned</p>
+                <p className="text-[14px] font-bold tabular">{patterns.totalOpens}</p>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                <p className="micro">Sessions</p>
+                <p className="text-[14px] font-bold tabular">{patterns.totalSessions}</p>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                <p className="micro">Avg session</p>
+                <p className="text-[14px] font-bold tabular">{patterns.avgSessionSeconds > 0 ? formatDurationShort(patterns.avgSessionSeconds) : '—'}</p>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                <p className="micro">Longest session</p>
+                <p className="text-[14px] font-bold tabular">{patterns.longestSessionSeconds > 0 ? formatDurationShort(patterns.longestSessionSeconds) : '—'}</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Chip tone={riskTone}>{riskLabel}</Chip>
+              <Chip>{patterns.daysSinceLastActive === 0 ? 'Active today' : `${patterns.daysSinceLastActive}d since last open`}</Chip>
+              <Chip tone="accent">{patterns.persona.label}</Chip>
+              {patterns.comebackHour !== null && <Chip>Comeback hour {formatHourLabel(patterns.comebackHour, 0)}</Chip>}
+            </div>
+            <p className="text-[9.5px] leading-snug text-[var(--muted)]">
+              {patterns.persona.note} <b className="text-[var(--ink)]">{patterns.nextBestWindow.label}</b>
+              {patterns.totalSessions === 0 && patterns.totalOpens === 0 ? ' · open NOVA a few times and your daily rhythm is learned automatically.' : ''}
+            </p>
+            <div className="grid gap-1.5 sm:grid-cols-2">
+              <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                <p className="micro mb-1">Top active hours</p>
+                <div className="flex flex-wrap gap-1">
+                  {patterns.topHours.length ? patterns.topHours.map(h => (
+                    <span key={h.hour} className="rounded-full border border-white/10 px-2 py-0.5 text-[9px] font-semibold text-[var(--accent-2)]">{h.label}</span>
+                  )) : <span className="text-[9.5px] text-[var(--muted)]">Still mapping your hours…</span>}
+                </div>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                <p className="micro mb-1">Strongest days</p>
+                <div className="flex flex-wrap gap-1">
+                  {patterns.topDays.length ? patterns.topDays.map(d => (
+                    <span key={d.dow} className="rounded-full border border-white/10 px-2 py-0.5 text-[9px] font-semibold">{d.label} · {d.opens}×</span>
+                  )) : <span className="text-[9.5px] text-[var(--muted)]">Your weekly pattern appears here.</span>}
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[.03] px-2.5 py-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[9px] font-bold text-[var(--muted)]">7-day check-ins</span>
+                <div className="flex items-center gap-1">
+                  {patterns.weekRhythm.map(day => (
+                    <span
+                      key={day.day}
+                      title={day.day}
+                      className={`grid h-5 w-5 place-items-center rounded-full text-[8px] font-bold ${
+                        day.active
+                          ? 'grad text-white shadow-sm'
+                          : day.isToday
+                            ? 'border border-[var(--accent-2)]/60 text-[var(--accent-2)]'
+                            : 'border border-white/10 text-[var(--muted)] opacity-60'
+                      }`}
+                    >
+                      {day.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <span className="text-[9px] font-semibold text-[var(--accent-2)]">
+                Repair tokens: {streakGuard.repairTokens}/2 · saves: {streakGuard.shieldSaves + streakGuard.repairSaves}
+              </span>
+            </div>
+            <div className="flex items-start justify-between gap-2 rounded-lg border border-white/10 bg-white/[.03] p-2">
+              <div className="flex min-w-0 items-start gap-1.5">
+                <BatteryCharging size={13} className="mt-0.5 shrink-0 text-[var(--ok)]" />
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold">{patterns.batteryInsight}</p>
+                  <p className="text-[9px] text-[var(--muted)]">
+                    {patterns.lastBattery ? `Last sample ${patterns.lastBattery.pct}%${patterns.lastBattery.charging ? ' · charging' : ''}` : 'Battery not sampled on this device yet'}
+                    {patterns.avgBatteryPct !== null ? ` · avg ${patterns.avgBatteryPct}%` : ''}
+                    {' · '}{patterns.lowBatteryOpens} low-battery session{patterns.lowBatteryOpens === 1 ? '' : 's'}
+                  </p>
+                  <p className="mt-0.5 text-[9px] font-semibold text-[var(--accent-2)]">
+                    Suggested ({batteryPick.modeLabel}): {batteryPick.name} · {batteryPick.minutes}m
+                  </p>
+                </div>
+              </div>
+              <Btn small variant="soft" onClick={() => openAppLink(batteryPick.moduleId)}>Open</Btn>
+            </div>
+            <div className="border-t border-white/[.06] pt-2">
+              <div className="mb-1 flex items-center justify-between text-[10px]">
+                <span className="flex items-center gap-1 font-semibold text-[var(--accent-2)]"><Compass size={12} /> Exploration coverage · {coverage.visitedCount}/{coverage.total} sections</span>
+                <span className="font-bold tabular">{coverage.pct}%</span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={coverage.pct} aria-label="Exploration coverage">
+                <div className="grad h-full rounded-full" style={{ width: `${Math.max(2, coverage.pct)}%` }} />
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                {Object.values(coverage.byPillar).map(p => (
+                  <div key={p.name} className="min-w-0">
+                    <div className="flex items-center justify-between text-[9px]">
+                      <span className="truncate font-semibold" style={{ color: p.accent }}>{p.shortName}</span>
+                      <span className="text-[var(--muted)] tabular">{p.visited}/{p.total}</span>
+                    </div>
+                    <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-white/10">
+                      <div className="h-full rounded-full" style={{ width: `${p.pct}%`, background: p.accent }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 rounded-xl border border-white/10 bg-white/[.03] p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--accent-2)]"><Sparkles size={11} /> Today’s Discovery Mission · +{mission.xp} XP</span>
+                  {missionDoneToday ? <Chip tone="ok">Completed</Chip> : <Chip>{mission.pillarName}</Chip>}
+                </div>
+                {missionDoneToday ? (
+                  <p className="mt-1 text-[10px] text-[var(--muted)]">Cleared <b className="text-[var(--ink)]">{mission.name}</b> — {mission.reason}</p>
+                ) : (
+                  <>
+                    <p className="mt-1 text-[11px] font-bold">{mission.name}</p>
+                    <p className="text-[9.5px] leading-snug text-[var(--muted)]">{mission.reason}</p>
+                    <Btn small variant="grad" className="mt-1.5" onClick={() => openAppLink(mission.moduleId)}>Open {mission.name}</Btn>
+                  </>
+                )}
+                <p className="mt-1.5 text-[9px] text-[var(--muted)]">Lifetime missions cleared: <b className="text-[var(--ink)]">{exploration.totalMissions}</b> · active days: <b className="text-[var(--ink)]">{exploration.completedDays.length}</b></p>
+              </div>
+              {coverage.unexplored.length > 0 && (
+                <div className="mt-2">
+                  <p className="micro mb-1">Unexplored sections ({coverage.unexplored.length})</p>
+                  <div className="flex flex-wrap gap-1">
+                    {coverage.unexplored.slice(0, 8).map(u => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => openAppLink(u.id)}
+                        className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[8.5px] font-semibold"
+                        style={{ borderColor: `${u.accent}55`, color: u.accent }}
+                      >
+                        {u.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </Section>
+      );
+    })()}
 
     <Section title="STUDY PLANNER · OPEN TASKS" right={<Chip tone={dueStudy.length ? 'warn' : 'muted'}>{dueStudy.length} due</Chip>}>
       <div className="space-y-2">

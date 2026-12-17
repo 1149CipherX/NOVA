@@ -69,7 +69,7 @@ export function addXp(amount: number, source: string) {
   if (levelOf(total) > levelOf(before)) {
     window.dispatchEvent(new CustomEvent('nova:confetti'));
     window.dispatchEvent(new CustomEvent('nova:toast', {
-      detail: { title: `Level ${levelOf(total)} reached`, body: `${total.toLocaleString()} XP total. Quietly, steadily earned.`, urgency: 'hard' },
+      detail: { title: `Level ${levelOf(total)} reached`, body: `${total.toLocaleString()} XP total. Quietly, steadily earned.`, urgency: 'hard', mascot: 'excited' },
     }));
   }
 }

@@ -16,6 +16,7 @@ import { checkExamLifecycleAlerts } from '@/lib/examModes';
 import { bootLiveEarth, bootWorldDesk } from '@/lib/online';
 import { hideNativeSplash, registerNativeBackButtonBridge, registerNativeLifecycleBridge, setKeepAwakeNative, setPrivacyScreenNative, syncNativeSystemBars } from '@/lib/androidBridge';
 import { markModuleVisit, recordModuleSeconds } from '@/lib/usageTracker';
+import { noteModuleVisitForBrain, recordAppOpen, recordBatterySample, recordSessionEnd } from '@/lib/activityBrain';
 import { isNovaModuleTarget, onNovaEvent } from '@/lib/events';
 import { parseAppLink } from '@/lib/appLinks';
 import { PURPOSE_CHANGED_EVENT } from '@/lib/purposeVault';
@@ -219,6 +220,18 @@ export default function App() {
   const pendingScrollRef = useRef<number | null>(null);
   const routeRef = useRef(route);
   routeRef.current = route;
+  const sessionStartRef = useRef<number>(Date.now());
+  const sessionModulesRef = useRef<Set<string>>(new Set());
+  const flushActivitySession = useCallback(() => {
+    const now = Date.now();
+    const elapsed = Math.round((now - sessionStartRef.current) / 1000);
+    sessionStartRef.current = now;
+    const mods = [...sessionModulesRef.current];
+    sessionModulesRef.current.clear();
+    if (elapsed >= 5) {
+      try { recordSessionEnd(elapsed, mods); } catch { /* activity learning optional */ }
+    }
+  }, []);
   const guardHash = useRef<string | null>(null);
   const setHashSilently = (id: string, target?: string) => {
     const h = '#' + id + (target ? '/' + encodeURIComponent(target) : '');
@@ -332,6 +345,16 @@ export default function App() {
     setSubjectFileBackupHooks({ exportFiles: exportSubjectFileBlobs, importFiles: importSubjectFileBlobs });
     setMediaBackupHooks({ exportMedia: exportMediaForBackup, importMedia: importMediaFromBackup });
     void initIdbDatasetLayer();
+    // Activity brain: record the app open at boot and mirror every battery sample
+    // published by the reminder/event-trigger monitors (native + Battery Status API).
+    try { recordAppOpen('boot'); } catch { /* activity learning optional */ }
+    const onBatterySample = (e: Event) => {
+      const d = (e as CustomEvent).detail as { levelPct?: number | null; charging?: boolean | null } | undefined;
+      if (d && typeof d.levelPct === 'number' && d.levelPct >= 0 && d.levelPct <= 100) {
+        try { recordBatterySample(d.levelPct, !!d.charging); } catch { /* optional */ }
+      }
+    };
+    window.addEventListener('nova:battery', onBatterySample);
     // Defer non-critical background startup work until after initial paint
     const deferBg = () => {
       try { hydrateReminderEngine(); } catch { /* engine optional */ }
@@ -356,7 +379,7 @@ export default function App() {
       pendingInvalidDeepLink = null;
       location.hash = 'home';
       window.dispatchEvent(new CustomEvent('nova:toast', {
-        detail: { title: 'Link recovered to Home', body: `“${broken}” is unavailable or moved — opened Home safely.` },
+        detail: { title: 'Link recovered to Home', body: `“${broken}” is unavailable or moved — opened Home safely.`, mascot: 'confused' },
       }));
     }
     const syncFromHash = () => {
@@ -370,7 +393,7 @@ export default function App() {
         location.hash = 'home';
         setRoute({ id: 'home', nonce: uid() });
         window.dispatchEvent(new CustomEvent('nova:toast', {
-          detail: { title: 'Deep link recovered', body: `“${parsed.invalidSlug}” was not found — returned to Home.` },
+          detail: { title: 'Deep link recovered', body: `“${parsed.invalidSlug}” was not found — returned to Home.`, mascot: 'confused' },
         }));
         return;
       }
@@ -409,7 +432,7 @@ export default function App() {
     window.addEventListener('nova:back', onNativeBack);
     const onGlobalErr = (msg: string) => {
       window.dispatchEvent(new CustomEvent('nova:toast', {
-        detail: { title: 'Prevented unhandled error', body: msg.slice(0, 120), moduleId: 'settings', target: 'backup' },
+        detail: { title: 'Prevented unhandled error', body: msg.slice(0, 120), moduleId: 'settings', target: 'backup', mascot: 'confused' },
       }));
     };
     const onWinErr = (e: ErrorEvent) => { if (e.message) onGlobalErr(e.message); };
@@ -426,6 +449,7 @@ export default function App() {
       window.removeEventListener('nova:back', onNativeBack);
       window.removeEventListener('error', onWinErr);
       window.removeEventListener('unhandledrejection', onRej);
+      window.removeEventListener('nova:battery', onBatterySample);
       window.removeEventListener(PURPOSE_CHANGED_EVENT, onPurposeChanged);
       offCapBack();
       offOpen();
@@ -457,25 +481,36 @@ export default function App() {
     const onLockNow = () => { if (getAppLock().enabled) setLocked(true); };
     const handleBackground = () => {
       void flushPendingIdbWrites();
+      flushActivitySession();
       const cfg = getAppLock();
       if (cfg.enabled && cfg.autoLockOnHide) setLocked(true);
     };
     const onVisLock = () => {
-      if (document.visibilityState === 'hidden') handleBackground();
+      if (document.visibilityState === 'hidden') {
+        handleBackground();
+      } else {
+        sessionStartRef.current = Date.now();
+        try { recordAppOpen('return'); } catch { /* activity learning optional */ }
+      }
     };
     const offAppState = registerNativeLifecycleBridge(handleBackground);
+    const sessionTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') flushActivitySession();
+    }, 5 * 60 * 1000);
     window.addEventListener('nova:settings', sync);
     window.addEventListener('nova:lock-now', onLockNow);
     window.addEventListener('pagehide', handleBackground);
     document.addEventListener('visibilitychange', onVisLock);
     return () => {
       offAppState();
+      window.clearInterval(sessionTimer);
       window.removeEventListener('nova:settings', sync);
       window.removeEventListener('nova:lock-now', onLockNow);
       window.removeEventListener('pagehide', handleBackground);
       document.removeEventListener('visibilitychange', onVisLock);
+      flushActivitySession();
     };
-  }, []);
+  }, [flushActivitySession]);
   useEffect(() => {
     const guard = locked || !!settingsState.experimental?.privacyScreenGuard || !!settingsState.purposeLock;
     setPrivacyScreenNative(guard);
@@ -502,7 +537,10 @@ export default function App() {
 
   useEffect(() => {
     if (!routeAllowed) return;
+    // Evaluate discovery mission before markModuleVisit marks the module visited in usageTracker.
+    try { noteModuleVisitForBrain(route.id); } catch { /* exploration learning optional */ }
     markModuleVisit(route.id);
+    sessionModulesRef.current.add(route.id);
     const id = window.setInterval(() => {
       if (document.visibilityState === 'visible') recordModuleSeconds(route.id, 5);
     }, 5000);

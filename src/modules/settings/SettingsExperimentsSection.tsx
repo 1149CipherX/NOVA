@@ -56,7 +56,7 @@ export function SettingsExperimentsSection({
       defaultOpen={defaultOpen}
     >
       <p className="mb-2.5 text-[10px] leading-relaxed text-[var(--muted)]">
-        Opt-in experimental workflow upgrades &amp; Android app integrations. All 44 toggles run locally with zero network overhead.
+        Opt-in experimental workflow upgrades &amp; Android app integrations. All 47 toggles run locally with zero network overhead.
       </p>
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -379,6 +379,27 @@ export function SettingsExperimentsSection({
               <span className="text-[9.5px] text-[var(--muted)]">Adds the complete 195-country atlas tab with capitals, continents and flags</span>
             </div>
             <Toggle checked={exp.countryAtlasFull !== false} onChange={v => updateExp({ countryAtlasFull: v })} label="Full Country Atlas" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Sparkles size={12} className="text-[var(--accent-2)]" /> NOVA Mascot Companion</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Living mascot face that reacts to your streak, time of day, battery, rewards &amp; learned rhythm</span>
+            </div>
+            <Toggle checked={exp.novaMascot !== false} onChange={v => updateExp({ novaMascot: v })} label="NOVA Mascot Companion" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><ShieldCheck size={12} className="text-[var(--accent-2)]" /> Proactive Streak Rescue (Repair Tokens)</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Earns a banked Repair Token every 7 streak days and auto-saves a missed day when the weekly shield is cooling down</span>
+            </div>
+            <Toggle checked={exp.streakRescue !== false} onChange={v => updateExp({ streakRescue: v })} label="Proactive Streak Rescue" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Compass size={12} className="text-[var(--accent-2)]" /> Daily Discovery Missions</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Suggests one unexplored section daily (+15 XP) so you use every part of NOVA</span>
+            </div>
+            <Toggle checked={exp.discoveryMissions !== false} onChange={v => updateExp({ discoveryMissions: v })} label="Daily Discovery Missions" />
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
             <div>
