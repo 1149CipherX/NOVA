@@ -46,6 +46,8 @@ export const ALL_LS_KEYS = [
   'nova_media_placeholders',
   // Activity brain (open/session/battery rhythm), exploration coverage/missions & streak guardian state
   'nova_activity_signals', 'nova_exploration', 'nova_streak_guard',
+  // User-centered daily pillar time plan & 7/day notification budget counter
+  'nova_user_plan', 'nova_notif_daily_counts',
 ] as const;
 
 export type IdbLifecycleState = 'healthy' | 'degraded' | 'blocked' | 'quota-exceeded' | 'unavailable';
@@ -550,6 +552,7 @@ export const BACKUP_EXCLUDED_KEYS = new Set<string>([
   'nova_live_earth_cache',
   'nova_pending_route',
   'nova_native_armed',
+  'nova_notif_daily_counts',
   'nova_prerestore_meta',
   'nova_idb_failed_writes',
 ]);
@@ -1005,6 +1008,17 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     }
     if (sg.rescueLog !== undefined && (!Array.isArray(sg.rescueLog) || sg.rescueLog.length > 100)) {
       return 'Invalid streak guard rescueLog.';
+    }
+  }
+
+  if ('nova_user_plan' in data && data.nova_user_plan != null) {
+    const up = data.nova_user_plan;
+    if (!isPlainObj(up)) return 'Invalid user daily plan object.';
+    if (up.totalMinutes !== undefined && (typeof up.totalMinutes !== 'number' || up.totalMinutes < 10 || up.totalMinutes > 720)) {
+      return 'Invalid user plan totalMinutes.';
+    }
+    if (up.dailyNotifCap !== undefined && (typeof up.dailyNotifCap !== 'number' || up.dailyNotifCap < 1 || up.dailyNotifCap > 7)) {
+      return 'Invalid user plan dailyNotifCap.';
     }
   }
 

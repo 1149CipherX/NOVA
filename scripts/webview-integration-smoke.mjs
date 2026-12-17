@@ -85,6 +85,11 @@ try {
   await page.getByLabel('Your name').fill('Sami Khan');
   await page.getByRole('button', { name: /Next: Exam Date/i }).click();
   await page.getByLabel('Onboarding exam date').fill('2027-06-12');
+  const allocator = page.locator('[data-testid="onboarding-time-allocator"]');
+  await allocator.waitFor({ timeout: 3000 });
+  await allocator.getByRole('button', { name: /Exam Heavy/i }).click();
+  await allocator.getByRole('button', { name: /Coding/i }).first().click();
+  await allocator.getByRole('button', { name: /Chess/i }).first().click();
   await page.getByRole('button', { name: /Next: Theme/i }).click();
   await page.getByText(/See quotes, facts & alerts by your interests\?/i).waitFor({ timeout: 3000 });
   await page.getByRole('button', { name: /Physics & Space/i }).click();
@@ -1103,6 +1108,14 @@ try {
   await page.evaluate(() => { location.hash = 'more'; });
   await page.locator('[data-testid="more-exploration-bar"]').waitFor({ timeout: 4000 });
   await page.getByRole('button', { name: /New only/i }).waitFor({ timeout: 3000 });
+
+  // Verify Situational App Icon + Calculated Daily Flow + Calculated Quiz/Concepts/Feed on Home
+  await page.evaluate(() => { location.hash = 'home'; });
+  await page.locator('[data-testid="home-situational-icon"]').waitFor({ timeout: 4000 });
+  await page.locator('[data-testid="home-calculated-hub"]').waitFor({ timeout: 4000 });
+  await page.locator('[data-testid="home-calculated-quiz-btn"]').click();
+  await page.waitForFunction(() => location.hash.includes('quickquiz/calculated'), null, { timeout: 4000 });
+  await page.getByText(/Calculated/i).first().waitFor({ timeout: 4000 });
 
   assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);
   console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, Exam Season Modes & Web Search, KaTeX math rendering & YT audio-only playlists, notification media controls, .ics alarms & Study visuals verified.`);

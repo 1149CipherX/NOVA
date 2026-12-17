@@ -17,6 +17,13 @@ import { getStreakSaverAction, pickNovaChallenge, previewProactiveStreakGuard } 
 import { getRetentionSnapshot } from '@/lib/activityBrain';
 import { enableProactiveRetentionAlerts, getSmartNudgePrefs } from '@/lib/reminders';
 import { getMascotMood, type MascotEmotion } from '@/lib/mascotEngine';
+import {
+  buildCalculatedDailyConcepts,
+  buildCalculatedDailyQuiz,
+  getCalculatedDailyFeed,
+  getCalculatedNavigationFlow,
+  getSituationalAppIcon,
+} from '@/lib/dailyCurator';
 import { MascotMoodChip, MascotMoodTray, NovaMascot } from '@/components/NovaMascot';
 import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 import { getStreak, todayXp } from '@/lib/xp';
@@ -84,6 +91,7 @@ export default function Home({ onNavigate }: ModuleProps) {
   const [previewEmotion, setPreviewEmotion] = useState<MascotEmotion | null>(null);
   const [brainTick, setBrainTick] = useState(0);
   const [nudgePrefsTick, setNudgePrefsTick] = useState(0);
+  const [userPlan] = useLocalState('nova_user_plan', null);
   useLocalState('nova_activity_signals', {});
   useLocalState('nova_exploration', {});
   useLocalState('nova_streak_guard', {});
@@ -162,6 +170,21 @@ export default function Home({ onNavigate }: ModuleProps) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings, total, last, showOnboarding, missionShift, brainTick, nudgePrefsTick]);
+
+  const curatorData = useMemo(() => {
+    try {
+      const now = new Date();
+      const flow = getCalculatedNavigationFlow(now, settings.contentMode, settings);
+      const feed = getCalculatedDailyFeed(now);
+      const quiz = buildCalculatedDailyQuiz(now, 6);
+      const concepts = buildCalculatedDailyConcepts(now, 3);
+      const appIcon = getSituationalAppIcon(now, 'home');
+      return { flow, feed, quiz, concepts, appIcon };
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings, total, last, showOnboarding, brainTick, userPlan]);
   const nextPath = useMemo(() => LEARNING_PATHS.find(path => !pathProgress[path.id]?.passed), [pathProgress]);
   const nextPathProgress = nextPath ? pathProgress[nextPath.id] : undefined;
   const nextStepIndex = nextPath ? nextPath.steps.findIndex((_, index) => !(nextPathProgress?.completedSteps ?? []).includes(index)) : -1;
@@ -690,6 +713,129 @@ export default function Home({ onNavigate }: ModuleProps) {
           </div>
         );
       })()}
+
+      {!settings.purposeLock && curatorData && (
+        <section className="space-y-3" data-testid="home-situational-curator">
+          <div
+            data-testid="home-situational-icon"
+            className="rounded-3xl p-4 sm:p-5 bg-white/[0.03] border border-white/[0.08] flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+          >
+            <div className="flex items-start gap-3.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => onNavigate(curatorData.appIcon.moduleId, curatorData.appIcon.target)}
+                title={curatorData.appIcon.reason}
+                style={{ background: curatorData.appIcon.gradient }}
+                className="w-16 h-16 shrink-0 rounded-2xl border border-white/20 shadow-lg flex flex-col items-center justify-center p-1 hover:scale-[1.03] transition"
+              >
+                <NovaMascot emotion={curatorData.appIcon.emotion} size={36} />
+                <span className="text-[9px] font-black uppercase tracking-wider text-white/95 leading-none mt-0.5 truncate max-w-full">
+                  {curatorData.appIcon.shortTag}
+                </span>
+              </button>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-400/25">
+                    App Icon · {curatorData.appIcon.label}
+                  </span>
+                  <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full bg-white/[0.06] text-slate-300">
+                    {curatorData.flow.nowSlotLabel}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm font-semibold text-white">
+                  {curatorData.flow.summary}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {curatorData.appIcon.reason}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 mt-2 text-[10px] font-bold text-slate-300">
+                  <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-400/20 text-cyan-200">
+                    Study {curatorData.flow.progress.study.doneMin}/{curatorData.flow.progress.study.targetMin}m
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-400/20 text-indigo-200">
+                    Learn {curatorData.flow.progress.learning.doneMin}/{curatorData.flow.progress.learning.targetMin}m
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-400/20 text-amber-200">
+                    Fun {curatorData.flow.progress.fun.doneMin}/{curatorData.flow.progress.fun.targetMin}m
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onNavigate(curatorData.flow.nextStep.moduleId, curatorData.flow.nextStep.target)}
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500/25 to-indigo-500/25 border border-cyan-400/35 text-xs font-bold text-cyan-100 hover:brightness-110 transition"
+              >
+                Follow Step →
+              </button>
+              <span className="text-[10px] text-slate-400 max-w-[220px] truncate">
+                {curatorData.flow.steps.length} calculated steps today
+              </span>
+            </div>
+          </div>
+
+          <div
+            data-testid="home-calculated-hub"
+            className="rounded-3xl p-4 sm:p-5 bg-white/[0.025] border border-white/[0.07] space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-widest text-indigo-300">
+                  Calculated For You · Quiz, Concepts & Feed
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {curatorData.quiz.focusSummary} · {curatorData.feed.basis}
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="home-calculated-quiz-btn"
+                onClick={() => onNavigate('quickquiz', 'calculated')}
+                className="px-3 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/35 text-xs font-bold text-indigo-100 hover:bg-indigo-500/30 transition"
+              >
+                Calculated Daily Quiz ({curatorData.quiz.questions.length}Q) →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {curatorData.concepts.map(c => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onNavigate(c.moduleId, c.target)}
+                  className="text-left rounded-2xl p-3 bg-white/[0.03] border border-white/[0.07] hover:border-cyan-400/35 transition"
+                >
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                    Concept · {c.subjectShort}
+                  </div>
+                  <div className="text-xs font-bold text-white mt-0.5 line-clamp-1">{c.title}</div>
+                  <div className="text-[11px] text-slate-300 mt-0.5 line-clamp-2">{c.rule}</div>
+                  <div className="text-[10px] text-slate-400 mt-1 line-clamp-1">{c.reason}</div>
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {curatorData.feed.items.map((item, idx) => (
+                <button
+                  key={`${item.kind}-${idx}-${item.moduleId}`}
+                  type="button"
+                  onClick={() => onNavigate(item.moduleId, item.target)}
+                  className="text-left rounded-2xl p-3 bg-white/[0.02] border border-white/[0.06] hover:border-amber-400/30 transition"
+                >
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    {item.kind}
+                  </div>
+                  <div className="text-xs font-bold text-white mt-0.5 line-clamp-1">{item.title}</div>
+                  <div className="text-[11px] text-slate-300 mt-0.5 line-clamp-2">{item.body}</div>
+                  <div className="text-[10px] text-slate-400 mt-1 line-clamp-1">{item.whyPicked}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {mode !== 'entertainment' && mode !== 'tools' && (isVisible('planner') || isVisible('lifeos') || isVisible('system')) && <DailyBriefing onNavigate={onNavigate} />}
 

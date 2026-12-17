@@ -6,21 +6,25 @@ import { SLO_CONCEPT_CHALLENGES } from '@/data/subjects/sloConceptChallenges';
 import { SUBJECTS, type Mcq } from '@/data/subjects/study';
 import { GK_MCQS } from '@/data/knowledge/generalKnowledge';
 import { syncMissedQuestionsToSrs } from '@/lib/studyIntelligence';
+import { buildCalculatedDailyQuiz } from '@/lib/dailyCurator';
 import { addXp } from '@/lib/xp';
 import { emitMascotEvent } from '@/lib/mascotEngine';
 import { cn, toast } from '@/lib/utils';
 
 interface Stats { best: Record<string, number>; plays: number }
-interface Q extends Mcq { subject: string; misconception?: string; conceptKey?: string }
+interface Q extends Mcq { subject: string; misconception?: string; conceptKey?: string; calculatedReason?: string }
 const LENGTHS = [5, 10, 15, 25, 40] as const;
 const shuffle = <T,>(a: T[]) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[b[i], b[j]] = [b[j], b[i]]; } return b; };
 
 export function QuickQuiz({ onBack, target }: ModuleProps) {
   const [stats, setStats] = useLocalState<Stats>('nova_quickquiz', { best: {}, plays: 0 });
-  const [bankMode, setBankMode] = useState<'subjects' | 'slo' | 'gk'>(target === 'slo' ? 'slo' : 'subjects');
+  const [bankMode, setBankMode] = useState<'subjects' | 'slo' | 'gk' | 'calculated'>(
+    target === 'calculated' ? 'calculated' : target === 'slo' ? 'slo' : 'subjects',
+  );
   const [scope, setScope] = useState('ALL');
   useEffect(() => {
-    if (target === 'slo') { setBankMode('slo'); setScope('ALL'); }
+    if (target === 'calculated') { setBankMode('calculated'); setScope('ALL'); }
+    else if (target === 'slo') { setBankMode('slo'); setScope('ALL'); }
   }, [target]);
   const [len, setLen] = useState<number>(10);
   const [qs, setQs] = useState<Q[]>([]);
@@ -30,7 +34,9 @@ export function QuickQuiz({ onBack, target }: ModuleProps) {
   const [missed, setMissed] = useState<Q[]>([]);
   const [phase, setPhase] = useState<'setup' | 'play' | 'result'>('setup');
 
+  const calculatedBundle = useMemo(() => buildCalculatedDailyQuiz(new Date(), 6), []);
   const pool = useMemo<Q[]>(() => {
+    if (bankMode === 'calculated') return calculatedBundle.questions;
     if (bankMode === 'gk') return GK_MCQS.map(m => ({ q: m.q, o: m.o, a: m.a, why: m.why, subject: m.cat }));
     if (bankMode === 'slo') {
       const dedicated = SLO_CONCEPT_CHALLENGES
@@ -48,7 +54,10 @@ export function QuickQuiz({ onBack, target }: ModuleProps) {
   }, [scope, bankMode]);
   const total = SUBJECTS.reduce((a, s) => a + s.mcqs.length, 0) + GK_MCQS.length;
 
-  const start = () => { setQs(shuffle(pool).slice(0, len)); setI(0); setPick(null); setScore(0); setMissed([]); setPhase('play'); };
+  const start = () => {
+    setQs(bankMode === 'calculated' ? pool : shuffle(pool).slice(0, len));
+    setI(0); setPick(null); setScore(0); setMissed([]); setPhase('play');
+  };
   const choose = (o: number) => {
     if (pick !== null) return;
     setPick(o);
@@ -89,11 +98,17 @@ export function QuickQuiz({ onBack, target }: ModuleProps) {
       {phase === 'setup' && (
         <div>
           <p className="micro mb-1.5">Quiz Bank</p>
-          <div className="mb-3 grid grid-cols-3 gap-1.5">
+          <div className="mb-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            <button type="button" onClick={() => { setBankMode('calculated'); setScope('ALL'); }} className={cn('min-h-9 rounded-lg border px-1 text-[10px] font-bold', bankMode === 'calculated' ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>Calculated ({calculatedBundle.questions.length}Q)</button>
             <button type="button" onClick={() => { setBankMode('subjects'); setScope('ALL'); }} className={cn('min-h-9 rounded-lg border px-1 text-[10px] font-bold', bankMode === 'subjects' ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>ICS Subjects</button>
             <button type="button" onClick={() => { setBankMode('slo'); setScope('ALL'); }} className={cn('min-h-9 rounded-lg border px-1 text-[10px] font-bold', bankMode === 'slo' ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>SLO Concepts</button>
             <button type="button" onClick={() => { setBankMode('gk'); setScope('GK'); }} className={cn('min-h-9 rounded-lg border px-1 text-[10px] font-bold', bankMode === 'gk' ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>GK ({GK_MCQS.length})</button>
           </div>
+          {bankMode === 'calculated' && (
+            <p className="mb-3 rounded-lg border border-[var(--accent-2)]/30 bg-[var(--accent)]/[.08] px-2.5 py-2 text-[10px] font-semibold text-[var(--accent-2)]">
+              {calculatedBundle.focusSummary} — curated strictly from your weak spots &amp; plan (zero randomness).
+            </p>
+          )}
           {(bankMode === 'subjects' || bankMode === 'slo') && (
             <>
               <p className="micro mb-1.5">Subject</p>
@@ -114,7 +129,10 @@ export function QuickQuiz({ onBack, target }: ModuleProps) {
       {phase === 'play' && cur && (
         <div>
           <Progress value={(i + (pick !== null ? 1 : 0)) / qs.length} className="mb-2" />
-          <p className="mb-2 text-[10.5px] text-[var(--muted)]">Question {i + 1} of {qs.length} · {cur.subject} · score {score}</p>
+          <p className="mb-2 text-[10.5px] text-[var(--muted)]">
+            Question {i + 1} of {qs.length} · {cur.subject} · score {score}
+            {cur.calculatedReason ? ` · ${cur.calculatedReason}` : ''}
+          </p>
           <p className="mb-3 text-[13px] font-semibold leading-snug" dir="auto"><MathText text={cur.q} /></p>
           <div className="space-y-1.5">
             {cur.o.map((o, oi) => {

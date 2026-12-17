@@ -5,6 +5,7 @@ import { detectAndroidCapabilities, getNativeBatteryInfo, subscribeNativeNetwork
 import { buildPersonalizedNudge, getInterestProfile, getInterestSnapshot } from './interestEngine';
 import { pickNovaChallenge, previewProactiveStreakGuard, resolveAdaptiveTopicTime, runProactiveStreakGuard, runStreakGuardianCheck } from './novaEngine';
 import { getDailyMission, getExplorationCoverage, getLearnedPatterns, getOptimalReturnTime, recordBatterySample } from './activityBrain';
+import { getUserDailyPlan, MAX_DAILY_NOTIFICATIONS, moduleCategory } from './dailyCurator';
 import { trackNotification } from './notifications';
 import { notificationRoute } from './appLinks';
 
@@ -495,11 +496,62 @@ export function removeEventTrigger(id: string): EventTriggerRule[] {
 
 const armedTriggers = new Set<string>(); // tracks rules already fired until reset by hysteresis
 
+const armNudgeCapKey = 'nova_notif_daily_counts';
+
+export function getDailyNotificationBudgetStatus(now = new Date()): { sentToday: number; cap: number; remaining: number } {
+  const plan = getUserDailyPlan();
+  const cap = Math.max(1, Math.min(MAX_DAILY_NOTIFICATIONS, plan.dailyNotifCap || MAX_DAILY_NOTIFICATIONS));
+  const counts = lsGet<Record<string, number>>(armNudgeCapKey, {});
+  const key = localDayKey(now);
+  const sentToday = Math.max(0, Number(counts?.[key]) || 0);
+  return { sentToday, cap, remaining: Math.max(0, cap - sentToday) };
+}
+
+function recordAutomatedNotifSent(now = new Date()): number {
+  const counts = lsGet<Record<string, number>>(armNudgeCapKey, {});
+  const key = localDayKey(now);
+  const nextCount = Math.max(0, Number(counts?.[key]) || 0) + 1;
+  const recentKeys = Object.keys({ ...counts, [key]: nextCount }).sort().slice(-14);
+  const trimmed: Record<string, number> = {};
+  for (const k of recentKeys) trimmed[k] = k === key ? nextCount : counts[k];
+  lsSet(armNudgeCapKey, trimmed);
+  return nextCount;
+}
+
+function smartTopicPriority(topic: SmartNudgeTopic, plan: ReturnType<typeof getUserDailyPlan>): number {
+  const baseMap: Record<string, number> = {
+    'streak-guard': 100,
+    'discovery-mission': 92,
+    'exam-datesheet': 88,
+    exam: 86,
+    personalized: 84,
+    challenge: 80,
+    srs: 76,
+    quiz: 74,
+    python: 72,
+    mathspeed: 70,
+    lingua: 68,
+    lifeos: 66,
+  };
+  let prio = baseMap[topic.id] ?? 60;
+  const cat = moduleCategory(topic.moduleId);
+  if (cat === 'study' && plan.studyPct >= 30) prio += 12;
+  if (cat === 'learning' && plan.learningPct >= 20) prio += 10;
+  if (cat === 'fun' && plan.funPct >= 15) prio += 8;
+  if (topic.id === 'python' && plan.learningFocus.includes('coding')) prio += 14;
+  if (topic.id === 'lingua' && plan.learningFocus.includes('languages')) prio += 14;
+  if (topic.id === 'cyber' && plan.learningFocus.includes('hacking')) prio += 14;
+  return prio;
+}
+
 function fireEventTrigger(rule: EventTriggerRule, actualLabel?: string): void {
   const title = actualLabel || rule.title;
   const mascot = rule.kind === 'battery_drop' ? 'surprised' : rule.kind === 'battery_charge' ? 'excited' : 'happy';
   toast(title, { body: rule.body, moduleId: rule.moduleId, target: rule.target, urgency: 'hard', mascot });
-  showWebOrSwNotification(title, rule.body, `nova-ev-${rule.id}`, rule.moduleId, rule.target);
+  if (getDailyNotificationBudgetStatus().remaining > 0) {
+    recordAutomatedNotifSent();
+    showWebOrSwNotification(title, rule.body, `nova-ev-${rule.id}`, rule.moduleId, rule.target);
+  }
   try {
     window.dispatchEvent(new CustomEvent('nova:event-trigger', { detail: { rule, title } }));
   } catch { /* ignore */ }
@@ -681,7 +733,10 @@ export function firePersonalizedInterestAlert(): ReturnType<typeof buildPersonal
   const nudge = buildPersonalizedNudge();
   rememberPendingRoute(nudge.moduleId, nudge.target);
   toast(nudge.title, { body: nudge.body, moduleId: nudge.moduleId, target: nudge.target, urgency: 'soft' });
-  showWebOrSwNotification(nudge.title, nudge.body, 'nova-interest-nudge', nudge.moduleId, nudge.target);
+  if (getDailyNotificationBudgetStatus().remaining > 0) {
+    recordAutomatedNotifSent();
+    showWebOrSwNotification(nudge.title, nudge.body, 'nova-interest-nudge', nudge.moduleId, nudge.target);
+  }
   return nudge;
 }
 
@@ -824,7 +879,7 @@ export function fireSampleSmartNudge(topicId?: string): SmartNudgeTopic {
   return topic;
 }
 
-function buildUpcomingSmartSlots(daysAhead = 4): {
+export function buildUpcomingSmartSlots(daysAhead = 4): {
   topicId: string;
   tag: string;
   capId: number;
@@ -835,8 +890,12 @@ function buildUpcomingSmartSlots(daysAhead = 4): {
   target?: string;
 }[] {
   const prefs = getSmartNudgePrefs();
+  const plan = getUserDailyPlan();
+  const capPerDay = Math.max(1, Math.min(MAX_DAILY_NOTIFICATIONS, plan.dailyNotifCap || MAX_DAILY_NOTIFICATIONS));
   const now = new Date();
-  const slots: { topicId: string; tag: string; capId: number; title: string; body: string; atMs: number; moduleId: string; target?: string }[] = [];
+  const todayStr = localDayKey(now);
+  const budget = getDailyNotificationBudgetStatus(now);
+  const rawSlots: { topicId: string; tag: string; capId: number; title: string; body: string; atMs: number; moduleId: string; target?: string; dayStr: string; prio: number }[] = [];
   for (let d = 0; d < daysAhead; d++) {
     for (let idx = 0; idx < SMART_NUDGE_TOPICS.length; idx++) {
       const topic = SMART_NUDGE_TOPICS[idx];
@@ -848,8 +907,9 @@ function buildUpcomingSmartSlots(daysAhead = 4): {
       if (fireDate.getTime() <= Date.now() + 10000) continue;
       const dayIndex = Math.floor(fireDate.getTime() / 86400000);
       const resolved = resolveTopicPayload(topic, dayIndex);
-      const tag = `nova-smart-${topic.id}-${fireDate.getFullYear()}${String(fireDate.getMonth() + 1).padStart(2, '0')}${String(fireDate.getDate()).padStart(2, '0')}`;
-      slots.push({
+      const dayStr = localDayKey(fireDate);
+      const tag = `nova-smart-${topic.id}-${dayStr.replace(/-/g, '')}`;
+      rawSlots.push({
         topicId: topic.id,
         tag,
         capId: 200000 + (Math.abs(hashCode(tag)) % 700000),
@@ -858,10 +918,28 @@ function buildUpcomingSmartSlots(daysAhead = 4): {
         atMs: fireDate.getTime(),
         moduleId: resolved.moduleId,
         target: resolved.target,
+        dayStr,
+        prio: smartTopicPriority(topic, plan),
       });
     }
   }
-  return slots;
+  // Enforce <= 7 notifications per calendar day, keeping highest-value user-centered alerts first.
+  const byDay = new Map<string, typeof rawSlots>();
+  for (const s of rawSlots) {
+    const list = byDay.get(s.dayStr) ?? [];
+    list.push(s);
+    byDay.set(s.dayStr, list);
+  }
+  const capped: { topicId: string; tag: string; capId: number; title: string; body: string; atMs: number; moduleId: string; target?: string }[] = [];
+  for (const [dayStr, list] of byDay.entries()) {
+    const allow = dayStr === todayStr ? budget.remaining : capPerDay;
+    if (allow <= 0) continue;
+    const chosen = list
+      .sort((a, b) => b.prio - a.prio || a.atMs - b.atMs)
+      .slice(0, allow);
+    for (const { dayStr: _d, prio: _p, ...rest } of chosen) capped.push(rest);
+  }
+  return capped.sort((a, b) => a.atMs - b.atMs);
 }
 
 let exactTimerId: number | null = null;
@@ -1183,12 +1261,16 @@ function escalate(r: Reminder): { title: string; body: string } {
 
 function checkSmartNudgesDue() {
   const prefs = getSmartNudgePrefs();
+  const plan = getUserDailyPlan();
   const now = new Date();
   const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const lastSent = lsGet<Record<string, string>>('nova_nudge_last', {});
+  const ordered = SMART_NUDGE_TOPICS
+    .map((topic, idx) => ({ topic, idx, prio: smartTopicPriority(topic, plan) }))
+    .sort((a, b) => b.prio - a.prio);
   let firedCount = 0;
-  for (let idx = 0; idx < SMART_NUDGE_TOPICS.length; idx++) {
-    const topic = SMART_NUDGE_TOPICS[idx];
+  for (const { topic, idx } of ordered) {
+    if (getDailyNotificationBudgetStatus(now).remaining <= 0) break;
     const p = prefs[topic.id];
     if (!p?.enabled || lastSent[topic.id] === todayKey) continue;
     const effTime = resolveAdaptiveTopicTime(p.time || topic.defaultTime, topic.defaultTime, idx);
@@ -1201,6 +1283,7 @@ function checkSmartNudgesDue() {
         const dayIdx = Math.floor(now.getTime() / 86400000);
         const resolved = resolveTopicPayload(topic, dayIdx);
         rememberPendingRoute(resolved.moduleId, resolved.target);
+        recordAutomatedNotifSent(now);
         toast(resolved.title, { body: resolved.body, moduleId: resolved.moduleId, target: resolved.target, urgency: 'soft', mascot: resolved.mascot });
         showWebOrSwNotification(resolved.title, resolved.body, `nova-nudge-${topic.id}-${todayKey}`, resolved.moduleId, resolved.target);
       }

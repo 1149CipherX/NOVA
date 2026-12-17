@@ -42,6 +42,13 @@ try {
     removeEventListener: () => {},
     location: { hash: '#home', pathname: '/' },
   };
+  globalThis.document = {
+    title: 'NOVA',
+    head: { appendChild: () => {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: () => ({ rel: '', href: '', setAttribute: () => {} }),
+  };
   globalThis.CustomEvent = class CustomEvent {
     constructor(type, init = {}) {
       this.type = type;
@@ -55,6 +62,8 @@ try {
     export * from ${JSON.stringify(path.join(root, 'src/lib/mascotEngine.ts'))};
     export * from ${JSON.stringify(path.join(root, 'src/lib/novaEngine.ts'))};
     export * from ${JSON.stringify(path.join(root, 'src/lib/interestEngine.ts'))};
+    export * from ${JSON.stringify(path.join(root, 'src/lib/dailyCurator.ts'))};
+    export * from ${JSON.stringify(path.join(root, 'src/lib/reminders.ts'))};
     export * from ${JSON.stringify(path.join(root, 'src/lib/utils.ts'))};
   `);
   const outFile = path.join(tmp, 'bundle.cjs');
@@ -178,7 +187,70 @@ try {
   assert.equal(api.getStreakGuardState().repairTokens, 0);
   assert.equal(api.getStreakGuardState().repairSaves, 1);
 
-  console.log(`Mascot & Personality smoke passed (25 stickers ordered, section personalities, Chess/live events, evolving interests, battery sprint & Repair Token rescue verified).`);
+  // 9. Verify Daily Plan, Zero-Random Calculated Flow/Feed/Quiz/Concepts, Situational App Icon & <=7/day Notification Cap
+  api.recordBatterySample(88, false, d2);
+  const basePlan = api.getUserDailyPlan();
+  const savedPlan = api.saveUserDailyPlan({
+    ...basePlan,
+    totalMinutes: 120,
+    dailyNotifCap: 99, // Must clamp down to <= 7
+    preset: 'exam-heavy',
+  });
+  assert.ok(savedPlan.dailyNotifCap <= 7, `Expected dailyNotifCap <= 7, got ${savedPlan.dailyNotifCap}`);
+  assert.equal(api.MAX_DAILY_NOTIFICATIONS, 7);
+
+  const morning = new Date('2026-12-17T08:30:00');
+  const afternoon = new Date('2026-12-17T14:30:00');
+  const nightCurator = new Date('2026-12-17T23:15:00');
+  const flowMorning = api.getCalculatedNavigationFlow(morning, 'all');
+  const flowAfternoon = api.getCalculatedNavigationFlow(afternoon, 'all');
+  assert.ok(flowMorning.steps.length >= 2 && flowAfternoon.steps.length >= 2);
+  assert.notEqual(flowMorning.nowSlotLabel, flowAfternoon.nowSlotLabel);
+
+  // Verify battery drop switches flow to Low-Battery Calculated Route
+  api.recordBatterySample(16, false, afternoon);
+  const flowLowBatt = api.getCalculatedNavigationFlow(afternoon, 'all');
+  assert.equal(flowLowBatt.nowSlotLabel, 'Low-Battery Calculated Route');
+  api.recordBatterySample(88, false, afternoon);
+
+  // Zero-randomness determinism checks
+  assert.deepEqual(api.getCalculatedDailyFeed(morning), api.getCalculatedDailyFeed(morning));
+  assert.deepEqual(api.buildCalculatedDailyQuiz(morning, 6), api.buildCalculatedDailyQuiz(morning, 6));
+  assert.deepEqual(api.buildCalculatedDailyConcepts(morning, 3), api.buildCalculatedDailyConcepts(morning, 3));
+  assert.equal(api.buildCalculatedDailyQuiz(morning, 6).questions.length, 6);
+  assert.equal(api.buildCalculatedDailyConcepts(morning, 3).length, 3);
+
+  // Situational App Icon transitions across route / streak-broken / night / low-battery
+  const iconChess = api.getSituationalAppIcon(afternoon, 'chess');
+  const iconNight = api.getSituationalAppIcon(nightCurator, 'home');
+  assert.notEqual(iconChess.id, iconNight.id, 'Expected distinct situational icons for chess vs night home');
+
+  // Strict <= 7/day Notification Cap even with all smart nudge topics armed
+  const allTopics = {};
+  for (const t of api.SMART_NUDGE_TOPICS) allTopics[t.id] = true;
+  const currentPrefs = api.getSmartNudgePrefs();
+  api.saveSmartNudgePrefs({
+    ...currentPrefs,
+    enabled: true,
+    briefing: true,
+    eveningWrap: true,
+    nightReflect: true,
+    topics: allTopics,
+  });
+  const slots = api.buildUpcomingSmartSlots(2);
+  const countsByDay = new Map();
+  for (const slot of slots) {
+    const k = String(slot.fireAtMs ? new Date(slot.fireAtMs).toISOString().slice(0, 10) : slot.tag || 'day');
+    // Group by calendar date of trigger
+    const dateKey = new Date(slot.atMs ?? slot.fireAtMs ?? Date.now()).toISOString().slice(0, 10);
+    countsByDay.set(dateKey, (countsByDay.get(dateKey) || 0) + 1);
+  }
+  for (const [dk, cnt] of countsByDay.entries()) {
+    assert.ok(cnt <= 7, `Notification slots exceeded 7/day cap on ${dk}: got ${cnt}`);
+  }
+  assert.ok(api.getDailyNotificationBudgetStatus().cap <= 7, 'Notification budget cap must never exceed 7/day');
+
+  console.log(`Mascot & Personality smoke passed (25 stickers ordered, section personalities, Chess/live events, evolving interests, battery sprint, Repair Token rescue, calculated curator, situational icon & <=7/day notif cap verified).`);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

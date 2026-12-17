@@ -1,7 +1,9 @@
 import { ArrowLeft, ArrowRight, Atom, BookOpen, CalendarClock, Camera, CheckCircle2, Code2, Download, Globe, Lock, MoonStar, Palette, ShieldCheck, Sigma, Sparkles, Target, User, X } from 'lucide-react';
 import { useState } from 'react';
 import { applySettings, getSettings, importSecureBackup, inspectBackup, lsSet, readBackupFileSafe, saveSettings, THEMES, type BackupInspection, type ContentMode } from '@/lib/storage';
-import { getInterestProfile, INTEREST_TOPICS, setInterestPersonalization, toggleSeededInterest, type InterestTopicId } from '@/lib/interestEngine';
+import { DEFAULT_USER_PLAN, FUN_FOCUS_OPTIONS, LEARNING_FOCUS_OPTIONS, saveUserDailyPlan, type FunFocusId, type LearningFocusId, type UserDailyPlan } from '@/lib/dailyCurator';
+import { SUBJECTS } from '@/data/subjects/study';
+import { getInterestProfile, INTEREST_TOPICS, setInterestPersonalization, setStartingInterests, toggleSeededInterest, type InterestTopicId } from '@/lib/interestEngine';
 import { emitMascotEvent, type MascotEmotion } from '@/lib/mascotEngine';
 import { saveAvatarFromFile, useAvatarUrl } from '@/lib/profile';
 import { Btn, Slider, Toggle, useLocalState } from '@/components/ui';
@@ -53,6 +55,7 @@ export function OnboardingCard({
   const [bio, setBio] = useState(settings.bio || 'HSSC-II · FBISE ICS');
   const [examDate, setExamDate] = useState(settings.examDate || '2027-05-15');
   const [goalMin, setGoalMin] = useLocalState('nova_study_goal_minutes', 60);
+  const [planDraft, setPlanDraft] = useState<UserDailyPlan>(() => ({ ...DEFAULT_USER_PLAN }));
   const [interestProf, setInterestProf] = useState(getInterestProfile);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [introSlide, setIntroSlide] = useState(0);
@@ -122,10 +125,17 @@ export function OnboardingCard({
       bio: bio.trim() || 'HSSC-II · FBISE ICS',
       examDate: /^\d{4}-\d{2}-\d{2}$/.test(examDate) ? examDate : '2027-05-15',
     });
+    saveUserDailyPlan({ ...planDraft, totalMinutes: goalMin });
+    // Derive starting interest seeds from explicit picks + Learning preferences so interests start accurate & evolve cleanly.
+    const autoTopics = new Set<InterestTopicId>(interestProf.seeded);
+    if (planDraft.learningFocus.includes('coding')) autoTopics.add('computing');
+    if (planDraft.learningFocus.includes('hacking')) autoTopics.add('cyber');
+    if (planDraft.learningFocus.includes('languages') || planDraft.learningFocus.includes('english')) autoTopics.add('languages');
+    if (autoTopics.size > 0) setStartingInterests([...autoTopics]);
     lsSet('nova_onboarding_done', true);
     setInterestPersonalization(interestProf.enabled);
-    toast(`Welcome, ${cleanName}!`, { body: 'Our team saved your profile, interests & countdown locally.', mascot: 'amazed' });
-    emitMascotEvent('proud', `Profile ready, ${cleanName}! Time to build your streak.`, 'home');
+    toast(`Welcome, ${cleanName}!`, { body: 'Our team saved your profile, daily time plan & countdown locally.', mascot: 'amazed' });
+    emitMascotEvent('proud', `Profile ready, ${cleanName}! Your daily calculated plan is live.`, 'home');
     onDone();
     if (openAfter) onNavigate(openAfter[0], openAfter[1]);
   };
@@ -371,7 +381,101 @@ export function OnboardingCard({
               </select>
             </div>
           </div>
-          <Slider label="Daily study target" value={goalMin} min={15} max={240} step={15} onChange={setGoalMin} fmt={v => `${v} min/day`} />
+          <Slider label="Daily time budget" value={goalMin} min={15} max={240} step={15} onChange={v => { setGoalMin(v); setPlanDraft(p => ({ ...p, totalMinutes: v })); }} fmt={v => `${v} min/day`} />
+          <div className="space-y-2 rounded-xl border border-white/10 bg-white/[.03] p-2.5" data-testid="onboarding-time-allocator">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10.5px] font-bold text-[var(--accent-2)]">How you’ll spend {goalMin} min/day</span>
+              <span className="text-[8.5px] text-[var(--muted)]">Study {planDraft.studyPct}% · Learn {planDraft.learningPct}% · Fun {planDraft.funPct}%</span>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {([
+                ['Balanced', 50, 30, 20],
+                ['Exam Heavy', 65, 25, 10],
+                ['Skill + Chill', 35, 40, 25],
+              ] as const).map(([lbl, sp, lp, fp]) => (
+                <button
+                  key={lbl}
+                  type="button"
+                  onClick={() => setPlanDraft(p => ({ ...p, studyPct: sp, learningPct: lp, funPct: fp }))}
+                  className={cn(
+                    'rounded-lg border py-1 text-[9px] font-bold',
+                    planDraft.studyPct === sp && planDraft.learningPct === lp ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]',
+                  )}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <div>
+              <p className="micro mb-1">1. Study · HSSC-II ICS ({Math.round((goalMin * planDraft.studyPct) / 100)}m)</p>
+              <div className="flex flex-wrap gap-1">
+                {SUBJECTS.map(sub => {
+                  const on = planDraft.studySubjects.includes(sub.id);
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setPlanDraft(p => ({
+                        ...p,
+                        studySubjects: on && p.studySubjects.length > 1
+                          ? p.studySubjects.filter(x => x !== sub.id)
+                          : on ? p.studySubjects : [...p.studySubjects, sub.id],
+                      }))}
+                      className={cn('rounded-md border px-1.5 py-0.5 text-[8.5px] font-bold', on ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+                    >
+                      {sub.short}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <p className="micro mb-1">2. Learning · Languages, Coding, Cyber ({Math.round((goalMin * planDraft.learningPct) / 100)}m)</p>
+              <div className="flex flex-wrap gap-1">
+                {LEARNING_FOCUS_OPTIONS.map(opt => {
+                  const on = planDraft.learningFocus.includes(opt.id);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPlanDraft(p => ({
+                        ...p,
+                        learningFocus: on && p.learningFocus.length > 1
+                          ? p.learningFocus.filter(x => x !== opt.id)
+                          : on ? p.learningFocus : [...p.learningFocus, opt.id as LearningFocusId],
+                      }))}
+                      className={cn('rounded-md border px-1.5 py-0.5 text-[8.5px] font-bold', on ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <p className="micro mb-1">3. Fun · YT, Local Media, Chess, Ludo, Games ({Math.round((goalMin * planDraft.funPct) / 100)}m)</p>
+              <div className="flex flex-wrap gap-1">
+                {FUN_FOCUS_OPTIONS.map(opt => {
+                  const on = planDraft.funFocus.includes(opt.id);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPlanDraft(p => ({
+                        ...p,
+                        funFocus: on && p.funFocus.length > 1
+                          ? p.funFocus.filter(x => x !== opt.id)
+                          : on ? p.funFocus : [...p.funFocus, opt.id as FunFocusId],
+                      }))}
+                      className={cn('rounded-md border px-1.5 py-0.5 text-[8.5px] font-bold', on ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
           <div className="flex gap-2">
             <Btn className="flex-1" onClick={() => setStep(1)}>Back</Btn>
             <Btn variant="grad" className="flex-1" onClick={() => setStep(3)}>Next: Theme <ArrowRight size={13} /></Btn>

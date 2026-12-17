@@ -19,6 +19,7 @@ import { markModuleVisit, recordModuleSeconds } from '@/lib/usageTracker';
 import { noteModuleVisitForBrain, recordAppOpen, recordBatterySample, recordSessionEnd } from '@/lib/activityBrain';
 import { trackModuleInterest } from '@/lib/interestEngine';
 import { emitMascotEvent } from '@/lib/mascotEngine';
+import { syncDynamicAppIcon } from '@/lib/dailyCurator';
 import { isNovaModuleTarget, onNovaEvent } from '@/lib/events';
 import { parseAppLink } from '@/lib/appLinks';
 import { PURPOSE_CHANGED_EVENT } from '@/lib/purposeVault';
@@ -546,6 +547,7 @@ export default function App() {
     // Evaluate discovery mission before markModuleVisit marks the module visited in usageTracker.
     try { noteModuleVisitForBrain(route.id); } catch { /* exploration learning optional */ }
     try { trackModuleInterest(route.id); } catch { /* interest tracking optional */ }
+    try { syncDynamicAppIcon(new Date(), route.id); } catch { /* dynamic icon sync optional */ }
     markModuleVisit(route.id);
     sessionModulesRef.current.add(route.id);
     const id = window.setInterval(() => {
@@ -555,6 +557,20 @@ export default function App() {
       window.clearInterval(id);
     };
   }, [route.id, routeAllowed]);
+
+  useEffect(() => {
+    const syncIcon = () => {
+      try { syncDynamicAppIcon(new Date(), routeRef.current.id); } catch { /* dynamic icon sync optional */ }
+    };
+    window.addEventListener('nova:battery', syncIcon);
+    window.addEventListener('nova:xp', syncIcon);
+    window.addEventListener('nova:settings', syncIcon);
+    return () => {
+      window.removeEventListener('nova:battery', syncIcon);
+      window.removeEventListener('nova:xp', syncIcon);
+      window.removeEventListener('nova:settings', syncIcon);
+    };
+  }, []);
 
   useEffect(() => {
     const wakeEnabled = !!settingsState.experimental?.studyWakeLock;

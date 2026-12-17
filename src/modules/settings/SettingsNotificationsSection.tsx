@@ -3,7 +3,8 @@ import { Atom, BarChart3, BellRing, BookOpen, CalendarPlus, Code2, Globe, MoonSt
 import { getSettings, lsGet, type ExamSeasonMode } from '@/lib/storage';
 import { detectAndroidCapabilities } from '@/lib/androidBridge';
 import { activateExamSeasonMode, EXAM_PHASE_LIST, sendStudyUpdateToOthers, type StudyNoticeRecipient } from '@/lib/examModes';
-import { addBatteryEventTrigger, addReminder, buildReminderIcs, buildSmartPackIcs, detectBridge, firePersonalizedInterestAlert, fireSampleSmartNudge, getEventTriggers, getReminders, removeEventTrigger, removeReminder, saveEventTriggers, saveSmartNudgePrefs, setAllSmartNudges, simulateBatteryEvent, SMART_NUDGE_TOPICS, snoozeReminder, supportsNotificationTrigger, syncNativeReminders, type BatteryTelemetry, type BridgeKind, type EventTriggerRule, type Reminder, type SmartNudgePref } from '@/lib/reminders';
+import { addBatteryEventTrigger, addReminder, buildReminderIcs, buildSmartPackIcs, detectBridge, firePersonalizedInterestAlert, fireSampleSmartNudge, getDailyNotificationBudgetStatus, getEventTriggers, getReminders, removeEventTrigger, removeReminder, saveEventTriggers, saveSmartNudgePrefs, setAllSmartNudges, simulateBatteryEvent, SMART_NUDGE_TOPICS, snoozeReminder, supportsNotificationTrigger, syncNativeReminders, type BatteryTelemetry, type BridgeKind, type EventTriggerRule, type Reminder, type SmartNudgePref } from '@/lib/reminders';
+import { getUserDailyPlan, saveUserDailyPlan } from '@/lib/dailyCurator';
 import { getInterestSnapshot, INTEREST_TOPICS, resetInterestProfile, setInterestPersonalization, setInterestSource, toggleMutedTopic, toggleSeededInterest, type InterestSources, type InterestTopicId } from '@/lib/interestEngine';
 import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 import { MODULES } from '../registry';
@@ -189,8 +190,8 @@ export function SettingsNotificationsSection({
       <div className="bento mb-3 p-2.5">
         <div className="mb-1.5 flex items-center justify-between gap-2">
           <div>
-            <p className="text-[11px] font-bold text-[var(--accent-2)]">Smart Daily Notifications (Background &amp; Closed-App)</p>
-            <p className="text-[9px] text-[var(--muted)]">Gentle daily study &amp; coding prompts delivered via SW Triggers, Capacitor/Android, or Calendar .ics.</p>
+            <p className="text-[11px] font-bold text-[var(--accent-2)]">Smart Daily Notifications (Max 7/Day · Quiet Guarantee)</p>
+            <p className="text-[9px] text-[var(--muted)]">Calculated &amp; capped at ≤{getDailyNotificationBudgetStatus().cap}/day ({getDailyNotificationBudgetStatus().sentToday}/{getDailyNotificationBudgetStatus().cap} used today) — prioritizes streak, study &amp; your peak windows.</p>
           </div>
           <Chip tone={Object.values(nudgePrefs).some(p => p.enabled) ? 'ok' : 'muted'}>
             {Object.values(nudgePrefs).filter(p => p.enabled).length}/{SMART_NUDGE_TOPICS.length} on
@@ -210,6 +211,19 @@ export function SettingsNotificationsSection({
               toast('Daily Calendar pack exported', { body: 'Open the .ics file so your OS Calendar rings daily even with NOVA closed.' });
             }}><CalendarPlus size={12} /> Daily .ics</Btn>
           )}
+          <select
+            aria-label="Daily notification limit"
+            value={getUserDailyPlan().dailyNotifCap}
+            onChange={e => {
+              const cur = getUserDailyPlan();
+              saveUserDailyPlan({ ...cur, dailyNotifCap: Number(e.target.value) || 7 });
+              void syncNativeReminders();
+              toast(`Notification cap set to max ${e.target.value}/day`);
+            }}
+            className="field h-8 px-2 py-0 text-[9.5px]"
+          >
+            {[3, 5, 6, 7].map(n => <option key={n} value={n}>Cap: {n}/day</option>)}
+          </select>
         </div>
         <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
           {SMART_NUDGE_TOPICS.map(topic => {
