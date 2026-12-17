@@ -440,13 +440,13 @@ export default function Home({ onNavigate }: ModuleProps) {
                   <button
                     type="button"
                     onClick={() => setShowMoodTray(s => !s)}
-                    className="rounded-full border border-white/10 bg-white/[.04] px-2 py-0.5 text-[8.5px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+                    className="min-h-7 rounded-full border border-white/10 bg-white/[.04] px-2.5 py-1 text-[9px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
                   >
                     {showMoodTray ? 'Hide moods' : '25 moods'}
                   </button>
                 </div>
                 <p className="mt-1 text-[12px] font-bold leading-snug">{mood.line}</p>
-                <p className="mt-1 truncate text-[9.5px] text-[var(--muted)]">{guard.message}</p>
+                <p className="mt-1 text-[9.5px] leading-snug text-[var(--muted)]">{guard.message}</p>
               </div>
             </div>
             <div className="space-y-2.5 border-t border-white/[.06] p-3">
@@ -459,7 +459,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                     <p className="flex items-center gap-1 text-[10px] font-bold text-[var(--warn)]">
                       <ShieldCheck size={12} /> {guard.status === 'broken' ? 'Restart streak in 1 minute' : guard.status === 'shielded' ? 'Shield saved yesterday — lock today in!' : `Protect your ${guard.streak}-day streak today`}
                     </p>
-                    <p className="truncate text-[9px] text-[var(--muted)]">{streakSaver.hint}</p>
+                    <p className="line-clamp-2 text-[9px] leading-snug text-[var(--muted)]">{streakSaver.hint}</p>
                   </div>
                   <button
                     type="button"
@@ -473,19 +473,19 @@ export default function Home({ onNavigate }: ModuleProps) {
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                 <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
                   <p className="micro">Rhythm</p>
-                  <p className="truncate text-[10.5px] font-bold">{patterns.persona.label}</p>
+                  <p className="text-[10.5px] font-bold leading-snug">{patterns.persona.label}</p>
                 </div>
                 <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
                   <p className="micro">Best window</p>
-                  <p className="truncate text-[10.5px] font-bold">{patterns.nextBestWindow.label}</p>
+                  <p className="text-[10.5px] font-bold leading-snug">{patterns.nextBestWindow.label}</p>
                 </div>
                 <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
                   <p className="micro">Avg session</p>
-                  <p className="truncate text-[10.5px] font-bold">{patterns.avgSessionSeconds > 0 ? formatDurationShort(patterns.avgSessionSeconds) : 'Collecting…'}</p>
+                  <p className="text-[10.5px] font-bold leading-snug">{patterns.avgSessionSeconds > 0 ? formatDurationShort(patterns.avgSessionSeconds) : 'Collecting…'}</p>
                 </div>
                 <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
                   <p className="micro">Repair tokens</p>
-                  <p className="truncate text-[10.5px] font-bold">
+                  <p className="text-[10.5px] font-bold leading-snug">
                     {guard.repairTokens ?? 0}/2 · {guard.streak > 0 ? `${guard.streak % 7}/7d` : 'earn at 7d'}
                   </p>
                 </div>
@@ -525,7 +525,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                       <button
                         type="button"
                         onClick={() => setMissionShift(s => s + 1)}
-                        className="rounded-md border border-white/10 px-1.5 py-0.5 text-[8.5px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+                        className="min-h-7 rounded-md border border-white/10 px-2 py-1 text-[9px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
                       >
                         Another
                       </button>
@@ -596,12 +596,12 @@ export default function Home({ onNavigate }: ModuleProps) {
                   <p className="flex items-center gap-1 text-[9.5px] font-bold">
                     <Zap size={11} className="shrink-0 text-[var(--warn)]" /> {batteryPick.modeLabel} · {batteryPick.name} ({batteryPick.minutes}m)
                   </p>
-                  <p className="truncate text-[9px] text-[var(--muted)]">{batteryPick.reason}</p>
+                  <p className="text-[9px] leading-snug text-[var(--muted)]">{batteryPick.reason}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigate(batteryPick.moduleId)}
-                  className="shrink-0 rounded-lg border border-[var(--accent-2)]/40 bg-[var(--accent)]/15 px-2 py-1 text-[9px] font-bold text-[var(--accent-2)]"
+                  className="min-h-7 shrink-0 rounded-lg border border-[var(--accent-2)]/40 bg-[var(--accent)]/15 px-2.5 py-1 text-[9px] font-bold text-[var(--accent-2)]"
                 >
                   Open
                 </button>
@@ -619,7 +619,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                         mascot: 'confident',
                       });
                     }}
-                    className="rounded-lg border border-white/10 bg-white/[.04] px-2 py-1 text-[8.5px] font-bold text-[var(--accent-2)]"
+                    className="min-h-7 rounded-lg border border-white/10 bg-white/[.04] px-2.5 py-1.5 text-[9px] font-bold text-[var(--accent-2)]"
                   >
                     Remind at best time
                   </button>
@@ -678,7 +678,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                   key={p.id}
                   type="button"
                   onClick={() => activateExamSeasonMode(phase === p.id ? 'off' : p.id, { syncStudyFocus: p.id === 'grinding', silent: phase === p.id })}
-                  className={`rounded-lg border px-2 py-1 text-[9px] font-bold ${phase === p.id ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]'}`}
+                  className={`min-h-7 rounded-lg border px-2.5 py-1 text-[9px] font-bold ${phase === p.id ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]'}`}
                 >
                   {p.shortLabel}
                 </button>
@@ -735,27 +735,27 @@ export default function Home({ onNavigate }: ModuleProps) {
               </button>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 mb-1">
-                  <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-400/25">
+                  <span className="rounded-full border border-[color-mix(in_srgb,var(--accent-2)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent-2)_14%,transparent)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--accent-2)]">
                     App Icon · {curatorData.appIcon.label}
                   </span>
-                  <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full bg-white/[0.06] text-slate-300">
+                  <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--muted)]">
                     {curatorData.flow.nowSlotLabel}
                   </span>
                 </div>
-                <p className="text-xs sm:text-sm font-semibold text-white">
+                <p className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
                   {curatorData.flow.summary}
                 </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">
                   {curatorData.appIcon.reason}
                 </p>
-                <div className="flex flex-wrap items-center gap-2 mt-2 text-[10px] font-bold text-slate-300">
-                  <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-400/20 text-cyan-200">
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-bold">
+                  <span className="rounded-full border border-[color-mix(in_srgb,var(--accent-2)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent-2)_10%,transparent)] px-2 py-0.5 text-[var(--accent-2)]">
                     Study {curatorData.flow.progress.study.doneMin}/{curatorData.flow.progress.study.targetMin}m
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-400/20 text-indigo-200">
+                  <span className="rounded-full border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-2 py-0.5 text-[var(--accent)]">
                     Learn {curatorData.flow.progress.learning.doneMin}/{curatorData.flow.progress.learning.targetMin}m
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-400/20 text-amber-200">
+                  <span className="rounded-full border border-[color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[color-mix(in_srgb,var(--warn)_12%,transparent)] px-2 py-0.5 text-[var(--warn)]">
                     Fun {curatorData.flow.progress.fun.doneMin}/{curatorData.flow.progress.fun.targetMin}m
                   </span>
                 </div>
@@ -765,11 +765,11 @@ export default function Home({ onNavigate }: ModuleProps) {
               <button
                 type="button"
                 onClick={() => onNavigate(curatorData.flow.nextStep.moduleId, curatorData.flow.nextStep.target)}
-                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500/25 to-indigo-500/25 border border-cyan-400/35 text-xs font-bold text-cyan-100 hover:brightness-110 transition"
+                className="grad min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold text-white shadow-md transition active:scale-95"
               >
                 Follow Step →
               </button>
-              <span className="text-[10px] text-slate-400 max-w-[220px] truncate">
+              <span className="max-w-[220px] text-[10px] leading-snug text-[var(--muted)]">
                 {curatorData.flow.steps.length} calculated steps today
               </span>
             </div>
@@ -781,10 +781,10 @@ export default function Home({ onNavigate }: ModuleProps) {
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-widest text-indigo-300">
+                <div className="text-[10px] font-bold uppercase tracking-widest text-[var(--accent-2)]">
                   Calculated For You · Quiz, Concepts & Feed
                 </div>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">
                   {curatorData.quiz.focusSummary} · {curatorData.feed.basis}
                 </p>
               </div>
@@ -792,7 +792,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                 type="button"
                 data-testid="home-calculated-quiz-btn"
                 onClick={() => onNavigate('quickquiz', 'calculated')}
-                className="px-3 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/35 text-xs font-bold text-indigo-100 hover:bg-indigo-500/30 transition"
+                className="min-h-9 rounded-xl border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] px-3 py-2 text-xs font-bold text-[var(--ink)] transition hover:brightness-105"
               >
                 Calculated Daily Quiz ({curatorData.quiz.questions.length}Q) →
               </button>
@@ -806,12 +806,12 @@ export default function Home({ onNavigate }: ModuleProps) {
                   onClick={() => onNavigate(c.moduleId, c.target)}
                   className="text-left rounded-2xl p-3 bg-white/[0.03] border border-white/[0.07] hover:border-cyan-400/35 transition"
                 >
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-2)]">
                     Concept · {c.subjectShort}
                   </div>
-                  <div className="text-xs font-bold text-white mt-0.5 line-clamp-1">{c.title}</div>
-                  <div className="text-[11px] text-slate-300 mt-0.5 line-clamp-2">{c.rule}</div>
-                  <div className="text-[10px] text-slate-400 mt-1 line-clamp-1">{c.reason}</div>
+                  <div className="mt-0.5 line-clamp-2 text-xs font-bold text-[var(--ink)]">{c.title}</div>
+                  <div className="mt-0.5 line-clamp-2 text-[11px] text-[var(--ink)] opacity-90">{c.rule}</div>
+                  <div className="mt-1 line-clamp-2 text-[10px] text-[var(--muted)]">{c.reason}</div>
                 </button>
               ))}
             </div>
@@ -824,12 +824,12 @@ export default function Home({ onNavigate }: ModuleProps) {
                   onClick={() => onNavigate(item.moduleId, item.target)}
                   className="text-left rounded-2xl p-3 bg-white/[0.02] border border-white/[0.06] hover:border-amber-400/30 transition"
                 >
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--warn)]">
                     {item.kind}
                   </div>
-                  <div className="text-xs font-bold text-white mt-0.5 line-clamp-1">{item.title}</div>
-                  <div className="text-[11px] text-slate-300 mt-0.5 line-clamp-2">{item.body}</div>
-                  <div className="text-[10px] text-slate-400 mt-1 line-clamp-1">{item.whyPicked}</div>
+                  <div className="mt-0.5 line-clamp-2 text-xs font-bold text-[var(--ink)]">{item.title}</div>
+                  <div className="mt-0.5 line-clamp-2 text-[11px] text-[var(--ink)] opacity-90">{item.body}</div>
+                  <div className="mt-1 line-clamp-2 text-[10px] text-[var(--muted)]">{item.whyPicked}</div>
                 </button>
               ))}
             </div>
@@ -850,7 +850,7 @@ export default function Home({ onNavigate }: ModuleProps) {
           <Section
             title="NOVA Engine · Live"
             right={
-              <button type="button" onClick={() => setChallengeShift(s => s + 1)} className="flex items-center gap-1 text-[10px] font-bold text-[var(--accent-2)]">
+              <button type="button" onClick={() => setChallengeShift(s => s + 1)} className="flex min-h-7 items-center gap-1 px-1 text-[10px] font-bold text-[var(--accent-2)]">
                 <Shuffle size={11} /> Next Challenge
               </button>
             }
@@ -871,7 +871,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                   <button
                     type="button"
                     onClick={() => onNavigate(guard.ctaModule)}
-                    className="rounded-lg border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-bold text-[var(--accent-2)]"
+                    className="min-h-7 rounded-lg border border-white/10 bg-white/[.04] px-2.5 py-1 text-[9px] font-bold text-[var(--accent-2)]"
                   >
                     {guard.ctaLabel}
                   </button>
@@ -928,7 +928,7 @@ export default function Home({ onNavigate }: ModuleProps) {
           <AlertTriangle size={14} className="shrink-0 text-[var(--warn)]" />
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-bold text-[var(--warn)]">Device storage {quota.pctUsed}% full ({fmtBytes(quota.usedBytes)})</p>
-            <p className="truncate text-[9px] text-[var(--muted)]">Tap to export a verified backup before hitting on-device storage limits.</p>
+            <p className="text-[9px] leading-snug text-[var(--muted)]">Tap to export a verified backup before hitting on-device storage limits.</p>
           </div>
         </button>
       )}
@@ -948,7 +948,7 @@ export default function Home({ onNavigate }: ModuleProps) {
       </Section>
 
       {mode !== 'entertainment' && mode !== 'tools' && isVisible('subjects') && (
-        <Section title="7 ICS Subjects · 1-Tap Jump" right={<button type="button" onClick={() => onNavigate('subjects')} className="text-[10px] font-bold text-[var(--accent-2)]">All units</button>}>
+        <Section title="7 ICS Subjects · 1-Tap Jump" right={<button type="button" onClick={() => onNavigate('subjects')} className="inline-flex min-h-7 items-center px-1 text-[10px] font-bold text-[var(--accent-2)]">All units</button>}>
           <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
             {SUBJECTS.map(s => (
               <button
@@ -989,7 +989,7 @@ export default function Home({ onNavigate }: ModuleProps) {
         return (
           <Section
             title={insights.dominantTopic ? `For You · ${insights.dominantTopic}` : 'Picked From Your Time History'}
-            right={isVisible('system') ? <button type="button" onClick={() => onNavigate('system', 'activity')} className="flex items-center gap-1 text-[10px] font-bold text-[var(--accent-2)]"><BarChart3 size={11} /> Insights · {formatDurationShort(insights.totalSeconds)}</button> : undefined}
+            right={isVisible('system') ? <button type="button" onClick={() => onNavigate('system', 'activity')} className="inline-flex min-h-7 items-center gap-1 px-1 text-[10px] font-bold text-[var(--accent-2)]"><BarChart3 size={11} /> Insights · {formatDurationShort(insights.totalSeconds)}</button> : undefined}
           >
             {topInterests.length > 0 && (
               <div className="bento mb-2 space-y-1.5 p-2.5">
@@ -997,7 +997,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                   <span className="flex items-center gap-1 text-[9.5px] font-bold text-[var(--accent-2)]">
                     <TrendingUp size={11} /> Learned Interest Graph · {[iSnap.profile.sources?.savesAndCopies !== false && 'Saves', iSnap.profile.sources?.dwellUsage !== false && 'Dwell', iSnap.profile.sources?.formulaFavs !== false && 'Formulas'].filter(Boolean).join(' · ') || 'Manual only'}
                   </span>
-                  {isVisible('system') && <button type="button" onClick={() => onNavigate('system', 'activity')} className="text-[9px] font-semibold text-[var(--muted)] hover:text-[var(--accent-2)]">Controls</button>}
+                  {isVisible('system') && <button type="button" onClick={() => onNavigate('system', 'activity')} className="inline-flex min-h-7 items-center px-1 text-[9px] font-semibold text-[var(--muted)] hover:text-[var(--accent-2)]">Controls</button>}
                 </div>
                 <p className="text-[8.5px] text-[var(--muted)]">{iSnap.evolutionSummary}</p>
                 {topInterests.map(r => {
@@ -1046,7 +1046,7 @@ export default function Home({ onNavigate }: ModuleProps) {
         const showWeak = isVisible('subjects') && weakRadar.length > 0;
         if (!showTopAction && visibleRecs.length === 0 && !showWeak && rx.dueCardCount === 0) return null;
         return (
-          <Section title={`Weak-Topic Smart Radar · ${rx.crossModuleReadinessPct}% ready`} right={isVisible('planner') ? <button type="button" onClick={() => onNavigate('planner')} className="text-[10px] font-bold text-[var(--accent-2)]">Open Planner</button> : undefined}>
+          <Section title={`Weak-Topic Smart Radar · ${rx.crossModuleReadinessPct}% ready`} right={isVisible('planner') ? <button type="button" onClick={() => onNavigate('planner')} className="inline-flex min-h-7 items-center px-1 text-[10px] font-bold text-[var(--accent-2)]">Open Planner</button> : undefined}>
             <div className="bento space-y-2 p-2.5">
               {showTopAction && (
                 <button
@@ -1116,11 +1116,11 @@ export default function Home({ onNavigate }: ModuleProps) {
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {isVisible('graphexplainer') && (
-              <button type="button" onClick={() => onNavigate('graphexplainer')} className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[.05] px-2 py-1 text-[9.5px] font-semibold text-[var(--accent-2)]">
+              <button type="button" onClick={() => onNavigate('graphexplainer')} className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-white/15 bg-white/[.05] px-2.5 py-1 text-[9.5px] font-semibold text-[var(--accent-2)]">
                 <BarChart2 size={11} /> Visual Concept Graphs
               </button>
             )}
-            <button type="button" onClick={() => onNavigate('learningpaths', 'howto')} className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[.05] px-2 py-1 text-[9.5px] font-semibold text-[var(--warn)]">
+            <button type="button" onClick={() => onNavigate('learningpaths', 'howto')} className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-white/15 bg-white/[.05] px-2.5 py-1 text-[9.5px] font-semibold text-[var(--warn)]">
               <Lightbulb size={11} /> 16 How-To Guides
             </button>
           </div>

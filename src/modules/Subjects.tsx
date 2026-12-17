@@ -471,7 +471,7 @@ export default function Subjects({ onBack, onNavigate, target }: ModuleProps) {
           <div dir="ltr" className="bento mb-2 flex items-center justify-between gap-2 border-[var(--accent-2)]/30 bg-[color-mix(in_srgb,var(--accent-2)_7%,transparent)] p-2.5 text-left">
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-bold text-[var(--accent-2)]">Explain with Visual Concept Graphs</p>
-              <p className="truncate text-[9.5px] text-[var(--muted)]">Interactive chapter curves, Big-O charts &amp; concept flow diagrams for {subject.name}</p>
+              <p className="text-[9.5px] leading-snug text-[var(--muted)]">Interactive chapter curves, Big-O charts &amp; concept flow diagrams for {subject.name}</p>
             </div>
             <button type="button" onClick={() => onNavigate('graphexplainer', subject.id)} className="grad shrink-0 flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-white">
               <BarChart2 size={12} /> Graphs
@@ -480,7 +480,7 @@ export default function Subjects({ onBack, onNavigate, target }: ModuleProps) {
           <div dir="ltr" className="bento mb-3 flex items-center justify-between gap-2 p-2.5 text-left">
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-semibold">Subject PDF, DOC &amp; study files ({subjectFiles.length})</p>
-              <p className="truncate text-[9.5px] text-[var(--muted)]">Attach your past papers, PDFs or Word notes with a heading</p>
+              <p className="text-[9.5px] leading-snug text-[var(--muted)]">Attach your past papers, PDFs or Word notes with a heading</p>
             </div>
             <button type="button" onClick={() => setTab('mycontent')} className="grad shrink-0 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-white">
               + Add PDF / Doc

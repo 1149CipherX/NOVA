@@ -463,7 +463,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
           <input
             value={secQuery}
             onChange={e => setSecQuery(e.target.value)}
-            placeholder="Find setting (theme, app lock, backup, alerts, swipe…)"
+            placeholder="Search settings…"
             aria-label="Search settings"
             className="field pl-8 pr-14 text-[11px]"
           />
@@ -472,7 +472,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
               type="button"
               onClick={() => setSecQuery('')}
               aria-label="Clear settings search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-white/[.05] px-2 py-0.5 text-[9.5px] font-bold text-[var(--accent-2)]"
+              className="absolute right-2.5 top-1/2 inline-flex min-h-7 -translate-y-1/2 items-center rounded-md border border-white/10 bg-white/[.05] px-2.5 text-[9.5px] font-bold text-[var(--accent-2)]"
             >
               Clear
             </button>

@@ -162,7 +162,7 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
                   type="button"
                   onClick={() => setActiveQuoteSlot(idx)}
                   aria-label={`Daily quote ${idx + 1}`}
-                  className={cn('h-6 min-w-6 rounded-md px-1.5 text-[9.5px] font-bold transition', activeQuoteSlot === idx ? 'grad text-white' : 'bg-white/[.05] text-[var(--muted)]')}
+                  className={cn('h-7 min-w-7 rounded-md px-1.5 text-[9.5px] font-bold transition', activeQuoteSlot === idx ? 'grad text-white' : 'bg-white/[.05] text-[var(--muted)]')}
                 >
                   {idx + 1}
                 </button>
@@ -193,7 +193,7 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
                   type="button"
                   onClick={() => setActiveFactSlot(idx)}
                   aria-label={`Daily fact ${idx + 1}`}
-                  className={cn('h-6 min-w-6 rounded-md px-1.5 text-[9.5px] font-bold transition', activeFactSlot === idx ? 'grad text-white' : 'bg-white/[.05] text-[var(--muted)]')}
+                  className={cn('h-7 min-w-7 rounded-md px-1.5 text-[9.5px] font-bold transition', activeFactSlot === idx ? 'grad text-white' : 'bg-white/[.05] text-[var(--muted)]')}
                 >
                   {idx + 1}
                 </button>
@@ -219,7 +219,7 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
             <button
               type="button"
               onClick={() => { setTermStep(s => s + 1); setRevealedTerms({}); }}
-              className="flex items-center gap-1 text-[9.5px] font-bold text-[var(--accent-2)]"
+              className="-my-1 flex min-h-7 items-center gap-1 px-1 text-[9.5px] font-bold text-[var(--accent-2)]"
               aria-label="Next 3 terms"
             >
               <Shuffle size={11} /> Next 3
@@ -262,7 +262,7 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
               <button
                 type="button"
                 onClick={() => { setSloStep(s => s + 1); setSloPick(null); }}
-                className="flex items-center gap-1 text-[9.5px] font-bold text-[var(--accent-2)]"
+                className="-my-1 flex min-h-7 items-center gap-1 px-1 text-[9.5px] font-bold text-[var(--accent-2)]"
                 aria-label="Next SLO concept"
               >
                 <Shuffle size={11} /> Next
@@ -315,8 +315,8 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
                 <Sparkles size={11} /> Formula of the day · {dailyFormula.s}
               </span>
               <div className="flex items-center gap-2">
-                <button type="button" onClick={() => setFormulaStep(s => s + 1)} className="text-[9px] font-bold text-[var(--muted)]"><Shuffle size={10} className="inline" /> Next</button>
-                {onNavigate && <button type="button" onClick={() => onNavigate('formulas')} className="text-[9px] font-bold text-[var(--accent-2)]">Vault →</button>}
+                <button type="button" onClick={() => setFormulaStep(s => s + 1)} className="inline-flex min-h-7 items-center gap-0.5 px-1 text-[9px] font-bold text-[var(--muted)]"><Shuffle size={10} /> Next</button>
+                {onNavigate && <button type="button" onClick={() => onNavigate('formulas')} className="inline-flex min-h-7 items-center px-1 text-[9px] font-bold text-[var(--accent-2)]">Vault →</button>}
               </div>
             </div>
             <div className="flex items-center justify-between gap-2">
@@ -331,14 +331,14 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
               <div>
                 <div className="mb-1 flex items-center justify-between">
                   <span className="text-[9px] font-bold uppercase tracking-[.1em] text-[var(--ok)]">Word of the day</span>
-                  <button type="button" onClick={() => setWordStep(s => s + 1)} className="text-[9px] text-[var(--muted)]" aria-label="Next word of the day"><Shuffle size={10} /></button>
+                  <button type="button" onClick={() => setWordStep(s => s + 1)} className="-my-2 -mr-1 grid h-7 w-7 place-items-center rounded-md text-[9px] text-[var(--muted)] active:scale-95" aria-label="Next word of the day"><Shuffle size={11} /></button>
                 </div>
                 <p className="text-[12px] font-bold">{dailyWord.w}</p>
                 <p className="text-[10px] text-[var(--accent-2)]">{dailyWord.m}</p>
                 <p className="mt-1 line-clamp-2 text-[9px] italic text-[var(--muted)]">“{dailyWord.ex}”</p>
               </div>
               {onNavigate && (
-                <button type="button" onClick={() => onNavigate('english')} className="mt-1.5 text-left text-[9px] font-bold text-[var(--accent-2)]">English Vocab →</button>
+                <button type="button" onClick={() => onNavigate('english')} className="mt-1 inline-flex min-h-7 items-center text-left text-[9px] font-bold text-[var(--accent-2)]">English Vocab →</button>
               )}
             </div>
 
@@ -346,17 +346,17 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
               <div>
                 <div className="mb-1 flex items-center justify-between">
                   <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-[.1em] text-[var(--warn)]"><HelpCircle size={10} /> Riddle of the day</span>
-                  <button type="button" onClick={() => { setRiddleStep(s => s + 1); setRiddleReveal('none'); }} className="text-[9px] text-[var(--muted)]" aria-label="Next riddle of the day"><Shuffle size={10} /></button>
+                  <button type="button" onClick={() => { setRiddleStep(s => s + 1); setRiddleReveal('none'); }} className="-my-2 -mr-1 grid h-7 w-7 place-items-center rounded-md text-[9px] text-[var(--muted)] active:scale-95" aria-label="Next riddle of the day"><Shuffle size={11} /></button>
                 </div>
                 <p className="line-clamp-3 text-[10px] font-semibold leading-snug">{dailyRiddle.q}</p>
                 {riddleReveal === 'hint' && <p className="mt-1 text-[9px] text-[var(--accent-2)]">Hint: {dailyRiddle.hint}</p>}
                 {riddleReveal === 'ans' && <p className="mt-1 text-[9.5px] font-bold text-[var(--ok)]">Ans: {dailyRiddle.a}</p>}
               </div>
               <div className="mt-1.5 flex items-center justify-between gap-1">
-                <button type="button" onClick={() => setRiddleReveal(r => r === 'ans' ? 'none' : r === 'hint' ? 'ans' : 'hint')} className="text-[9px] font-bold text-[var(--accent-2)]">
+                <button type="button" onClick={() => setRiddleReveal(r => r === 'ans' ? 'none' : r === 'hint' ? 'ans' : 'hint')} className="-my-1 inline-flex min-h-7 items-center px-1 text-[9px] font-bold text-[var(--accent-2)]">
                   {riddleReveal === 'none' ? 'Hint' : riddleReveal === 'hint' ? 'Reveal Ans' : 'Hide'}
                 </button>
-                {onNavigate && <button type="button" onClick={() => onNavigate('brainteasers')} className="text-[9px] font-semibold text-[var(--muted)]">All →</button>}
+                {onNavigate && <button type="button" onClick={() => onNavigate('brainteasers')} className="-my-1 inline-flex min-h-7 items-center px-1 text-[9px] font-semibold text-[var(--muted)]">All →</button>}
               </div>
             </div>
           </div>
@@ -365,8 +365,8 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
           <span>We curate {FACTS.length} facts · {QUOTES.length} quotes · {GLOSSARY.length} glossary terms</span>
           {onNavigate && (
             <div className="flex items-center gap-2 font-bold text-[var(--accent-2)]">
-              <button type="button" onClick={() => onNavigate('glossary')} className="flex items-center gap-0.5">Glossary <ArrowRight size={10} /></button>
-              <button type="button" onClick={() => onNavigate('settings', 'reminders')} className="flex items-center gap-0.5"><Sliders size={10} /> Interests</button>
+              <button type="button" onClick={() => onNavigate('glossary')} className="inline-flex min-h-7 items-center gap-0.5 px-1">Glossary <ArrowRight size={10} /></button>
+              <button type="button" onClick={() => onNavigate('settings', 'reminders')} className="inline-flex min-h-7 items-center gap-0.5 px-1"><Sliders size={10} /> Interests</button>
             </div>
           )}
         </div>

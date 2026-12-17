@@ -122,7 +122,15 @@ export function Shell({
   const [rulerY, setRulerY] = useState(260);
   const [scratchOpen, setScratchOpen] = useState(false);
   const [brownPlaying, setBrownPlaying] = useState(isBrownNoisePlaying);
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const modeTabs = getModeTabs(settings.contentMode, settings);
+
+  useEffect(() => {
+    const onScroll = () => setShowScrollTop(window.scrollY > 420);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [current, routeKey]);
 
   const onTouchStartSwipe = (e: TouchEvent<HTMLElement>) => {
     if (settings.experimental?.swipeNav === false || e.touches.length !== 1) {
@@ -221,7 +229,7 @@ export function Shell({
 
       {/* Header */}
       <header className="fixed left-1/2 top-0 z-40 w-full max-w-[430px] -translate-x-1/2 border-b border-white/[.1] bg-[color-mix(in_srgb,var(--bg)_78%,transparent)] backdrop-blur-xl saturate-150 shadow-[0_8px_28px_-14px_rgba(0,0,0,0.65)]">
-        <div className="flex items-center gap-2.5 px-3 pb-1.5 pt-[max(.625rem,env(safe-area-inset-top))]">
+        <div className="flex items-center gap-2 px-2.5 pb-1.5 pt-[max(.625rem,env(safe-area-inset-top))]">
           <button onClick={() => setProfileOpen(true)} aria-label="Open profile" className="grad relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl text-[14px] font-bold text-white shadow-lg">
             {avatarUrl
               ? <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
@@ -232,12 +240,12 @@ export function Shell({
               type="button"
               onClick={() => setGreetShift(s => (s + 1) % 4)}
               aria-label="Cycle greeting line"
-              className="block truncate text-left text-[10px] text-[var(--muted)] hover:text-[var(--accent-2)]"
+              className="flex min-h-6 max-w-full items-center text-left text-[10px] leading-tight text-[var(--muted)] hover:text-[var(--accent-2)]"
             >
-              {(() => { const list = greetingList(); return list[greetShift % list.length]; })()},
+              <span className="truncate">{(() => { const list = greetingList(); return list[greetShift % list.length]; })()}</span>
             </button>
-            <div className="flex items-center gap-1.5">
-              <span className="truncate text-[15px] font-[650] tracking-tight">{settings.name}</span>
+            <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-[14px] font-[650] leading-tight tracking-tight">{settings.name}</span>
               <button
                 type="button"
                 onClick={() => {
@@ -253,15 +261,16 @@ export function Shell({
                   }
                 }}
                 aria-label="NOVA app emblem and mood"
-                className="inline-flex items-center gap-1 rounded border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1.5 py-0.5 text-[8px] font-bold tracking-[.1em]"
+                title={logoMeta && !settings.purposeLock ? `NOVA is ${logoMeta.label}` : 'NOVA'}
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1.5 py-1 text-[7.5px] font-bold leading-none tracking-[.06em]"
               >
                 <img
                   src={logoMeta && !settings.purposeLock ? logoMeta.src : emblemUrl}
                   alt={logoMeta ? `NOVA ${logoMeta.label}` : ''}
-                  className="h-3.5 w-3.5 shrink-0 object-contain"
+                  className="h-3 w-3 shrink-0 object-contain"
                   draggable={false}
                 />
-                {(studioPrefs.appTitle || 'NOVA')} · ICS
+                {(studioPrefs.appTitle || 'NOVA')}<span className="hidden min-[385px]:inline">&nbsp;· ICS</span>
               </button>
             </div>
           </div>
@@ -271,7 +280,7 @@ export function Shell({
               onClick={() => onNavigate('settings')}
               aria-label="Battery Saver active"
               title="Battery Saver active — tap to manage in Settings"
-              className="shrink-0 flex items-center gap-1 rounded-lg border border-[var(--ok)]/45 bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] px-1.5 py-1 text-[9px] font-bold text-[var(--ok)] tabular"
+              className="flex min-h-7 shrink-0 items-center gap-1 rounded-lg border border-[var(--ok)]/45 bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] px-2 py-1 text-[9px] font-bold text-[var(--ok)] tabular"
             >
               <BatteryCharging size={10} /> {batterySaver.levelPct !== null ? `${batterySaver.levelPct}%` : 'Saver'}
             </button>
@@ -281,7 +290,7 @@ export function Shell({
               type="button"
               onClick={() => onNavigate('examprep', settings.examSeasonMode === 'done-results' ? 'results' : settings.examSeasonMode === 'exams-near' ? 'datesheet' : undefined)}
               aria-label="Board exam countdown"
-              className="nova-zen-hide shrink-0 flex items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--accent-2)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent-2)_10%,transparent)] px-2 py-1 text-[9px] font-bold text-[var(--accent-2)] tabular"
+              className="nova-zen-hide flex min-h-7 shrink-0 items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--accent-2)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent-2)_10%,transparent)] px-2 py-1 text-[9px] font-bold text-[var(--accent-2)] tabular"
             >
               <CalendarDays size={10} /> {settings.examSeasonMode === 'done-results' ? 'Result?' : settings.examSeasonMode === 'during-exams' ? 'Exams' : settings.examSeasonMode === 'grinding' ? `${daysUntil(settings.examDate)}d Grind` : settings.examSeasonMode === 'exams-near' ? `${daysUntil(settings.examDate)}d Near` : `${daysUntil(settings.examDate)}d`}
             </button>
@@ -343,7 +352,7 @@ export function Shell({
         onTouchEnd={onTouchEndSwipe}
         className={cn(
           'relative z-10 overflow-x-clip pb-[calc(8rem+env(safe-area-inset-bottom))]',
-          settings.purposeLock ? 'pt-[calc(104px+env(safe-area-inset-top))]' : 'pt-[calc(138px+env(safe-area-inset-top))]',
+          settings.purposeLock ? 'pt-[calc(110px+env(safe-area-inset-top))]' : 'pt-[calc(146px+env(safe-area-inset-top))]',
         )}
       >
         {storageSafety.hasIssue && (
@@ -381,7 +390,7 @@ export function Shell({
       <YtMusicBackgroundHost />
       <YtMusicMiniBar onOpen={() => onNavigate('media', 'yt')} hidden={current === 'media' || current === 'chess' || !isModuleAllowedInMode('media', settings.contentMode, settings) || (settings.contentMode === 'study' && !settings.showPlayerInStudy)} />
 
-      {(settings.experimental?.showFloatingFab || settings.experimental?.studyScratchpad || settings.experimental?.focusAmbientNoise) && current !== 'chess' && (
+      {(showScrollTop || settings.experimental?.showFloatingFab || settings.experimental?.studyScratchpad || settings.experimental?.focusAmbientNoise) && current !== 'chess' && !settings.purposeLock && (
         <div
           className={cn('fixed right-3 z-30 flex flex-col gap-1.5 transition-[bottom] duration-200', hasMiniBar ? 'bottom-[142px]' : 'bottom-[78px]')}
           style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
@@ -417,12 +426,13 @@ export function Shell({
               <NotebookPen size={16} />
             </button>
           )}
-          {settings.experimental?.showFloatingFab && (
+          {(settings.experimental?.showFloatingFab || showScrollTop) && (
             <button
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
               aria-label="Scroll to top"
-              className="bento grid h-10 w-10 place-items-center rounded-full text-[var(--accent-2)] shadow-lg active:scale-95"
+              title="Scroll to top"
+              className="bento anim-fade grid h-10 w-10 place-items-center rounded-full text-[var(--accent-2)] shadow-lg active:scale-95"
             >
               <ArrowUp size={16} />
             </button>
@@ -633,19 +643,19 @@ function CommandPalette({ open, onClose, onNavigate }: { open: boolean; onClose:
                 }
                 setQ(v);
               }}
-              placeholder="Search modules, subjects, solved answers, quotes…"
+              placeholder="Search modules, subjects, answers…"
               aria-label="Search NOVA"
               className="h-12 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[var(--muted)]"
             />
-            {q && <button type="button" onClick={() => setQ('')} className="rounded-md bg-white/[.06] px-2 py-1 text-[9.5px] font-bold text-[var(--muted)]">Clear</button>}
-            <button onClick={onClose} aria-label="Close search" className="grid h-10 w-8 place-items-center text-[var(--muted)]"><X size={15} /></button>
+            {q && <button type="button" onClick={() => setQ('')} className="inline-flex min-h-8 shrink-0 items-center rounded-md bg-white/[.06] px-2.5 text-[9.5px] font-bold text-[var(--muted)]">Clear</button>}
+            <button onClick={onClose} aria-label="Close search" className="grid h-11 w-10 shrink-0 place-items-center text-[var(--muted)]"><X size={15} /></button>
           </div>
-          <div className="flex gap-1 overflow-x-auto border-b border-white/[.06] px-2 py-2">
+          <div className="flex flex-wrap gap-1 border-b border-white/[.06] px-2 py-2">
             {filters.map(filter => <button key={filter.id} onClick={() => setKind(filter.id)} aria-pressed={kind === filter.id}
-              className={cn('shrink-0 rounded-full px-2.5 py-1 text-[9px] font-semibold', kind === filter.id ? 'bg-[var(--accent)] text-white' : 'bg-white/[.05] text-[var(--muted)]')}>{filter.label}</button>)}
+              className={cn('min-h-8 shrink-0 rounded-full px-3 py-1 text-[10px] font-semibold', kind === filter.id ? 'bg-[var(--accent)] text-white' : 'bg-white/[.05] text-[var(--muted)]')}>{filter.label}</button>)}
           </div>
           <div className="max-h-[55dvh] overflow-y-auto p-1.5">
-            {!q.trim() && recent.length > 0 && <div className="px-2 pb-2 pt-1"><p className="mb-1.5 text-[9px] font-bold uppercase tracking-wider text-[var(--muted)]">Recent searches</p><div className="flex flex-wrap gap-1">{recent.map(term => <button key={term} onClick={() => setQ(term)} className="rounded-full border border-white/10 px-2 py-1 text-[9px] text-[var(--muted)]">{term}</button>)}</div></div>}
+            {!q.trim() && recent.length > 0 && <div className="px-2 pb-2 pt-1"><p className="mb-1.5 text-[9px] font-bold uppercase tracking-wider text-[var(--muted)]">Recent searches</p><div className="flex flex-wrap gap-1">{recent.map(term => <button key={term} onClick={() => setQ(term)} className="min-h-7 rounded-full border border-white/10 px-2.5 py-1 text-[9.5px] text-[var(--muted)]">{term}</button>)}</div></div>}
             {results.length === 0 && (
               <div className="p-4 text-center">
                 <NovaMascot emotion="thinking" size={42} className="mx-auto mb-1.5" />
@@ -782,7 +792,7 @@ function Toasts({ onNavigate }: { onNavigate: (id: string, t?: string) => void }
     return () => { window.removeEventListener('nova:toast', onToast); window.removeEventListener('nova:reminder', onReminder); };
   }, []);
   return (
-    <div className="pointer-events-none fixed left-1/2 top-2 z-[90] flex w-full max-w-[410px] -translate-x-1/2 flex-col gap-1.5 px-3" aria-live="polite">
+    <div className="pointer-events-none fixed left-1/2 top-[calc(148px+env(safe-area-inset-top))] z-[90] flex w-full max-w-[410px] -translate-x-1/2 flex-col gap-1.5 px-3" aria-live="polite">
       {items.map(t => (
         <div key={t.id} className="anim-pop pointer-events-auto flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--surface,#10131c)_96%,transparent)] p-2.5 shadow-2xl backdrop-blur">
           {isMascotEmotion(t.mascot)
@@ -795,7 +805,7 @@ function Toasts({ onNavigate }: { onNavigate: (id: string, t?: string) => void }
           {t.moduleId && (
             <button onClick={() => { onNavigate(t.moduleId!, t.target); setItems(prev => prev.filter(x => x.id !== t.id)); }} aria-label="Open target" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[var(--accent-2)]"><ArrowRight size={15} /></button>
           )}
-          <button onClick={() => setItems(prev => prev.filter(x => x.id !== t.id))} aria-label="Dismiss" className="grid h-9 w-7 shrink-0 place-items-center text-[var(--muted)]"><X size={13} /></button>
+          <button onClick={() => setItems(prev => prev.filter(x => x.id !== t.id))} aria-label="Dismiss" className="grid h-9 w-9 shrink-0 place-items-center text-[var(--muted)]"><X size={13} /></button>
         </div>
       ))}
     </div>

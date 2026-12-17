@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Atom, BookOpen, CalendarClock, Camera, CheckCircle2, Code2, Download, Globe, Lock, MoonStar, Palette, ShieldCheck, Sigma, Sparkles, Target, User, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { applySettings, getSettings, importSecureBackup, inspectBackup, lsSet, readBackupFileSafe, saveSettings, THEMES, type BackupInspection, type ContentMode } from '@/lib/storage';
 import { DEFAULT_USER_PLAN, FUN_FOCUS_OPTIONS, LEARNING_FOCUS_OPTIONS, saveUserDailyPlan, type FunFocusId, type LearningFocusId, type UserDailyPlan } from '@/lib/dailyCurator';
 import { SUBJECTS } from '@/data/subjects/study';
@@ -65,6 +65,17 @@ export function OnboardingCard({
   const [importInfo, setImportInfo] = useState<BackupInspection | null>(null);
   const [importErr, setImportErr] = useState<string | null>(null);
   const avatarUrl = useAvatarUrl();
+  const cardRef = useRef<HTMLElement>(null);
+  const initialStepRef = useRef(true);
+
+  // Bring each new wizard step back under the fixed header so the user never lands mid-form.
+  useEffect(() => {
+    if (initialStepRef.current) { initialStepRef.current = false; return; }
+    const el = cardRef.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top + window.scrollY - 152;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }, [step]);
 
   const handleBackupPick = async (file?: File) => {
     if (!file) return;
@@ -143,7 +154,7 @@ export function OnboardingCard({
   const slide = INTRO_SLIDES[introSlide] ?? INTRO_SLIDES[0];
 
   return (
-    <section aria-label="First-time setup wizard" className="bento-hero anim-rise mb-3 p-3.5">
+    <section ref={cardRef} aria-label="First-time setup wizard" className="bento-hero anim-rise mb-3 scroll-mt-40 p-3.5">
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <NovaMascot
@@ -174,9 +185,9 @@ export function OnboardingCard({
           type="button"
           onClick={() => { lsSet('nova_onboarding_done', true); onDone(); }}
           aria-label="Skip setup wizard"
-          className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 text-[var(--muted)]"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-white/10 text-[var(--muted)]"
         >
-          <X size={13} />
+          <X size={16} />
         </button>
       </div>
 
@@ -193,29 +204,32 @@ export function OnboardingCard({
               type="button"
               aria-label="Previous intro slide"
               onClick={() => setIntroSlide(i => (i + INTRO_SLIDES.length - 1) % INTRO_SLIDES.length)}
-              className="grid h-6 w-6 place-items-center rounded-md border border-white/10 text-[var(--muted)]"
+              className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-[var(--muted)] active:scale-95"
             >
-              <ArrowLeft size={11} />
+              <ArrowLeft size={13} />
             </button>
             <button
               type="button"
               aria-label="Next intro slide"
               onClick={() => setIntroSlide(i => (i + 1) % INTRO_SLIDES.length)}
-              className="grid h-6 w-6 place-items-center rounded-md border border-white/10 text-[var(--muted)]"
+              className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-[var(--muted)] active:scale-95"
             >
-              <ArrowRight size={11} />
+              <ArrowRight size={13} />
             </button>
           </div>
         </div>
-        <div className="mt-1.5 flex items-center justify-center gap-1">
+        <div className="mt-1 flex items-center justify-center">
           {INTRO_SLIDES.map((s, idx) => (
             <button
               key={s.id}
               type="button"
               aria-label={`Intro slide ${idx + 1}`}
+              aria-current={introSlide === idx ? 'true' : undefined}
               onClick={() => setIntroSlide(idx)}
-              className={cn('h-1.5 rounded-full transition-all', introSlide === idx ? 'grad w-4' : 'w-1.5 bg-white/20')}
-            />
+              className="grid h-6 w-7 place-items-center"
+            >
+              <span className={cn('block h-1.5 rounded-full transition-all', introSlide === idx ? 'grad w-4' : 'w-1.5 bg-white/20')} />
+            </button>
           ))}
         </div>
       </div>
@@ -227,7 +241,7 @@ export function OnboardingCard({
           aria-pressed={!hasExistingProfile}
           onClick={() => setHasExistingProfile(false)}
           className={cn(
-            'flex items-center justify-center gap-1 rounded-lg py-1.5 text-[10px] font-bold transition',
+            'flex min-h-10 items-center justify-center gap-1 rounded-lg py-2 text-[10px] font-bold transition',
             !hasExistingProfile ? 'grad text-white shadow-sm' : 'text-[var(--muted)]',
           )}
         >
@@ -238,7 +252,7 @@ export function OnboardingCard({
           aria-pressed={hasExistingProfile}
           onClick={() => setHasExistingProfile(true)}
           className={cn(
-            'flex items-center justify-center gap-1 rounded-lg py-1.5 text-[10px] font-bold transition',
+            'flex min-h-10 items-center justify-center gap-1 rounded-lg py-2 text-[10px] font-bold transition',
             hasExistingProfile ? 'grad text-white shadow-sm' : 'text-[var(--muted)]',
           )}
         >
@@ -309,7 +323,7 @@ export function OnboardingCard({
                 type="button"
                 onClick={() => setStep(idx)}
                 className={cn(
-                  'flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[10px] font-bold transition',
+                  'flex min-h-10 items-center justify-center gap-1 rounded-lg border px-1 py-2 text-[10px] font-bold transition',
                   step === idx ? 'grad border-transparent text-white shadow-sm' : step > idx ? 'border-[var(--ok)]/40 bg-[var(--ok)]/10 text-[var(--ok)]' : 'border-white/10 text-[var(--muted)]',
                 )}
               >
@@ -398,7 +412,7 @@ export function OnboardingCard({
                   type="button"
                   onClick={() => setPlanDraft(p => ({ ...p, studyPct: sp, learningPct: lp, funPct: fp }))}
                   className={cn(
-                    'rounded-lg border py-1 text-[9px] font-bold',
+                    'min-h-8 rounded-lg border px-1 py-1.5 text-[9.5px] font-bold',
                     planDraft.studyPct === sp && planDraft.learningPct === lp ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]',
                   )}
                 >
@@ -421,7 +435,7 @@ export function OnboardingCard({
                           ? p.studySubjects.filter(x => x !== sub.id)
                           : on ? p.studySubjects : [...p.studySubjects, sub.id],
                       }))}
-                      className={cn('rounded-md border px-1.5 py-0.5 text-[8.5px] font-bold', on ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+                      className={cn('min-h-7 rounded-md border px-2 py-1 text-[9px] font-bold', on ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
                     >
                       {sub.short}
                     </button>
@@ -444,7 +458,7 @@ export function OnboardingCard({
                           ? p.learningFocus.filter(x => x !== opt.id)
                           : on ? p.learningFocus : [...p.learningFocus, opt.id as LearningFocusId],
                       }))}
-                      className={cn('rounded-md border px-1.5 py-0.5 text-[8.5px] font-bold', on ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+                      className={cn('min-h-7 rounded-md border px-2 py-1 text-[9px] font-bold', on ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
                     >
                       {opt.label}
                     </button>
@@ -467,7 +481,7 @@ export function OnboardingCard({
                           ? p.funFocus.filter(x => x !== opt.id)
                           : on ? p.funFocus : [...p.funFocus, opt.id as FunFocusId],
                       }))}
-                      className={cn('rounded-md border px-1.5 py-0.5 text-[8.5px] font-bold', on ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+                      className={cn('min-h-7 rounded-md border px-2 py-1 text-[9px] font-bold', on ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
                     >
                       {opt.label}
                     </button>
@@ -508,7 +522,7 @@ export function OnboardingCard({
                       type="button"
                       onClick={() => setInterestProf(toggleSeededInterest(t.id))}
                       className={cn(
-                        'flex items-center gap-1 rounded-lg border px-2 py-1 text-[9.5px] font-semibold transition',
+                        'flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[10px] font-semibold transition',
                         picked ? 'grad border-transparent text-white shadow-sm' : 'border-white/10 bg-white/[.02] text-[var(--muted)]',
                       )}
                     >
@@ -536,7 +550,7 @@ export function OnboardingCard({
                     saveSettings(next);
                   }}
                   className={cn(
-                    'flex items-center gap-2 rounded-xl border p-2 text-left transition',
+                    'flex min-h-11 items-center gap-2 rounded-xl border p-2.5 text-left transition',
                     active ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-white/10',
                   )}
                   style={{ background: t.mode === 'light' ? t.surface : t.bg, color: t.mode === 'light' ? '#0f172a' : '#e8ebf4' }}

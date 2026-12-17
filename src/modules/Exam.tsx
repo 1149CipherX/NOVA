@@ -250,12 +250,12 @@ export default function Exam({ onBack }: ModuleProps) {
         </select>
         <label className="micro mb-1 block">Chapter scope</label>
         <select value={chapterKey} onChange={e => setChapterKey(e.target.value)} className="field mb-3" aria-label="Exam chapter scope">
-          <option value="all">All Chapters — Full Syllabus ({activeSubject.mcqs.length} MCQs · {activeSubject.shortQ.length} Short · {activeSubject.longQ.length} Long)</option>
+          <option value="all">All Chapters · Full Syllabus ({activeSubject.mcqs.length} MCQs)</option>
           {chapterIndex.buckets.map(b => {
             const d = chapterIndex.byKey.get(b.key);
             return (
               <option key={b.key} value={b.key}>
-                {b.index >= 0 ? `Ch.${b.index + 1}` : 'Extra'} · {b.title} ({d?.mcqs.length ?? 0} MCQ · {d?.shortQ.length ?? 0} SQ · {d?.longQ.length ?? 0} LQ)
+                {b.index >= 0 ? `Ch.${b.index + 1}` : 'Extra'} · {b.title} ({d?.mcqs.length ?? 0} MCQs)
               </option>
             );
           })}
