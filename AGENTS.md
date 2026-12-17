@@ -1,9 +1,9 @@
 # AGENTS.md — NOVA Project Guide & Changelog (v11.50)
 
 **Project:** NOVA (`nova-offline-hub`) — Private, offline-first HSSC-II (FBISE ICS) study & personal productivity super-app  
-**Current Version:** `v11.50` (`package.json`: `11.50.0`; current APK `11.50.1002 Glasiar`)  
+**Current Version:** `v11.50` (`package.json`: `11.50.0`; current APK `11.50.1003 Glasiar`)  
 **Repository:** `https://github.com/1149CipherX/NOVA` · Single-file build output: `dist/index.html`  
-**Updated:** 2026-12-16
+**Updated:** 2026-12-17
 
 ---
 
@@ -424,6 +424,16 @@
 - **Tests (`scripts/webview-integration-smoke.mjs`):** added static assertions for the embedded favicon, apple-touch-icon and boot logo mark, plus runtime assertions for logo artwork, seek, volume, sleep-timer and speed controls in the full player. Hardened the local-player focus test with a 4-second 8 kHz mono 8-bit WAV so pause/resume assertions cannot race track end.
 - **Release `11.50.1002`:** rebuilt the single-file bundle, repacked the existing `11.50.1001` native payload with the new `assets/index.html` + `assets/sw.js` and a manifest patched to `versionCode 1151005` / `versionName 11.50.1002 Glasiar`, zipaligned and signed v2+v3 with the unchanged `nova-release` certificate.
 
+### 2.28 Closed-App Native Notification Delivery & Release `11.50.1003` (`v11.50` · `2026-12-17`)
+
+- **Root cause found & fixed in the APK DEX (`classes.dex`):** `MainActivity$AndroidBridge.scheduleNotification` and `cancelNotification` built their explicit `PendingIntent` broadcasts against `ReminderRecvrOld` — a legacy receiver that is **not declared in `AndroidManifest.xml`** — so every native alarm scheduled by the Android bridge was silently undeliverable (especially once NOVA was swiped away). Both `const-class` instructions now target the manifest-declared `ReminderReceiver` (`exported="false"`), which delivers the high-importance `nova_reminders` channel notification with `BigTextStyle`, `autoCancel`, and a deep-link `PendingIntent` (`nova://nav/<module>/<target>` + `novaModule`/`novaTarget` extras) straight into `MainActivity` (cold start via `consumeLaunchRoute`, warm start via `onNewIntent` → `nova:open-target`).
+- **Rolling 7-day native alarm window (`src/lib/reminders.ts`):** on the Android bridge, `syncNativeReminders()` now arms reminders plus **7 days** of enabled smart nudges (previously 4) in Android's `AlarmManager` queue, so prompts keep firing while NOVA is closed.
+- **Alarm reconciliation & cancellation:** new `nova_native_armed` bookkeeping key (registered in `ALL_LS_KEYS`, excluded from backups via `BACKUP_EXCLUDED_KEYS`) tracks armed request codes and native-owned reminder ids. Every sync cancels previously armed codes that are no longer wanted (removed reminders, disabled prompts, changed prompt times) through `Android.cancelNotification`, and reopening NOVA tops the rolling window up (throttled background resync every 6 h on `visibilitychange`).
+- **No duplicate alerts on reopen:** native-owned reminders still toast in-app but skip a second instant notification (`fire(r, skipNativeDuplicate)`), and today's natively armed smart prompts are recorded in `nova_nudge_last` during sync (which now runs before the boot due-check) so the 60 s in-app check does not re-post them after a background delivery.
+- **Settings copy & test toast (`SettingsNotificationsSection.tsx`, `SystemB.tsx`):** clearly explains the native alarm queue, 7-day smart prompt window, deep-link tap behaviour, and reassures that **Schedule test (+1 min)** can be closed/swiped away and still fires.
+- **Tests (`scripts/audit-reminders.mjs`):** extended to **25 checks** covering stale-alarm reconciliation, the 7-day native horizon, native duplicate suppression, and `nova_native_armed` registration/backup exclusion.
+- **Release `11.50.1003`:** rebuilt `dist/index.html` (`8,628,496` bytes), patched `classes.dex` (only the two `const-class` type indices + recomputed SHA-1/adler32), patched manifest to `versionCode 1151006` / `versionName 11.50.1003 Glasiar` (`allowBackup=false`, `usesCleartextTraffic=true`, `minSdk 26`, `targetSdk 35`), zipaligned and signed v2+v3 with the unchanged `nova-release` certificate.
+
 ---
 
 ## 3. Earlier Foundations Retained (from v4.2.0 Upgrade Cycle)
@@ -512,6 +522,17 @@ All checks below ran in `Nova/nova/` via `npm run verify` after final `v11.50` e
 - `test:storage` — **PASSED** (`280` change events).
 - `test:media-placeholders` — **PASSED** (`18` checks).
 - APK `NOVA_11.50.1002_Glasiar.apk` — `8,110,035` bytes, SHA-256 `D2B21304809E2A65FD34357416935698EF0CD165E4827F5E0E619B6B69A08DB3`; `versionCode 1151005`, `versionName 11.50.1002 Glasiar`, `package nova.sami.app`, `minSdk 26`, `targetSdk 35`, `allowBackup=false`, `usesCleartextTraffic=true`; `apksigner verify`: v2 `true`, v3 `true`, 1 signer, certificate SHA-256 `F5:BB:53:…:F9:8A` unchanged; `zipalign -c 4` clean; 468 entries. Packaged `assets/index.html` (`078912E3…`) and `assets/sw.js` (`1B5E107F…`) match `dist/`; `classes.dex` (`2376ADE6…`), `resources.arsc` (`1908EFFD…`) and `res/kt.png` (`B3417F0B…`) are byte-identical to `11.50.1001`; only `AndroidManifest.xml` changed (`7288 → 7332` bytes).
+
+### 4.6 Release `11.50.1003` checks
+
+- `npm run audit` — **PASSED** (`207` TS/TSX files parsed, 0 syntax errors, 0 unresolved imports, all literal `nova_*` keys registered).
+- `npm run typecheck` — **PASSED** (0 errors).
+- `npm run appmint:build` — **PASSED** (`dist/index.html` `8,628,496` bytes, SHA-256 `994B8C5174E25050B704C2E75AEF6BC49AA8166C4DA600380A3649C6C6C4E79F`; `dist/sw.js` `10,888` bytes, SHA-256 `1B5E107F…`; source/lockfile/meta parity verified).
+- `audit:reminders` — **PASSED** (`25/25` checks including the 4 new native-closed-app checks).
+- `test:webview` — **PASSED** (headless Chromium Android WebView UA integration sweep, boot `4149 ms`, heap `23.9 MB`).
+- `test:storage` — **PASSED** (`280` change events).
+- `test:requirements` — **PASSED** (requirement sweep incl. media placeholder relink flow).
+- APK `NOVA_11.50.1003_Glasiar.apk` — `8,147,098` bytes, SHA-256 `36982FD00588320E056F74281EFC3C8180145EBDC7020E79BFF29CD646555510`; `versionCode 1151006`, `versionName 11.50.1003 Glasiar`, `package nova.sami.app`, `minSdk 26`, `targetSdk 35`, `allowBackup=false`, `usesCleartextTraffic=true`; `apksigner verify`: v2 `true`, v3 `true`, 1 signer, certificate SHA-256 `F5:BB:53:…:F9:8A` unchanged; `zipalign -c 4` clean; 471 entries (`468` payload entries + 3 v2/v3 `META-INF` signer files). Entry diff vs `11.50.1002`: only `AndroidManifest.xml`, `assets/index.html` and `classes.dex` changed (`assets/sw.js`, `resources.arsc`, `res/kt.png` byte-identical). `classes.dex` SHA-256 `FD815857D24E12BBD996F34BA0D2A7A2EAA2E9F343FC029F5BC6369F75C8FC31`; `dexdump` confirms `MainActivity$AndroidBridge.scheduleNotification` @ `0x22ac96` and `.cancelNotification` @ `0x22a7f8` now `const-class … ReminderReceiver` (type `0x0fe1`), and the APK contains the declared `ReminderReceiver` (`exported=false`).
 
 ---
 

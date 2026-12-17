@@ -94,6 +94,18 @@ Inside the app, `nova:open-target → navigate(module, target)`. Hash deep links
 `index.html#review/add`, `index.html#quran/goal`, `index.html#settings/reminders`.
 A route saved in `localStorage.nova_pending_route` (`{module, target}`) is consumed at boot.
 
+## Native APK alarm pipeline (`nova.sami.app`, v11.50.1003+)
+
+The released NOVA APK ships a real closed-app delivery path (no Capacitor plugin required):
+
+1. **Scheduling:** `syncNativeReminders()` detects `window.Android.scheduleNotification` (injected by `MainActivity$AndroidBridge`) and sends JSON payloads `{ id, key, title, body, atMs, module, novaModule, target, url }` for every pending reminder plus **7 days** of enabled smart nudge slots (request codes: `|hashCode(id)| % 100000` for reminders, `200000 + |hashCode(tag)| % 700000` for `nova-smart-<topic>-<YYYYMMDD>`, so each day gets its own alarm instead of overwriting the previous one).
+2. **Native alarm:** `scheduleNotification` puts `title`, `body`, `module`, `target` into an explicit broadcast `PendingIntent` (`AlarmManager.setAndAllowWhileIdle`) targeted at **`ReminderReceiver`** (manifest-declared, `exported="false"`). `cancelNotification` cancels the same request code and notification id.
+3. **Firing while closed:** `ReminderReceiver.onReceive` ensures the high-importance `nova_reminders` channel (`NovaExtraBridge.ensureReminderChannel`), builds a `BigTextStyle` notification, and attaches a `PendingIntent.getActivity` that opens `MainActivity` with `nova://nav/<module>/<target>` + `novaModule`/`novaTarget` extras. Cold start is routed through `NovaNative.consumeLaunchRoute()` → `initialRoute()`; warm taps arrive through `onNewIntent` → `nova:open-target`.
+4. **Reconciliation:** `nova_native_armed` (registered in `ALL_LS_KEYS`, excluded from backups) records armed request codes and native-owned reminders. Each sync cancels stale codes (removed reminders, disabled prompts, changed times) before writing the new set, and reopening NOVA tops the rolling 7-day window up (throttled to once per 6 h on visibility).
+5. **No duplicates:** reminders that were armed natively show the in-app toast on reopen but skip a second system notification, and today's natively armed smart prompts are marked in `nova_nudge_last` during sync (which runs before the boot due-check) so the in-app check does not re-post them.
+
+Limits to know: a device reboot or an OEM "force stop" clears `AlarmManager` — the next NOVA launch re-arms everything, and the `.ics` Calendar Alarm export remains the always-works fallback. `setAndAllowWhileIdle` may defer a delivery slightly inside deep Doze (Android limits idle alarms to roughly once per 9 minutes per app) but does not drop it.
+
 ## Prebuild guard & CI verification
 
 - `node scripts/check-node-imports.mjs` fails if any Node built-in (`fs`, `path`, …) is imported into `src/`. It runs automatically on `npm run prebuild` (`audit` + `typecheck` + Node-import check).

@@ -733,6 +733,7 @@ export function fireSampleSmartNudge(topicId?: string): SmartNudgeTopic {
 }
 
 function buildUpcomingSmartSlots(daysAhead = 4): {
+  topicId: string;
   tag: string;
   capId: number;
   title: string;
@@ -743,7 +744,7 @@ function buildUpcomingSmartSlots(daysAhead = 4): {
 }[] {
   const prefs = getSmartNudgePrefs();
   const now = new Date();
-  const slots: { tag: string; capId: number; title: string; body: string; atMs: number; moduleId: string; target?: string }[] = [];
+  const slots: { topicId: string; tag: string; capId: number; title: string; body: string; atMs: number; moduleId: string; target?: string }[] = [];
   for (let d = 0; d < daysAhead; d++) {
     for (let idx = 0; idx < SMART_NUDGE_TOPICS.length; idx++) {
       const topic = SMART_NUDGE_TOPICS[idx];
@@ -757,6 +758,7 @@ function buildUpcomingSmartSlots(daysAhead = 4): {
       const resolved = resolveTopicPayload(topic, dayIndex);
       const tag = `nova-smart-${topic.id}-${fireDate.getFullYear()}${String(fireDate.getMonth() + 1).padStart(2, '0')}${String(fireDate.getDate()).padStart(2, '0')}`;
       slots.push({
+        topicId: topic.id,
         tag,
         capId: 200000 + (Math.abs(hashCode(tag)) % 700000),
         title: resolved.title,
@@ -830,6 +832,33 @@ export function snoozeReminder(id: string, minutes = 10): Reminder | null {
   return next;
 }
 
+/** How many days of smart nudges the native APK alarm queue keeps armed while NOVA stays closed. */
+const NATIVE_SMART_DAYS = 7;
+/** Tracks which request codes are currently armed natively so stale alarms can be cancelled cleanly. */
+const NATIVE_ARMED_KEY = 'nova_native_armed';
+let lastNativeSyncAt = 0;
+
+interface NativeArmedState {
+  ids: number[];
+  reminders: Record<string, number>;
+}
+
+function readNativeArmed(): NativeArmedState {
+  const raw = lsGet<Partial<NativeArmedState> | null>(NATIVE_ARMED_KEY, null);
+  const ids = Array.isArray(raw?.ids) ? raw!.ids.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : [];
+  const reminders: Record<string, number> = {};
+  if (raw?.reminders && typeof raw.reminders === 'object') {
+    for (const [k, v] of Object.entries(raw.reminders)) {
+      if (typeof v === 'number' && Number.isFinite(v)) reminders[k] = v;
+    }
+  }
+  return { ids, reminders };
+}
+
+function localDayKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 /** Push all pending reminders + enabled smart nudges to whichever native / closed-app trigger bridge exists. */
 export async function syncNativeReminders(): Promise<BridgeKind> {
   const kind = detectBridge();
@@ -901,27 +930,62 @@ export async function syncNativeReminders(): Promise<BridgeKind> {
         window.WebToApk!.notify!({ title: r.title, body: r.body, at: r.at, url: route.url, module: route.module, target: route.target ?? '' });
       }
     } else if (kind === 'android') {
+      const android = window.Android;
+      // Native APK alarms survive the app being swiped away, so keep a full week of
+      // smart prompts armed in AlarmManager (re-armed every time NOVA opens).
+      const nativeSlots = buildUpcomingSmartSlots(NATIVE_SMART_DAYS);
+      const prev = readNativeArmed();
+      const nextIds = new Set<number>();
+      const nextReminders: Record<string, number> = {};
       for (const r of pending) {
         const route = notificationRoute(r.moduleId ?? 'home', r.target);
+        const id = Math.abs(hashCode(r.id)) % 100000;
+        const atMs = new Date(r.at).getTime();
         const payload = {
-          id: Math.abs(hashCode(r.id)) % 100000,
+          id,
           key: r.id, title: r.title, body: r.body || 'NOVA reminder',
-          atMs: new Date(r.at).getTime(),
+          atMs,
           module: route.module, novaModule: route.module,
           target: route.target ?? '', url: route.url,
         };
+        nextIds.add(id);
+        if (android?.scheduleNotification) nextReminders[r.id] = atMs;
         window.NovaNotificationBridge?.schedule?.(payload);
-        window.Android?.scheduleNotification?.(JSON.stringify(payload));
+        android?.scheduleNotification?.(JSON.stringify(payload));
       }
-      for (const s of smartSlots) {
+      for (const s of nativeSlots) {
         const route = notificationRoute(s.moduleId, s.target);
         const payload = {
           id: s.capId, key: s.tag, title: s.title, body: s.body, atMs: s.atMs,
           module: route.module, novaModule: route.module, target: route.target ?? '', url: route.url,
         };
+        nextIds.add(s.capId);
         window.NovaNotificationBridge?.schedule?.(payload);
-        window.Android?.scheduleNotification?.(JSON.stringify(payload));
+        android?.scheduleNotification?.(JSON.stringify(payload));
       }
+      // Cancel alarms that were armed last time but are no longer wanted
+      // (removed reminders, disabled prompts, changed prompt times).
+      for (const oldId of prev.ids) {
+        if (nextIds.has(oldId)) continue;
+        try { android?.cancelNotification?.(oldId); } catch { /* already gone */ }
+        try { window.NovaNotificationBridge?.cancel?.(String(oldId)); } catch { /* ignore */ }
+      }
+      lsSet(NATIVE_ARMED_KEY, { ids: Array.from(nextIds), reminders: nextReminders });
+      if (android?.scheduleNotification) {
+        // The native alarm owns delivery for today's smart prompts: mark them so the
+        // in-app due check does not post a second copy when NOVA reopens later today.
+        const todayKey = localDayKey(new Date());
+        const todaySlots = nativeSlots.filter(s => localDayKey(new Date(s.atMs)) === todayKey);
+        if (todaySlots.length) {
+          const lastSent = lsGet<Record<string, string>>('nova_nudge_last', {});
+          let touched = false;
+          for (const s of todaySlots) {
+            if (lastSent[s.topicId] !== todayKey) { lastSent[s.topicId] = todayKey; touched = true; }
+          }
+          if (touched) lsSet('nova_nudge_last', lastSent);
+        }
+      }
+      lastNativeSyncAt = Date.now();
     } else if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.getRegistration?.().catch(() => undefined);
       if (reg?.active && smartSlots.length) {
@@ -1010,12 +1074,12 @@ export function firePhaseNotification(title: string, body: string, tag: string, 
   showWebOrSwNotification(title, body, tag, moduleId, target);
 }
 
-function fire(r: Reminder) {
+function fire(r: Reminder, skipNativeDuplicate = false) {
   const copy = escalate(r);
   rememberPendingRoute(r.moduleId ?? 'home', r.target);
   toast(copy.title, { body: copy.body, moduleId: r.moduleId, target: r.target, urgency: r.urgency });
   emitNovaEvent('nova:reminder', r);
-  showWebOrSwNotification(copy.title, copy.body, r.id, r.moduleId, r.target);
+  if (!skipNativeDuplicate) showWebOrSwNotification(copy.title, copy.body, r.id, r.moduleId, r.target);
 }
 
 function escalate(r: Reminder): { title: string; body: string } {
@@ -1057,11 +1121,23 @@ function checkSmartNudgesDue() {
 function checkDue() {
   const now = Date.now();
   const list = getReminders();
+  const armed = readNativeArmed();
+  const androidOwnsDelivery = detectBridge() === 'android';
   let changed = false;
+  let armedChanged = false;
   for (const r of list) {
-    if (!r.fired && new Date(r.at).getTime() <= now) { fire(r); r.fired = true; changed = true; }
+    if (!r.fired && new Date(r.at).getTime() <= now) {
+      // If the APK alarm queue already owns this reminder, the native receiver posted
+      // (or is posting) the system notification — keep the in-app toast without a duplicate.
+      const nativelyArmed = androidOwnsDelivery && armed.reminders[r.id] !== undefined;
+      fire(r, nativelyArmed);
+      r.fired = true;
+      changed = true;
+      if (armed.reminders[r.id] !== undefined) { delete armed.reminders[r.id]; armedChanged = true; }
+    }
   }
   if (changed) saveReminders(list);
+  if (armedChanged) lsSet(NATIVE_ARMED_KEY, armed);
   checkSmartNudgesDue();
   scheduleNextExactTimer();
 }
@@ -1254,14 +1330,23 @@ async function attachEventTriggerMonitors(): Promise<void> {
 /** Called on boot: fires overdue items, schedules exact timer, registers SW/periodic sync, watches focus & native taps. */
 export function hydrateReminderEngine() {
   runStreakGuardianCheck(true);
-  checkDue();
+  // Arm native alarms first: the synchronous Android alarm queue records which
+  // prompts it owns today before the in-app due check runs.
   void syncNativeReminders();
+  checkDue();
   if (started) return;
   started = true;
   void registerNovaServiceWorker();
   void attachEventTriggerMonitors();
   setInterval(checkDue, 60000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDue(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    checkDue();
+    // Top up the rolling native alarm window every few hours when NOVA is opened.
+    if (detectBridge() === 'android' && Date.now() - lastNativeSyncAt > 6 * 3600 * 1000) {
+      void syncNativeReminders();
+    }
+  });
   window.addEventListener('focus', checkDue);
   window.addEventListener('pageshow', checkDue);
   // Deep link from a tapped native notification (Capacitor / AppMint / bridge)

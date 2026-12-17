@@ -40,7 +40,7 @@ export const ALL_LS_KEYS = [
   'nova_typing_stats', 'nova_skills_progress', 'nova_gk_known', 'nova_gk_stats', 'nova_worldmap_stats',
   'nova_last_backup_at', 'nova_last_backup_filename', 'nova_backup_overwrite_mode', 'nova_backup_include_media', 'nova_faith_lang',
   'nova_subject_files', 'nova_earth_custom', 'nova_idb_failed_writes',
-  'nova_arroxy_endpoint', 'nova_nudge_prefs', 'nova_nudge_last',
+  'nova_arroxy_endpoint', 'nova_nudge_prefs', 'nova_nudge_last', 'nova_native_armed',
   'nova_usage_history', 'nova_event_triggers', 'nova_media_positions', 'nova_media_last_track', 'nova_media_stats', 'nova_media_liked',
   'nova_interest_profile', 'nova_streak_shield', 'nova_nexus_history', 'nova_live_earth_cache',
   'nova_media_placeholders',
@@ -547,6 +547,7 @@ export const BACKUP_EXCLUDED_KEYS = new Set<string>([
   'nova_world_weather',
   'nova_live_earth_cache',
   'nova_pending_route',
+  'nova_native_armed',
   'nova_prerestore_meta',
   'nova_idb_failed_writes',
 ]);

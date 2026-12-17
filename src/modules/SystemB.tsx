@@ -412,7 +412,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
     const kind = await syncNativeReminders();
     setReminders(getReminders());
     toast('Test scheduled · 1 minute', {
-      body: kind === 'capacitor' ? 'We registered this with Capacitor LocalNotifications for closed-app alarms.' : kind === 'web' ? 'We scheduled a background notification while NOVA stays open or minimized. Add .ics Calendar Alarm for closed-app alarms.' : 'Scheduled in NOVA for active/background sessions. Export a .ics Calendar Alarm if you swipe the APK closed.',
+      body: kind === 'android' ? 'Armed in Android’s alarm queue — close or swipe NOVA away now and the notification still fires in 1 minute.' : kind === 'capacitor' ? 'We registered this with Capacitor LocalNotifications for closed-app alarms.' : kind === 'web' ? 'We scheduled a background notification while NOVA stays open or minimized. Add .ics Calendar Alarm for closed-app alarms.' : 'Scheduled in NOVA for active/background sessions. Export a .ics Calendar Alarm if you swipe the APK closed.',
       urgency: 'hard', moduleId: 'settings', target: 'reminders',
     });
   };

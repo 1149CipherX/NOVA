@@ -27,6 +27,10 @@ const checks = [
   ['Media Player Add-media toolbar moved out of narrow header', !/<ModuleShell[^>]*title="Media Player"[^>]*right=\{/.test(fs.readFileSync('src/modules/SystemA.tsx', 'utf8'))],
   ['Install as APK removed from Settings', !/Install as APK/.test(ui)],
   ['reminder data remains in backup registry', fs.readFileSync('src/lib/storage.ts', 'utf8').includes("'nova_reminders'")],
+  ['native alarm queue reconciles stale ids and tracks armed reminders', /NATIVE_ARMED_KEY = 'nova_native_armed'/.test(lib) && /cancelNotification\?\.\(oldId\)/.test(lib) && /lastNativeSyncAt/.test(lib)],
+  ['native smart nudge queue keeps 7 days armed while closed', /NATIVE_SMART_DAYS = 7/.test(lib) && /buildUpcomingSmartSlots\(NATIVE_SMART_DAYS\)/.test(lib)],
+  ['native-delivered alerts are not double-posted when NOVA reopens', /skipNativeDuplicate/.test(lib) && /nativelyArmed/.test(lib) && /todaySlots/.test(lib)],
+  ['native alarm bookkeeping key registered and excluded from backups', /'nova_native_armed'/.test(fs.readFileSync('src/lib/storage.ts', 'utf8'))],
 ];
 let failed = false;
 for (const [label, ok] of checks) { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}`); if (!ok) failed = true; }
