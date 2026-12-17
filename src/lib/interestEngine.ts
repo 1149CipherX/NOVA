@@ -70,14 +70,23 @@ export interface InterestSources {
   formulaFavs: boolean;
 }
 
+export interface RecentInterestSignal {
+  topic: InterestTopicId;
+  weight: number;
+  at: string;
+}
+
 export interface InterestProfile {
   enabled: boolean;
   askedOnboarding: boolean;
   seeded: InterestTopicId[];
+  startingTopics?: InterestTopicId[];
   mutedTopics?: InterestTopicId[];
   sources?: InterestSources;
   scores: Record<InterestTopicId, number>;
   keywords: string[];
+  recentSignals?: RecentInterestSignal[];
+  lastDecayAt?: string;
   updatedAt: string;
 }
 
@@ -101,20 +110,33 @@ const DEFAULT_PROFILE: InterestProfile = {
   enabled: true,
   askedOnboarding: false,
   seeded: [],
+  startingTopics: [],
   mutedTopics: [],
   sources: { ...DEFAULT_SOURCES },
   scores: EMPTY_SCORES(),
   keywords: [],
+  recentSignals: [],
+  lastDecayAt: new Date(0).toISOString(),
   updatedAt: new Date(0).toISOString(),
 };
 
 export function getInterestProfile(): InterestProfile {
   const raw = lsGet<Partial<InterestProfile>>('nova_interest_profile', DEFAULT_PROFILE);
   const srcRaw: Partial<InterestSources> = raw.sources && typeof raw.sources === 'object' ? raw.sources : {};
+  const recentSignals = Array.isArray(raw.recentSignals)
+    ? raw.recentSignals
+      .filter((s): s is RecentInterestSignal => !!s && s.topic in EMPTY_SCORES() && typeof s.at === 'string' && Number.isFinite(Number(s.weight)))
+      .slice(-60)
+    : [];
+  const seeded = Array.isArray(raw.seeded) ? raw.seeded.filter((x): x is InterestTopicId => x in EMPTY_SCORES()) : [];
+  const startingTopics = Array.isArray(raw.startingTopics)
+    ? raw.startingTopics.filter((x): x is InterestTopicId => x in EMPTY_SCORES())
+    : seeded;
   return {
     enabled: raw.enabled !== false,
     askedOnboarding: !!raw.askedOnboarding,
-    seeded: Array.isArray(raw.seeded) ? raw.seeded.filter((x): x is InterestTopicId => x in EMPTY_SCORES()) : [],
+    seeded,
+    startingTopics,
     mutedTopics: Array.isArray(raw.mutedTopics) ? raw.mutedTopics.filter((x): x is InterestTopicId => x in EMPTY_SCORES()) : [],
     sources: {
       savesAndCopies: srcRaw.savesAndCopies !== false,
@@ -123,8 +145,27 @@ export function getInterestProfile(): InterestProfile {
     },
     scores: { ...EMPTY_SCORES(), ...(raw.scores && typeof raw.scores === 'object' ? raw.scores : {}) },
     keywords: Array.isArray(raw.keywords) ? raw.keywords.slice(0, 18) : [],
+    recentSignals,
+    lastDecayAt: typeof raw.lastDecayAt === 'string' ? raw.lastDecayAt : DEFAULT_PROFILE.lastDecayAt,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : DEFAULT_PROFILE.updatedAt,
   };
+}
+
+/** Gently decays accumulated scores over elapsed days so current interests naturally evolve over time. */
+function applyTimeDecay(prof: InterestProfile, now = new Date()): InterestProfile {
+  const prevMs = prof.lastDecayAt ? Date.parse(prof.lastDecayAt) : NaN;
+  const nowIso = now.toISOString();
+  if (!Number.isFinite(prevMs) || prevMs <= 0) {
+    return { ...prof, lastDecayAt: nowIso };
+  }
+  const days = (now.getTime() - prevMs) / 86400000;
+  if (days < 1) return prof;
+  const factor = Math.pow(0.90, Math.min(30, days));
+  const scores = { ...prof.scores };
+  for (const tid of Object.keys(scores) as InterestTopicId[]) {
+    scores[tid] = Math.round((scores[tid] ?? 0) * factor * 10) / 10;
+  }
+  return { ...prof, scores, lastDecayAt: nowIso };
 }
 
 export function saveInterestProfile(profile: InterestProfile): void {
@@ -142,7 +183,16 @@ export function setInterestPersonalization(enabled: boolean): InterestProfile {
 export function toggleSeededInterest(id: InterestTopicId): InterestProfile {
   const cur = getInterestProfile();
   const seeded = cur.seeded.includes(id) ? cur.seeded.filter(x => x !== id) : [...cur.seeded, id];
-  const next = { ...cur, seeded, askedOnboarding: true };
+  const startingTopics = cur.startingTopics?.length ? cur.startingTopics : seeded;
+  const next = { ...cur, seeded, startingTopics, askedOnboarding: true };
+  saveInterestProfile(next);
+  return next;
+}
+
+export function setStartingInterests(topics: InterestTopicId[]): InterestProfile {
+  const cur = getInterestProfile();
+  const clean = [...new Set(topics.filter(t => t in EMPTY_SCORES()))];
+  const next = { ...cur, seeded: clean, startingTopics: clean, askedOnboarding: true };
   saveInterestProfile(next);
   return next;
 }
@@ -176,7 +226,18 @@ export function removeInterestKeyword(kw: string): InterestProfile {
 
 export function resetInterestProfile(): InterestProfile {
   lsRemove('nova_interest_profile');
-  const next: InterestProfile = { ...DEFAULT_PROFILE, scores: EMPTY_SCORES(), seeded: [], mutedTopics: [], sources: { ...DEFAULT_SOURCES }, keywords: [], askedOnboarding: true };
+  const next: InterestProfile = {
+    ...DEFAULT_PROFILE,
+    scores: EMPTY_SCORES(),
+    seeded: [],
+    startingTopics: [],
+    mutedTopics: [],
+    sources: { ...DEFAULT_SOURCES },
+    keywords: [],
+    recentSignals: [],
+    lastDecayAt: new Date().toISOString(),
+    askedOnboarding: true,
+  };
   saveInterestProfile(next);
   return next;
 }
@@ -202,24 +263,41 @@ function extractTags(text: string): string[] {
 
 /** O(1) lightweight interest learning on Save, Copy, Review, or Activity actions. */
 export function trackInterestSignal(
-  action: 'save' | 'copy' | 'review' | 'seed',
+  action: 'save' | 'copy' | 'review' | 'seed' | 'visit',
   text: string,
   hintTopic?: InterestTopicId,
 ): void {
-  const prof = getInterestProfile();
+  let prof = applyTimeDecay(getInterestProfile());
   if (!prof.enabled) return;
   if ((action === 'save' || action === 'copy') && prof.sources?.savesAndCopies === false) return;
+  if (action === 'visit' && prof.sources?.dwellUsage === false) return;
   const muted = new Set(prof.mutedTopics ?? []);
   const topics = detectTopics(text, hintTopic).filter(t => !muted.has(t));
   if (!topics.length && action !== 'save' && action !== 'copy') return;
-  const weight = action === 'save' ? 4 : action === 'review' ? 3 : action === 'copy' ? 2 : 5;
+  const weight = action === 'save' ? 4 : action === 'review' ? 3 : action === 'copy' ? 2 : action === 'visit' ? 1.5 : 5;
   const scores = { ...prof.scores };
+  const nowIso = new Date().toISOString();
+  const nextRecent = [...(prof.recentSignals ?? [])];
   for (const tid of topics) {
-    scores[tid] = Math.min(500, (scores[tid] ?? 0) + weight);
+    scores[tid] = Math.min(500, Math.round(((scores[tid] ?? 0) + weight) * 10) / 10);
+    nextRecent.push({ topic: tid, weight, at: nowIso });
   }
   const newTags = action === 'save' || action === 'copy' || action === 'review' ? extractTags(text) : [];
   const keywords = [...new Set([...newTags, ...prof.keywords])].slice(0, 18);
-  saveInterestProfile({ ...prof, scores, keywords });
+  saveInterestProfile({ ...prof, scores, keywords, recentSignals: nextRecent.slice(-60) });
+}
+
+const lastModuleInterestAt = new Map<string, number>();
+
+/** Dynamically shifts interests as the user explores sections over days (throttled per module). */
+export function trackModuleInterest(moduleId: string): void {
+  const mapped = MODULE_TO_TOPIC[moduleId];
+  if (!mapped) return;
+  const now = Date.now();
+  const prev = lastModuleInterestAt.get(moduleId) ?? 0;
+  if (now - prev < 45000) return;
+  lastModuleInterestAt.set(moduleId, now);
+  trackInterestSignal('visit', moduleId, mapped);
 }
 
 export interface RankedInterest {
@@ -230,6 +308,8 @@ export interface RankedInterest {
   target?: string;
   score: number;
   pct: number;
+  recentScore?: number;
+  trend?: 'rising' | 'steady' | 'cooling';
 }
 
 const THEME_TO_TOPIC: Record<string, InterestTopicId> = {
@@ -273,19 +353,28 @@ const MODULE_TO_TOPIC: Record<string, InterestTopicId> = {
   quran: 'faith',
 };
 
-/** Computes ranked interests cleanly by merging explicit seeds, tracked signals, saved quotes/facts & dwell history. */
+/** Computes ranked interests cleanly by merging explicit seeds, time-decayed signals, recent shifts & dwell history. */
 export function getInterestSnapshot(savedThemes: string[] = []): {
   profile: InterestProfile;
   ranked: RankedInterest[];
   top: RankedInterest | null;
   totalScore: number;
+  shiftedFromStart: boolean;
+  evolutionSummary: string;
 } {
   const profile = getInterestProfile();
   const tally = { ...EMPTY_SCORES() };
+  const recentTally = { ...EMPTY_SCORES() };
   const mutedSet = new Set(profile.mutedTopics ?? []);
+  const cutoffMs = Date.now() - 7 * 86400000;
   if (profile.enabled) {
     for (const tid of profile.seeded) if (!mutedSet.has(tid)) tally[tid] += 12;
     for (const t of INTEREST_TOPICS) if (!mutedSet.has(t.id)) tally[t.id] += profile.scores[t.id] ?? 0;
+    for (const s of profile.recentSignals ?? []) {
+      if (!mutedSet.has(s.topic) && Date.parse(s.at) >= cutoffMs) {
+        recentTally[s.topic] += Number(s.weight) || 0;
+      }
+    }
 
     // Incorporate saved quote/fact topics passed from caller when save/copy source is active
     if (profile.sources?.savesAndCopies !== false) {
@@ -319,18 +408,35 @@ export function getInterestSnapshot(savedThemes: string[] = []): {
 
   const maxScore = Math.max(1, ...Object.values(tally));
   const totalScore = Object.values(tally).reduce((a, b) => a + b, 0);
-  const ranked: RankedInterest[] = INTEREST_TOPICS.map(t => ({
-    id: t.id,
-    label: t.label,
-    short: t.short,
-    moduleId: t.moduleId,
-    target: t.target,
-    score: tally[t.id],
-    pct: totalScore > 0 ? Math.round((tally[t.id] / maxScore) * 100) : 0,
-  })).sort((a, b) => b.score - a.score);
+  const startSet = new Set(profile.startingTopics ?? profile.seeded);
+  const ranked: RankedInterest[] = INTEREST_TOPICS.map(t => {
+    const score = Math.round(tally[t.id] * 10) / 10;
+    const rec = Math.round(recentTally[t.id] * 10) / 10;
+    const trend: RankedInterest['trend'] = rec >= 3 ? 'rising' : (startSet.has(t.id) && rec === 0 && score > 0 && (profile.recentSignals?.length ?? 0) >= 3) ? 'cooling' : 'steady';
+    return {
+      id: t.id,
+      label: t.label,
+      short: t.short,
+      moduleId: t.moduleId,
+      target: t.target,
+      score,
+      pct: totalScore > 0 ? Math.round((tally[t.id] / maxScore) * 100) : 0,
+      recentScore: rec,
+      trend,
+    };
+  }).sort((a, b) => b.score - a.score);
 
   const top = ranked[0] && ranked[0].score > 0 ? ranked[0] : null;
-  return { profile, ranked, top, totalScore };
+  const shiftedFromStart = !!top && startSet.size > 0 && !startSet.has(top.id);
+  const rising = ranked.filter(r => r.trend === 'rising').slice(0, 2).map(r => r.short);
+  const evolutionSummary = shiftedFromStart && top
+    ? `Shifted from startup picks toward ${top.label}`
+    : rising.length
+      ? `Trending up now: ${rising.join(' & ')}`
+      : top
+        ? `Focused on ${top.label}`
+        : 'Pick starting interests or explore sections so NOVA learns.';
+  return { profile, ranked, top, totalScore, shiftedFromStart, evolutionSummary };
 }
 
 /** Scores an item (quote, fact, glossary term) against active interest topics & saved/copied keywords. */

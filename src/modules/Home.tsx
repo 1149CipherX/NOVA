@@ -419,7 +419,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                     onClick={() => setShowMoodTray(s => !s)}
                     className="rounded-full border border-white/10 bg-white/[.04] px-2 py-0.5 text-[8.5px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
                   >
-                    {showMoodTray ? 'Hide moods' : '10 moods'}
+                    {showMoodTray ? 'Hide moods' : '25 moods'}
                   </button>
                 </div>
                 <p className="mt-1 text-[12px] font-bold leading-snug">{mood.line}</p>
@@ -853,12 +853,16 @@ export default function Home({ onNavigate }: ModuleProps) {
                   </span>
                   {isVisible('system') && <button type="button" onClick={() => onNavigate('system', 'activity')} className="text-[9px] font-semibold text-[var(--muted)] hover:text-[var(--accent-2)]">Controls</button>}
                 </div>
+                <p className="text-[8.5px] text-[var(--muted)]">{iSnap.evolutionSummary}</p>
                 {topInterests.map(r => {
                   const Icon = TOPIC_GRAPH_ICONS[r.id];
                   return (
                     <button key={r.id} type="button" onClick={() => onNavigate(r.moduleId, r.target)} className="block w-full text-left">
                       <div className="mb-0.5 flex items-center justify-between text-[9.5px]">
-                        <span className="flex items-center gap-1 font-semibold"><Icon size={11} className="text-[var(--accent-2)]" /> {r.label}</span>
+                        <span className="flex items-center gap-1 font-semibold">
+                          <Icon size={11} className="text-[var(--accent-2)]" /> {r.label}
+                          {r.trend === 'rising' && <span className="rounded bg-[var(--ok)]/15 px-1 text-[7.5px] font-bold text-[var(--ok)]">↑ Rising</span>}
+                        </span>
                         <span className="text-[var(--muted)] tabular">{r.pct}%</span>
                       </div>
                       <div className="h-1.5 overflow-hidden rounded-full bg-white/10">

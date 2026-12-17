@@ -1,22 +1,27 @@
 // ═════════════════════════════════════════════════════════════════════════════
 // NOVA ✦ · MASCOT COMPANION COMPONENT (`src/components/NovaMascot.tsx`)
-// Renders the transparent NOVA Mascot stickers with subtle emotion-specific
-// motion. Stays lightweight and respects reduced-motion / lite performance /
-// the Experimental Lab `novaMascot` toggle.
+// Renders NOVA's 25-sticker transparent Emote Pack with subtle emotion-driven
+// motion, a live event hook (reacting across the app logo, section headers, and
+// Chess/Games/Quizzes), plus an interactive 5×5 Mood Drawer.
 // ═════════════════════════════════════════════════════════════════════════════
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/utils/cn';
 import { getSettings } from '@/lib/storage';
 import {
+  getActiveMascotEvent,
   getMascotEmotionMeta,
   getMascotLine,
   getMascotMood,
+  getSectionPersonality,
   inferMascotEmotion,
   isMascotEmotion,
   MASCOT_EMOTION_IDS,
   MASCOT_EMOTIONS,
+  normalizeMascotEmotion,
+  type EmoteId,
   type MascotContext,
   type MascotEmotion,
+  type MascotLiveEvent,
   type MascotMood,
 } from '@/lib/mascotEngine';
 
@@ -26,6 +31,28 @@ export function isMascotEnabled(): boolean {
   } catch {
     return true;
   }
+}
+
+/** Subscribes to transient in-app emotion bursts (Chess captures, XP, errors, broken streaks). */
+export function useLiveMascotEvent(): MascotLiveEvent | null {
+  const [ev, setEv] = useState<MascotLiveEvent | null>(() => getActiveMascotEvent());
+  useEffect(() => {
+    let timer: number | undefined;
+    const onEv = (e: Event) => {
+      const detail = (e as CustomEvent<MascotLiveEvent>).detail;
+      if (!detail?.emotion) return;
+      setEv(detail);
+      if (timer) window.clearTimeout(timer);
+      const wait = Math.max(500, detail.expiresAt - Date.now());
+      timer = window.setTimeout(() => setEv(getActiveMascotEvent()), wait);
+    };
+    window.addEventListener('nova:mascot-event', onEv);
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener('nova:mascot-event', onEv);
+    };
+  }, []);
+  return ev;
 }
 
 export interface NovaMascotProps {
@@ -65,9 +92,13 @@ export function NovaMascot({
   onClick,
 }: NovaMascotProps) {
   const resolved = useMemo(() => {
-    if (mood) return { emotion: mood.emotion, meta: mood.meta };
     if (emotion && isMascotEmotion(emotion)) {
-      return { emotion, meta: getMascotEmotionMeta(emotion) };
+      const norm = normalizeMascotEmotion(emotion);
+      return { emotion: norm, meta: getMascotEmotionMeta(norm) };
+    }
+    if (mood) {
+      const norm = normalizeMascotEmotion(mood.emotion);
+      return { emotion: norm, meta: mood.meta };
     }
     if (context) {
       const inferred = inferMascotEmotion(context);
@@ -141,7 +172,59 @@ export function NovaMascot({
   );
 }
 
-/** Interactive 10-sticker tray showing all NOVA mascot expressions and why NOVA chose its mood. */
+/** Compact mood chip (emoji + label) for cards and headers. */
+export function MascotMoodChip({ mood, className }: { mood: MascotMood; className?: string }) {
+  if (!isMascotEnabled()) return null;
+  return (
+    <span
+      className={cn('inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-bold', className)}
+      style={{ color: mood.meta.accent }}
+      data-mascot-emotion={mood.emotion}
+    >
+      <span aria-hidden>{mood.meta.emoji}</span>
+      {mood.label}
+    </span>
+  );
+}
+
+/** Compact face banner rendered inside every section (`ModuleShell`) to give the whole app a living personality. */
+export function SectionMascotStrip({ moduleId, compact = false }: { moduleId: string; compact?: boolean }) {
+  const liveEvent = useLiveMascotEvent();
+  const base = useMemo(() => getSectionPersonality(moduleId), [moduleId]);
+  if (!isMascotEnabled()) return null;
+  const shownEmotion = (liveEvent && (!liveEvent.source || liveEvent.source === moduleId))
+    ? liveEvent.emotion
+    : base.emotion;
+  const meta = getMascotEmotionMeta(shownEmotion);
+  const line = (liveEvent && (!liveEvent.source || liveEvent.source === moduleId))
+    ? liveEvent.line
+    : base.line;
+  return (
+    <div
+      className={cn(
+        'mb-2.5 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[.03] px-2.5',
+        compact ? 'py-1.5' : 'py-2',
+      )}
+      style={{ borderColor: `${meta.accent}44` }}
+      data-testid="section-mascot-strip"
+      data-section-module={moduleId}
+      data-mascot-emotion={shownEmotion}
+    >
+      <NovaMascot emotion={shownEmotion} size={34} glow={false} className="shrink-0" />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[9px] font-bold" style={{ color: meta.accent }}>{meta.emoji} {meta.label}</span>
+          <span className="rounded-full border border-white/10 px-1.5 py-px text-[8px] font-semibold text-[var(--muted)]">
+            {base.challenge}
+          </span>
+        </div>
+        <p className="truncate text-[10px] font-medium text-[var(--ink)]">{line}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Interactive 5×5 (25-sticker) tray showing all NOVA mascot expressions and why NOVA chose its mood. */
 export function MascotMoodTray({
   mood,
   selected,
@@ -149,19 +232,19 @@ export function MascotMoodTray({
 }: {
   mood: MascotMood;
   selected: MascotEmotion | null;
-  onSelect: (emotion: MascotEmotion | null) => void;
+  onSelect: (emotion: EmoteId | null) => void;
 }) {
   if (!isMascotEnabled()) return null;
-  const active = selected ?? mood.emotion;
+  const active = normalizeMascotEmotion(selected ?? mood.emotion);
   const meta = getMascotEmotionMeta(active);
   const line = getMascotLine(active, mood.context);
   return (
     <div className="rounded-xl border border-white/10 bg-white/[.03] p-2.5" data-testid="mascot-mood-tray">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-[9.5px] font-bold text-[var(--accent-2)]">
-          NOVA Expressions (10) · {selected ? `Preview: ${meta.label}` : `Live: ${mood.label}`}
+          NOVA Expressions (25) · {selected ? `Preview: ${meta.label}` : `Live: ${mood.label}`}
         </span>
-        {selected && selected !== mood.emotion && (
+        {selected && normalizeMascotEmotion(selected) !== mood.emotion && (
           <button
             type="button"
             onClick={() => onSelect(null)}
@@ -186,8 +269,8 @@ export function MascotMoodTray({
                 isCurrent ? 'border-[var(--accent-2)]/70 bg-[color-mix(in_srgb,var(--accent)_16%,transparent)]' : 'border-white/10 bg-white/[.02] hover:bg-white/[.05]',
               )}
             >
-              <img src={item.src} alt={item.label} width={30} height={30} className="h-7 w-7 object-contain" draggable={false} loading="lazy" />
-              <span className="w-full truncate text-[8px] font-semibold">{item.order}. {item.label}</span>
+              <img src={item.src} alt={item.label} width={28} height={28} className="h-7 w-7 object-contain" draggable={false} loading="lazy" />
+              <span className="w-full truncate text-[7.5px] font-semibold">{item.order}. {item.label.split(' / ')[0]}</span>
             </button>
           );
         })}
@@ -196,20 +279,5 @@ export function MascotMoodTray({
         <b style={{ color: meta.accent }}>{meta.emoji} {meta.label}:</b> {line}
       </p>
     </div>
-  );
-}
-
-/** Compact mood chip (emoji + label) for cards and headers. */
-export function MascotMoodChip({ mood, className }: { mood: MascotMood; className?: string }) {
-  if (!isMascotEnabled()) return null;
-  return (
-    <span
-      className={cn('inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-bold', className)}
-      style={{ color: mood.meta.accent }}
-      data-mascot-emotion={mood.emotion}
-    >
-      <span aria-hidden>{mood.meta.emoji}</span>
-      {mood.label}
-    </span>
   );
 }

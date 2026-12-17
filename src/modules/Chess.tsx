@@ -13,6 +13,8 @@ import {
   toSan, updateElo, validateFenStrict, type ChessPrefs, type ChessState, type CustomPuzzle, type Move,
 } from '@/lib/chess';
 import { addXp } from '@/lib/xp';
+import { emitMascotEvent, type MascotEmotion } from '@/lib/mascotEngine';
+import { NovaMascot } from '@/components/NovaMascot';
 import { copyText, dayKey, download, fmtClock, haptic, hashStr, playChime, toast } from '@/lib/utils';
 import { ChessPieceSvg } from '@/components/ChessPieces';
 import { Btn, Chip, ModuleShell, Progress, Section, Toggle, useLocalState, type ModuleProps } from '@/components/ui';
@@ -305,6 +307,11 @@ export default function Chess({ onBack, target }: ModuleProps) {
   // Settings FEN/PGN drawer
   const [fenDraft, setFenDraft] = useState('');
   const [tacticIdx, setTacticIdx] = useState(() => hashStr(dayKey()) % CHESS_TACTIC_GUIDES.length);
+  const [chessReact, setChessReact] = useState<{ emotion: MascotEmotion; text: string }>({ emotion: 'smug', text: 'Your move — think two lines ahead!' });
+  const reactChess = (emotion: MascotEmotion, text: string) => {
+    setChessReact({ emotion, text });
+    emitMascotEvent(emotion, text, 'chess', 5500);
+  };
 
   // User-uploaded custom positions & puzzles state (built-in puzzle bank removed per user flow)
   const [customIdx, setCustomIdx] = useState(0);
@@ -379,6 +386,9 @@ export default function Chess({ onBack, target }: ModuleProps) {
     if (gameOverRef.current) return;
     gameOverRef.current = true;
     setGameOver(msg);
+    if (result === 1) reactChess(twoPlayer ? 'laughing' : 'proud', `Checkmate glory! ${msg}`);
+    else if (result === 0) reactChess('smug', `Engine took that one — hit Rematch and strike back!`);
+    else reactChess('dizzy', `Deadlock (${msg}) — sharp battle!`);
     if (prefs.confirmSound && result === 1) playChime('win');
     if (unrated || twoPlayer) return;
     const newElo = updateElo(elo, aiTargetElo, result);
@@ -395,6 +405,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
 
   const applyMove = (m: Move, s: ChessState, h: ChessState[], f: string[], sanList: string[]) => {
     if (gameOverRef.current) return;
+    const capturedPiece = s.board[m.to];
     const san = toSan(s, m);
     const next = makeMove(s, m);
     const nf = [...f, toFen(next).split(' ').slice(0, 4).join(' ')];
@@ -411,6 +422,20 @@ export default function Chess({ onBack, target }: ModuleProps) {
     haptic(8);
     if (prefs.confirmSound) playChime('tap');
     const st = gameStatus(next, nf);
+    if (st === 'check') {
+      const playerCheckedBot = !twoPlayer && next.turn === aiSide;
+      reactChess(playerCheckedBot ? 'panicked' : 'smug', playerCheckedBot ? 'Whoa — Check?! Tightening defense!' : 'Check! Protect your king!');
+    } else if (capturedPiece) {
+      const big = /[qrQR]/.test(capturedPiece);
+      const humanCaptured = twoPlayer || s.turn === playerSide;
+      if (humanCaptured) {
+        reactChess(big ? 'shocked' : 'worried', big ? `Whoa! ${san} took heavy material!` : `Sharp capture (${san}) — stay alert!`);
+      } else {
+        reactChess(big ? 'laughing' : 'playful', big ? `Scooped with ${san}! Counterplay time?` : `${san} captured — find the response!`);
+      }
+    } else if (!twoPlayer && s.turn === playerSide) {
+      reactChess('deep_thinking', `Hmm, ${san}… scanning lines.`);
+    }
     if (st === 'checkmate') {
       const winnerSide = next.turn === 'w' ? 'Black' : 'White';
       const msg = twoPlayer
@@ -465,6 +490,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
   }, [clockW, clockB, screen, matchClockMin, gameOver, history.length]);
 
   const startMatch = (isTwoPlayer: boolean, customFen?: string) => {
+    reactChess('determined', isTwoPlayer ? '2-Player Duel — play clean!' : 'Match on! Show me your sharpest tactics.');
     const chosenSide: 'w' | 'b' = isTwoPlayer
       ? 'w'
       : setupSide === 'rand' ? (Math.random() < 0.5 ? 'w' : 'b') : setupSide;
@@ -519,12 +545,14 @@ export default function Chess({ onBack, target }: ModuleProps) {
       setPuzzleLastMove(m);
       setPuzzlePlayedState(next);
       setPuzzleStreak(s => s + 1);
+      reactChess('amazed', `Solved (${toSan(pState, m)})! Brilliant pattern vision!`);
       if (prefs.confirmSound) playChime('win');
       addXp(15, 'Custom chess position');
       window.dispatchEvent(new CustomEvent('nova:confetti'));
       haptic(25);
     } else {
       setPuzzleStreak(0);
+      reactChess('annoyed', `Not ${toSan(pState, m)} — check king escapes and recaptures!`);
       setPuzzleMsg(`Not "${toSan(pState, m)}" — try again`);
       haptic(40);
       puzzleMsgTimerRef.current = window.setTimeout(() => {
@@ -670,6 +698,21 @@ export default function Chess({ onBack, target }: ModuleProps) {
           pieceStyleId={prefs.pieceStyle}
         />
 
+        <div className="my-0.5 flex items-center gap-2 rounded-lg border border-white/10 bg-white/[.03] px-2 py-1" data-testid="chess-mascot-reactor">
+          <NovaMascot
+            emotion={!isPuzzle && matchClockMin > 0 && ((playerSide === 'w' ? clockW : clockB) <= 30) && !gameOver ? 'panicked' : isPuzzle && puzzleMsg === 'solved' ? 'amazed' : thinking ? 'deep_thinking' : chessReact.emotion}
+            size={24}
+            glow={false}
+          />
+          <p className="truncate text-[9.5px] font-semibold text-[var(--muted)]">
+            {!isPuzzle && matchClockMin > 0 && ((playerSide === 'w' ? clockW : clockB) <= 30) && !gameOver
+              ? 'Clock under 30s — move fast!!'
+              : thinking
+                ? 'Calculating lines…'
+                : chessReact.text}
+          </p>
+        </div>
+
         <div className="relative my-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden" style={{ minHeight: 'min(88vw, 41vh, 336px)' }}>
           {isPuzzle && activePuzzle ? (
             <ChessBoard
@@ -697,6 +740,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
           {!isPuzzle && gameOver && (
             <div className="absolute inset-0 z-20 grid place-items-center bg-black/70 px-4">
               <div className="bento anim-pop w-full max-w-[300px] p-4 text-center">
+                <NovaMascot emotion={chessReact.emotion} size={54} className="mx-auto mb-1" />
                 <p className="text-[14px] font-bold">{gameOver}</p>
                 <p className="mt-1 text-[10px] text-[var(--muted)]">
                   {twoPlayer ? 'Local match finished' : `Rating: ${elo} ELO (${rankTitle})`}

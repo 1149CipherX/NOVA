@@ -3,6 +3,8 @@ import { applySettings, exportSecureBackupDetailed, getPreRestoreMeta, getSettin
 import { getIdbDatasetSummary, recoverIdbStorage, type IdbDatasetSummary } from '@/lib/idbDatasets';
 import { getReminders, type Reminder } from '@/lib/reminders';
 import { dayKey, download, fmtBytes, toast } from '@/lib/utils';
+import { emitMascotEvent } from '@/lib/mascotEngine';
+import { levelOf } from '@/lib/xp';
 import { Accordion, Btn, useLocalState } from '@/components/ui';
 import { cn } from '@/utils/cn';
 
@@ -112,8 +114,16 @@ export function SettingsBackupSection({
           const subjectFiles = lsGet<unknown[]>('nova_subject_files', []);
           const customMaterials = lsGet<unknown[]>('nova_custom_material', []);
           const studioPrefs = lsGet<Record<string, unknown>>('nova_studio_prefs', {});
-          const interestObj = lsGet<{ topics?: Record<string, unknown>; weights?: Record<string, unknown> }>('nova_interest_profile', {});
-          const interestTopics = Object.keys(interestObj?.topics || interestObj?.weights || {}).length;
+          const interestObj = lsGet<{ seeded?: string[]; scores?: Record<string, number> }>('nova_interest_profile', {});
+          const interestSet = new Set<string>([
+            ...(Array.isArray(interestObj?.seeded) ? interestObj.seeded : []),
+            ...Object.entries(interestObj?.scores ?? {}).filter(([, v]) => Number(v) > 0).map(([k]) => k),
+          ]);
+          const interestTopics = interestSet.size;
+          const explorationObj = lsGet<{ discovered?: Record<string, unknown> }>('nova_exploration', {});
+          const discoveredCount = Object.keys(explorationObj?.discovered ?? {}).length;
+          const guardObj = lsGet<{ repairTokens?: number }>('nova_streak_guard', {});
+          const repairTokens = Number(guardObj?.repairTokens) || 0;
           const freqObj = lsGet<Record<string, number>>('nova_freq', {});
           const topUsedCount = Object.values(freqObj || {}).filter(v => Number(v) > 0).length;
           const historyCount = (lsGet<unknown[]>('nova_last_open', [])).length + (lsGet<unknown[]>('nova_search_recent', [])).length + (lsGet<unknown[]>('nova_wiki_history', [])).length;
@@ -122,8 +132,8 @@ export function SettingsBackupSection({
           const mediaPlaylists = lsGet<unknown[]>('nova_media_playlists', []);
           const lifeOs = lsGet<{ notes?: unknown[]; goals?: unknown[]; routines?: unknown[] }>('nova_life_os_v1', {});
           const studyTasks = lsGet<unknown[]>('nova_study_tasks', []);
-          const xpTotal = lsGet('nova_xp_total', 0);
-          const level = Math.max(1, Math.floor(Number(xpTotal || 0) / 250) + 1);
+          const xpTotal = Number(lsGet('nova_xp_total', 0)) || 0;
+          const level = levelOf(xpTotal);
           return (
             <div className="space-y-1.5">
               <div className="grid grid-cols-2 gap-1.5 text-[10px]">
@@ -133,9 +143,9 @@ export function SettingsBackupSection({
                   <span className="truncate block text-[9px] text-[var(--muted)]">{avatarUrl ? 'Photo' : 'Initials'} · {settings.theme}{Object.keys(studioPrefs || {}).length ? ' + Studio' : ''}</span>
                 </div>
                 <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
-                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Interests, History &amp; Likes</span>
-                  <b>{interestTopics} topics · {likedCount} liked</b>
-                  <span className="truncate block text-[9px] text-[var(--muted)]">{historyCount} history · {topUsedCount} most used</span>
+                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Interests, History &amp; Brain</span>
+                  <b>{interestTopics} topics · {discoveredCount} explored</b>
+                  <span className="truncate block text-[9px] text-[var(--muted)]">{likedCount} liked · {historyCount} hist · {topUsedCount} used · {repairTokens} token{repairTokens === 1 ? '' : 's'}</span>
                 </div>
                 <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
                   <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">PDFs, Study &amp; Custom</span>
@@ -219,6 +229,7 @@ export function SettingsBackupSection({
                 lsSet('nova_last_backup_at', new Date().toISOString());
                 setLastBackupFile(savedName);
                 setBackupStatus({ ok: true, title: backupPass.trim() ? 'AES-256-GCM backup exported & verified' : 'Checksum JSON exported & verified', detail: `${savedName} — ${baseMsg}` });
+                emitMascotEvent('proud', `Backup verified & saved (${savedName}) — every memory safe!`, 'settings');
               },
             });
             setBackupStatus({ ok: true, title: 'Backup ready in Save dialog', detail: `Choose a destination to finish saving ${exportName}.${warnSummary}` });
@@ -231,7 +242,7 @@ export function SettingsBackupSection({
 
         <label className="bento bento-tile inline-flex min-h-10 cursor-pointer items-center justify-center gap-1 px-3 text-[11px] font-semibold" title="Verify & preview backup before importing">
           <Eye size={13} /> Verify
-          <input type="file" accept=".json,application/json" className="hidden" aria-label="Inspect backup file" onChange={async e => {
+          <input type="file" accept=".json,.nova,application/json" className="hidden" aria-label="Inspect backup file" onChange={async e => {
             const f = e.target.files?.[0]; e.target.value = '';
             if (!f) return;
             const fileRead = await readBackupFileSafe(f);
@@ -248,7 +259,7 @@ export function SettingsBackupSection({
 
         <label className="bento bento-tile inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 text-[12px] font-semibold">
           <Download size={13} /> Import
-          <input type="file" accept=".json,application/json" className="hidden" aria-label="Import backup file" onChange={async e => {
+          <input type="file" accept=".json,.nova,application/json" className="hidden" aria-label="Import backup file" onChange={async e => {
             const f = e.target.files?.[0]; e.target.value = '';
             if (!f) return;
             setBackupPreview(null);
@@ -281,7 +292,9 @@ export function SettingsBackupSection({
               ].filter(Boolean).join(' · ');
               const msg = `Restored ${r.ownerName ?? 'User'} (${r.restored} keys${r.avatarRestored ? ' + profile picture' : ''}${audioTxt}${filesTxt}${mediaTxt}${qText})${warnTxt ? ` — Note: ${warnTxt}` : '.'}`;
               setBackupStatus({ ok: true, title: r.preRestoreSaved ? 'Restore completed cleanly' : 'Restored (rollback snapshot unavailable)', detail: msg });
-              toast(`Restored ${r.restored} keys`, { body: msg });
+              toast(`Restored ${r.restored} keys`, { body: msg, mascot: 'affectionate' });
+              emitMascotEvent('affectionate', `Welcome back${r.ownerName ? `, ${r.ownerName}` : ''}! Backup restored cleanly.`, 'settings');
+              window.dispatchEvent(new CustomEvent('nova:xp'));
             } else {
               const err = r.error ?? 'Backup integrity checksum check failed.';
               setBackupStatus({ ok: false, title: 'Restore rejected', detail: err });

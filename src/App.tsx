@@ -17,6 +17,8 @@ import { bootLiveEarth, bootWorldDesk } from '@/lib/online';
 import { hideNativeSplash, registerNativeBackButtonBridge, registerNativeLifecycleBridge, setKeepAwakeNative, setPrivacyScreenNative, syncNativeSystemBars } from '@/lib/androidBridge';
 import { markModuleVisit, recordModuleSeconds } from '@/lib/usageTracker';
 import { noteModuleVisitForBrain, recordAppOpen, recordBatterySample, recordSessionEnd } from '@/lib/activityBrain';
+import { trackModuleInterest } from '@/lib/interestEngine';
+import { emitMascotEvent } from '@/lib/mascotEngine';
 import { isNovaModuleTarget, onNovaEvent } from '@/lib/events';
 import { parseAppLink } from '@/lib/appLinks';
 import { PURPOSE_CHANGED_EVENT } from '@/lib/purposeVault';
@@ -354,7 +356,9 @@ export default function App() {
         try { recordBatterySample(d.levelPct, !!d.charging); } catch { /* optional */ }
       }
     };
+    const onMediaPlay = () => emitMascotEvent('relaxed', 'Smooth audio flow — focus mode stays cozy.', 'media', 5000);
     window.addEventListener('nova:battery', onBatterySample);
+    window.addEventListener('nova:local-media-play', onMediaPlay);
     // Defer non-critical background startup work until after initial paint
     const deferBg = () => {
       try { hydrateReminderEngine(); } catch { /* engine optional */ }
@@ -431,8 +435,9 @@ export default function App() {
     window.addEventListener('popstate', syncFromHash);
     window.addEventListener('nova:back', onNativeBack);
     const onGlobalErr = (msg: string) => {
+      emitMascotEvent('dizzy', msg.slice(0, 100), 'app');
       window.dispatchEvent(new CustomEvent('nova:toast', {
-        detail: { title: 'Prevented unhandled error', body: msg.slice(0, 120), moduleId: 'settings', target: 'backup', mascot: 'confused' },
+        detail: { title: 'Prevented unhandled error', body: msg.slice(0, 120), moduleId: 'settings', target: 'backup', mascot: 'dizzy' },
       }));
     };
     const onWinErr = (e: ErrorEvent) => { if (e.message) onGlobalErr(e.message); };
@@ -450,6 +455,7 @@ export default function App() {
       window.removeEventListener('error', onWinErr);
       window.removeEventListener('unhandledrejection', onRej);
       window.removeEventListener('nova:battery', onBatterySample);
+      window.removeEventListener('nova:local-media-play', onMediaPlay);
       window.removeEventListener(PURPOSE_CHANGED_EVENT, onPurposeChanged);
       offCapBack();
       offOpen();
@@ -539,6 +545,7 @@ export default function App() {
     if (!routeAllowed) return;
     // Evaluate discovery mission before markModuleVisit marks the module visited in usageTracker.
     try { noteModuleVisitForBrain(route.id); } catch { /* exploration learning optional */ }
+    try { trackModuleInterest(route.id); } catch { /* interest tracking optional */ }
     markModuleVisit(route.id);
     sessionModulesRef.current.add(route.id);
     const id = window.setInterval(() => {

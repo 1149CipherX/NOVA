@@ -961,8 +961,15 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     }
   }
 
-  if ('nova_interest_profile' in data && data.nova_interest_profile != null && !isPlainObj(data.nova_interest_profile)) {
-    return 'Invalid interest profile object.';
+  if ('nova_interest_profile' in data && data.nova_interest_profile != null) {
+    const ip = data.nova_interest_profile;
+    if (!isPlainObj(ip)) return 'Invalid interest profile object.';
+    if (ip.recentSignals !== undefined && (!Array.isArray(ip.recentSignals) || ip.recentSignals.length > 200)) {
+      return 'Invalid interest profile recentSignals.';
+    }
+    if (ip.startingTopics !== undefined && (!Array.isArray(ip.startingTopics) || ip.startingTopics.length > 20)) {
+      return 'Invalid interest profile startingTopics.';
+    }
   }
 
   if ('nova_activity_signals' in data && data.nova_activity_signals != null) {
@@ -1047,6 +1054,9 @@ export interface BackupQuantitative {
   historyCount?: number;
   mostUsedTop?: string[];
   likedCount?: number;
+  discoveredSections?: number;
+  repairTokens?: number;
+  learnedOpens?: number;
   ytPlaylists?: number;
   mediaTracks?: number;
   mediaPlaylists?: number;
@@ -1070,7 +1080,7 @@ export function collectQuantitative(
 ): BackupQuantitative {
   const arrLen = (k: string) => Array.isArray(data[k]) ? (data[k] as unknown[]).length : 0;
   const xpTotal = typeof data.nova_xp_total === 'number' ? data.nova_xp_total : 0;
-  const level = Math.max(1, Math.floor(xpTotal / 250) + 1);
+  const level = Math.floor(Math.sqrt(Math.max(0, xpTotal) / 100)) + 1;
   const sessions = Array.isArray(data.nova_study_sessions) ? (data.nova_study_sessions as Array<{ minutes?: number }>) : [];
   const studyMinutes = sessions.reduce((s, x) => s + (typeof x?.minutes === 'number' ? x.minutes : 0), 0);
   const life = isPlainObj(data.nova_life_os_v1) ? data.nova_life_os_v1 : {};
@@ -1086,11 +1096,23 @@ export function collectQuantitative(
   const studioObj = isPlainObj(data.nova_studio_prefs) ? data.nova_studio_prefs : {};
   const studioCustomized = Object.keys(studioObj).length > 0;
   const interestObj = isPlainObj(data.nova_interest_profile) ? data.nova_interest_profile : {};
+  const interestScoreObj = isPlainObj(interestObj.scores) ? interestObj.scores : {};
+  const interestSeededArr = Array.isArray(interestObj.seeded) ? (interestObj.seeded as unknown[]).filter(x => typeof x === 'string') : [];
+  const interestActiveSet = new Set<string>([
+    ...(interestSeededArr as string[]),
+    ...Object.entries(interestScoreObj).filter(([, v]) => Number(v) > 0).map(([k]) => k),
+  ]);
   const interestTopics = isPlainObj(interestObj.topics)
     ? Object.keys(interestObj.topics).length
     : isPlainObj(interestObj.weights)
       ? Object.keys(interestObj.weights).length
-      : Object.keys(interestObj).length;
+      : interestActiveSet.size;
+  const explorationObj = isPlainObj(data.nova_exploration) ? data.nova_exploration : {};
+  const discoveredSections = isPlainObj(explorationObj.discovered) ? Object.keys(explorationObj.discovered).length : 0;
+  const guardObj = isPlainObj(data.nova_streak_guard) ? data.nova_streak_guard : {};
+  const repairTokens = Math.max(0, Math.min(2, Number(guardObj.repairTokens) || 0));
+  const signalsObj = isPlainObj(data.nova_activity_signals) ? data.nova_activity_signals : {};
+  const learnedOpens = Array.isArray(signalsObj.opens) ? signalsObj.opens.length : 0;
   const freqObj = isPlainObj(data.nova_freq) ? data.nova_freq : {};
   const mostUsedTop = Object.entries(freqObj)
     .filter(([, v]) => typeof v === 'number' && v > 0)
@@ -1138,6 +1160,9 @@ export function collectQuantitative(
     historyCount,
     mostUsedTop,
     likedCount,
+    discoveredSections,
+    repairTokens,
+    learnedOpens,
     ytPlaylists: arrLen('nova_yt_playlists'),
     mediaTracks: arrLen('nova_media_meta'),
     mediaPlaylists: arrLen('nova_media_playlists'),

@@ -74,6 +74,14 @@ try {
   assert.ok(/New to NOVA/i.test(homeInitial) && /Set up your profile/i.test(homeInitial), 'First-run onboarding card missing for fresh user');
   assert.ok(/Themes/i.test(homeInitial) && /Backup/i.test(homeInitial) && /YT Video\/MP3/i.test(homeInitial) && /App Lock/i.test(homeInitial), 'Graphical quick dock missing tiles');
 
+  // Verify Introduction Slides + Create-or-Import Backup Setup choice
+  await page.locator('[data-testid="onboarding-intro-slides"]').waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: 'Next intro slide' }).click();
+  await page.getByText(/25 live expressions/i).waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: /Have one\? Import/i }).click();
+  await page.locator('[data-testid="onboarding-import-panel"]').waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: /Create Profile/i }).click();
+
   await page.getByLabel('Your name').fill('Sami Khan');
   await page.getByRole('button', { name: /Next: Exam Date/i }).click();
   await page.getByLabel('Onboarding exam date').fill('2027-06-12');
@@ -1068,25 +1076,28 @@ try {
   await page.getByRole('button', { name: /Play\s+Play with AI/i }).click();
   await page.getByRole('button', { name: /♚ Black/i }).click();
   await page.getByRole('button', { name: /Start Play with AI/i }).click();
+  await page.locator('[data-testid="chess-mascot-reactor"]').waitFor({ timeout: 3000 });
   await page.getByRole('button', { name: 'Back to Chess menu' }).click();
   await page.getByRole('button', { name: /Position Lab/i }).first().click();
   await page.getByRole('button', { name: /Interact/i }).first().click();
   const topLeftPuzzleCell = await page.locator('[role="gridcell"]').first().getAttribute('aria-label');
   assert.ok(topLeftPuzzleCell?.startsWith('a8'), `Expected unflipped White-to-move custom position #1 (top-left a8), got ${topLeftPuzzleCell}`);
 
-  // NOVA Mascot Companion Card (10 stickers tray, live battery reaction, 7-day rhythm, More hub exploration)
+  // NOVA Mascot Companion Card (25 stickers tray, live battery reaction, 7-day rhythm, More hub exploration) & Section Mascot Strip
+  await page.evaluate(() => { location.hash = 'subjects'; });
+  await page.locator('[data-testid="section-mascot-strip"]').waitFor({ timeout: 4000 });
   await page.evaluate(() => { location.hash = 'home'; });
   const card = page.locator('[data-testid="nova-companion-card"]');
   await card.waitFor({ timeout: 4000 });
-  await card.getByRole('button', { name: /10 moods/i }).click();
+  await card.getByRole('button', { name: /25 moods/i }).click();
   const tray = page.locator('[data-testid="mascot-mood-tray"]');
   await tray.waitFor({ timeout: 3000 });
-  assert.equal(await tray.locator('img').count(), 10, 'Expected all 10 mascot stickers inside mood tray');
+  assert.equal(await tray.locator('img').count(), 25, 'Expected all 25 mascot stickers inside mood tray');
   // Emit a live low-battery event and verify companion card reacts with Sleeping / Micro Sprint
   await page.evaluate(() => {
     window.dispatchEvent(new CustomEvent('nova:battery', { detail: { supported: true, levelPct: 16, charging: false } }));
   });
-  await card.getByText(/Micro Sprint/i).waitFor({ timeout: 3000 });
+  await card.getByText(/Micro Sprint/i).first().waitFor({ timeout: 3000 });
   assert.ok(/Repair tokens/i.test(await card.innerText()), 'Expected Repair tokens indicator on companion card');
   // Verify More hub surfaces Unexplored coverage & New badges
   await page.evaluate(() => { location.hash = 'more'; });

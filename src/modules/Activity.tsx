@@ -122,7 +122,7 @@ export function ActivityHub() {
                         onClick={() => setShowMoodTray(s => !s)}
                         className="rounded-full border border-white/10 bg-white/[.04] px-2 py-0.5 text-[8.5px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
                       >
-                        {showMoodTray ? 'Hide moods' : '10 moods'}
+                        {showMoodTray ? 'Hide moods' : '25 moods'}
                       </button>
                     </div>
                     <p className="mt-0.5 text-[10.5px] font-semibold leading-snug">{mascotMood.line}</p>

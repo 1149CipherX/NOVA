@@ -7,6 +7,7 @@ import { SUBJECTS, type Mcq } from '@/data/subjects/study';
 import { GK_MCQS } from '@/data/knowledge/generalKnowledge';
 import { syncMissedQuestionsToSrs } from '@/lib/studyIntelligence';
 import { addXp } from '@/lib/xp';
+import { emitMascotEvent } from '@/lib/mascotEngine';
 import { cn, toast } from '@/lib/utils';
 
 interface Stats { best: Record<string, number>; plays: number }
@@ -51,13 +52,24 @@ export function QuickQuiz({ onBack, target }: ModuleProps) {
   const choose = (o: number) => {
     if (pick !== null) return;
     setPick(o);
-    if (o === qs[i].a) setScore(s => s + 1); else setMissed(m => [...m, qs[i]]);
+    if (o === qs[i].a) {
+      setScore(s => s + 1);
+      emitMascotEvent('shy', 'Clean answer — keep that accuracy locked!', 'quickquiz', 3500);
+    } else {
+      setMissed(m => [...m, qs[i]]);
+      emitMascotEvent('embarrassed', 'Close slip! Check the concept note below and lock it in.', 'quickquiz', 4000);
+    }
   };
   const next = () => {
     if (i + 1 < qs.length) { setI(i + 1); setPick(null); return; }
     const pct = Math.round((score / qs.length) * 100);
     setStats(s => ({ plays: s.plays + 1, best: { ...s.best, [scope]: Math.max(s.best[scope] ?? 0, pct) } }));
     addXp(Math.min(score * 2, 30), 'Quick Quiz');
+    emitMascotEvent(
+      pct >= 80 ? 'proud' : pct >= 50 ? 'determined' : 'worried',
+      pct >= 80 ? `${score}/${qs.length} (${pct}%) — royal accuracy! Ready for the next sprint?` : `${score}/${qs.length} — turn missed concepts into flashcards & crush the rematch!`,
+      'quickquiz',
+    );
     setPhase('result');
   };
   const addMissed = () => {

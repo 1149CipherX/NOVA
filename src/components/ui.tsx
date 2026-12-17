@@ -23,6 +23,7 @@ import { addXp } from '@/lib/xp';
 import type { Mcq } from '@/data/subjects/study';
 import type { SrsCard } from '@/lib/srs';
 import { MathText } from './MathText';
+import { SectionMascotStrip, isMascotEnabled } from './NovaMascot';
 
 export interface ModuleProps {
   onNavigate: (id: string, target?: string) => void;
@@ -84,6 +85,9 @@ export function ModuleShell({ title, sub, onBack, right, children, icon, backLab
           </div>
         )}
       </div>
+      {modId !== 'home' && modId !== 'more' && !getSettings().purposeLock && isMascotEnabled() && (
+        <SectionMascotStrip moduleId={modId} compact />
+      )}
       {children}
       <Modal open={noteOpen} onClose={() => setNoteOpen(false)} title="My notes for this section">
         <textarea value={notes[modId] ?? ''} onChange={e => setNotes(n => ({ ...n, [modId]: e.target.value }))} rows={7} placeholder="Jot down tips, formulas, or reminders. Saved on this device." aria-label="Section notes" className="field w-full" />

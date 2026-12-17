@@ -8,6 +8,7 @@ import { anyMoveLeft, BS_SIZE, drawSmartTray, emptyBlockGrid, getClearPreview, p
 import { getSettings } from '@/lib/storage';
 import { WORDLE_WORDS } from '@/data/knowledge/toolsData';
 import { addXp } from '@/lib/xp';
+import { emitMascotEvent } from '@/lib/mascotEngine';
 import { dayKey, hashStr, haptic, playChime, toast } from '@/lib/utils';
 import { Btn, Chip, ModuleShell, Section, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
@@ -68,7 +69,10 @@ export function Arcade({ onBack, target }: ModuleProps) {
     setBests(b => {
       const cur = b[k] ?? 0;
       const next = mode === 'inc' ? cur + v : mode === 'max' ? Math.max(cur, v) : cur === 0 ? v : Math.min(cur, v);
-      if (next !== cur) playChime('win');
+      if (next !== cur) {
+        playChime('win');
+        emitMascotEvent('amazed', `New record in Arcade (${next})! Can you push it higher?`, 'arcade');
+      }
       return { ...b, [k]: next };
     });
   }, [setBests]);

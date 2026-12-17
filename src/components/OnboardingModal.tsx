@@ -1,12 +1,34 @@
-import { ArrowRight, Atom, BookOpen, CalendarClock, Camera, CheckCircle2, Code2, Globe, MoonStar, Palette, ShieldCheck, Sigma, Sparkles, Target, User, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Atom, BookOpen, CalendarClock, Camera, CheckCircle2, Code2, Download, Globe, Lock, MoonStar, Palette, ShieldCheck, Sigma, Sparkles, Target, User, X } from 'lucide-react';
 import { useState } from 'react';
-import { getSettings, lsSet, saveSettings, THEMES, type ContentMode } from '@/lib/storage';
+import { applySettings, getSettings, importSecureBackup, inspectBackup, lsSet, readBackupFileSafe, saveSettings, THEMES, type BackupInspection, type ContentMode } from '@/lib/storage';
 import { getInterestProfile, INTEREST_TOPICS, setInterestPersonalization, toggleSeededInterest, type InterestTopicId } from '@/lib/interestEngine';
+import { emitMascotEvent, type MascotEmotion } from '@/lib/mascotEngine';
 import { saveAvatarFromFile, useAvatarUrl } from '@/lib/profile';
 import { Btn, Slider, Toggle, useLocalState } from '@/components/ui';
 import { cn } from '@/utils/cn';
 import { toast } from '@/lib/utils';
 import { NovaMascot } from '@/components/NovaMascot';
+
+const INTRO_SLIDES: { id: string; emotion: MascotEmotion; title: string; copy: string }[] = [
+  {
+    id: 'offline',
+    emotion: 'affectionate',
+    title: 'Meet NOVA · Offline & Adaptive',
+    copy: 'Learns when you study, how much battery you have, and adapts your schedule with zero cloud tracking.',
+  },
+  {
+    id: 'personality',
+    emotion: 'determined',
+    title: 'Living Face & Challenges',
+    copy: '25 live expressions react across every section, chess match & quiz while Repair Tokens guard your streak.',
+  },
+  {
+    id: 'privacy',
+    emotion: 'proud',
+    title: 'Your Device, Your Backups',
+    copy: 'Export encrypted AES-256 backups (profile, themes, PDFs, notes & interests) or restore one right here.',
+  },
+];
 
 const QUICK_THEMES = ['nebula', 'obsidian', 'crimson', 'daylight', 'mint', 'lavender'];
 const TOPIC_ICONS: Record<InterestTopicId, typeof Sparkles> = {
@@ -33,12 +55,63 @@ export function OnboardingCard({
   const [goalMin, setGoalMin] = useLocalState('nova_study_goal_minutes', 60);
   const [interestProf, setInterestProf] = useState(getInterestProfile);
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [introSlide, setIntroSlide] = useState(0);
+  const [hasExistingProfile, setHasExistingProfile] = useState(false);
+  const [importPass, setImportPass] = useState('');
+  const [importRaw, setImportRaw] = useState<string | null>(null);
+  const [importInfo, setImportInfo] = useState<BackupInspection | null>(null);
+  const [importErr, setImportErr] = useState<string | null>(null);
   const avatarUrl = useAvatarUrl();
+
+  const handleBackupPick = async (file?: File) => {
+    if (!file) return;
+    setImportErr(null);
+    const read = await readBackupFileSafe(file);
+    if (!read.ok) {
+      setImportErr(read.error);
+      setImportRaw(null);
+      setImportInfo(null);
+      toast('Backup rejected', { body: read.error, urgency: 'hard', mascot: 'dizzy' });
+      return;
+    }
+    setImportRaw(read.text);
+    const info = await inspectBackup(read.text, importPass);
+    setImportInfo(info);
+    if (!info.ok) setImportErr(info.error ?? 'Check passphrase or backup format.');
+  };
+
+  const recheckWithPassphrase = async () => {
+    if (!importRaw) return;
+    setImportErr(null);
+    const info = await inspectBackup(importRaw, importPass);
+    setImportInfo(info);
+    if (!info.ok) setImportErr(info.error ?? 'Wrong passphrase or tampered backup.');
+  };
+
+  const finishImport = async () => {
+    if (!importRaw) return;
+    const res = await importSecureBackup(importRaw, importPass);
+    if (!res.ok) {
+      const msg = res.error ?? 'Unable to restore backup.';
+      setImportErr(msg);
+      toast('Restore failed', { body: msg, urgency: 'hard', mascot: 'dizzy' });
+      return;
+    }
+    applySettings(getSettings());
+    lsSet('nova_onboarding_done', true);
+    window.dispatchEvent(new CustomEvent('nova:settings'));
+    window.dispatchEvent(new CustomEvent('nova:interests'));
+    window.dispatchEvent(new CustomEvent('nova:xp'));
+    const owner = res.ownerName || getSettings().name || 'Student';
+    toast(`Welcome back, ${owner}!`, { body: `Restored ${res.restored} items cleanly.`, mascot: 'affectionate' });
+    emitMascotEvent('affectionate', `Restored ${owner}'s profile & progress cleanly!`, 'home');
+    onDone();
+  };
 
   const pickPic = async (file?: File) => {
     if (!file) return;
     const ok = await saveAvatarFromFile(file);
-    toast(ok ? 'Profile photo saved on device' : 'Could not read image');
+    toast(ok ? 'Profile photo saved on device' : 'Could not read image', { mascot: ok ? 'love' : 'confused' });
   };
 
   const finish = (openAfter?: [string, string?]) => {
@@ -51,22 +124,40 @@ export function OnboardingCard({
     });
     lsSet('nova_onboarding_done', true);
     setInterestPersonalization(interestProf.enabled);
-    toast(`Welcome, ${cleanName}!`, { body: 'Our team saved your profile, interests & countdown locally.', mascot: 'excited' });
+    toast(`Welcome, ${cleanName}!`, { body: 'Our team saved your profile, interests & countdown locally.', mascot: 'amazed' });
+    emitMascotEvent('proud', `Profile ready, ${cleanName}! Time to build your streak.`, 'home');
     onDone();
     if (openAfter) onNavigate(openAfter[0], openAfter[1]);
   };
+
+  const slide = INTRO_SLIDES[introSlide] ?? INTRO_SLIDES[0];
 
   return (
     <section aria-label="First-time setup wizard" className="bento-hero anim-rise mb-3 p-3.5">
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <NovaMascot emotion={step === 1 ? 'welcome' : step === 2 ? 'thinking' : 'confident'} size={46} force className="shrink-0" />
+          <NovaMascot
+            emotion={hasExistingProfile ? (importInfo?.ok ? 'amazed' : 'thinking') : step === 1 ? 'affectionate' : step === 2 ? 'deep_thinking' : 'cool'}
+            size={46}
+            force
+            className="shrink-0"
+          />
           <div>
-            <p className="micro text-[var(--accent-2)]">New to NOVA · Step {step} of 3</p>
+            <p className="micro text-[var(--accent-2)]">
+              {hasExistingProfile ? 'Restore Existing Profile' : `New to NOVA · Step ${step} of 3`}
+            </p>
             <h2 className="text-[14px] font-bold leading-tight">
-              {step === 1 ? 'Set up your profile & photo' : step === 2 ? 'Important dates & study goal' : 'Choose theme & device lock'}
+              {hasExistingProfile
+                ? 'Import your NOVA backup'
+                : step === 1
+                  ? 'Set up your profile & photo'
+                  : step === 2
+                    ? 'Important dates & study goal'
+                    : 'Interests, theme & device lock'}
             </h2>
-            <p className="text-[9.5px] leading-snug text-[var(--muted)]">Hi, I’m NOVA — I’ll learn your rhythm, protect your streak & keep every section within reach.</p>
+            <p className="text-[9.5px] leading-snug text-[var(--muted)]">
+              Hi, I’m NOVA — I learn your rhythm, shift with your interests &amp; keep your streak alive.
+            </p>
           </div>
         </div>
         <button
@@ -79,27 +170,144 @@ export function OnboardingCard({
         </button>
       </div>
 
-      {/* Visual step pills */}
-      <div className="mb-3 grid grid-cols-3 gap-1.5">
-        {([
-          [1, 'Profile', User],
-          [2, 'Exam Date', CalendarClock],
-          [3, 'Theme & Lock', Palette],
-        ] as const).map(([idx, lbl, Icon]) => (
-          <button
-            key={idx}
-            type="button"
-            onClick={() => setStep(idx)}
-            className={cn(
-              'flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[10px] font-bold transition',
-              step === idx ? 'grad border-transparent text-white shadow-sm' : step > idx ? 'border-[var(--ok)]/40 bg-[var(--ok)]/10 text-[var(--ok)]' : 'border-white/10 text-[var(--muted)]',
-            )}
-          >
-            {step > idx ? <CheckCircle2 size={11} /> : <Icon size={11} />}
-            <span>{lbl}</span>
-          </button>
-        ))}
+      {/* Introduction Slides carousel */}
+      <div className="mb-2.5 rounded-xl border border-white/10 bg-white/[.03] p-2.5" data-testid="onboarding-intro-slides">
+        <div className="flex items-center gap-2">
+          <NovaMascot emotion={slide.emotion} size={34} force glow={false} className="shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[10.5px] font-bold text-[var(--accent-2)]">{slide.title}</p>
+            <p className="text-[9px] leading-snug text-[var(--muted)]">{slide.copy}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              aria-label="Previous intro slide"
+              onClick={() => setIntroSlide(i => (i + INTRO_SLIDES.length - 1) % INTRO_SLIDES.length)}
+              className="grid h-6 w-6 place-items-center rounded-md border border-white/10 text-[var(--muted)]"
+            >
+              <ArrowLeft size={11} />
+            </button>
+            <button
+              type="button"
+              aria-label="Next intro slide"
+              onClick={() => setIntroSlide(i => (i + 1) % INTRO_SLIDES.length)}
+              className="grid h-6 w-6 place-items-center rounded-md border border-white/10 text-[var(--muted)]"
+            >
+              <ArrowRight size={11} />
+            </button>
+          </div>
+        </div>
+        <div className="mt-1.5 flex items-center justify-center gap-1">
+          {INTRO_SLIDES.map((s, idx) => (
+            <button
+              key={s.id}
+              type="button"
+              aria-label={`Intro slide ${idx + 1}`}
+              onClick={() => setIntroSlide(idx)}
+              className={cn('h-1.5 rounded-full transition-all', introSlide === idx ? 'grad w-4' : 'w-1.5 bg-white/20')}
+            />
+          ))}
+        </div>
       </div>
+
+      {/* Profile setup mode toggle: Create new vs Already have a backup -> Import */}
+      <div className="mb-3 grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-white/[.02] p-1" role="group" aria-label="Profile setup choice">
+        <button
+          type="button"
+          aria-pressed={!hasExistingProfile}
+          onClick={() => setHasExistingProfile(false)}
+          className={cn(
+            'flex items-center justify-center gap-1 rounded-lg py-1.5 text-[10px] font-bold transition',
+            !hasExistingProfile ? 'grad text-white shadow-sm' : 'text-[var(--muted)]',
+          )}
+        >
+          <User size={11} /> Create Profile
+        </button>
+        <button
+          type="button"
+          aria-pressed={hasExistingProfile}
+          onClick={() => setHasExistingProfile(true)}
+          className={cn(
+            'flex items-center justify-center gap-1 rounded-lg py-1.5 text-[10px] font-bold transition',
+            hasExistingProfile ? 'grad text-white shadow-sm' : 'text-[var(--muted)]',
+          )}
+        >
+          <Download size={11} /> Have one? Import
+        </button>
+      </div>
+
+      {hasExistingProfile ? (
+        <div className="space-y-2.5" data-testid="onboarding-import-panel">
+          <label className="block">
+            <span className="micro mb-1 flex items-center gap-1 text-[var(--muted)]">
+              <Lock size={10} /> Passphrase (only if AES-256 encrypted)
+            </span>
+            <div className="flex gap-1.5">
+              <input
+                type="password"
+                value={importPass}
+                onChange={e => setImportPass(e.target.value)}
+                placeholder="Leave blank for standard JSON…"
+                aria-label="Onboarding backup passphrase"
+                className="field flex-1 text-[11px]"
+              />
+              {importRaw && (
+                <Btn small variant="soft" onClick={() => void recheckWithPassphrase()}>Unlock</Btn>
+              )}
+            </div>
+          </label>
+          <label className="bento bento-tile flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 border-dashed p-3 text-[11.5px] font-bold text-[var(--accent-2)]">
+            <Download size={14} /> Choose Backup File (.json / .nova)
+            <input
+              type="file"
+              accept=".json,.nova,application/json"
+              className="hidden"
+              aria-label="Import existing profile backup"
+              onChange={e => { void handleBackupPick(e.target.files?.[0]); e.target.value = ''; }}
+            />
+          </label>
+          {importErr && (
+            <p className="rounded-lg border border-[var(--bad)]/40 bg-[var(--bad)]/10 p-2 text-[10px] font-semibold text-[var(--bad)]">{importErr}</p>
+          )}
+          {importInfo?.ok && (
+            <div className="rounded-xl border border-[var(--ok)]/40 bg-[var(--ok)]/10 p-2.5 text-[10px]">
+              <p className="font-bold text-[var(--ok)]">
+                Ready to restore: {importInfo.ownerName} ({importInfo.encrypted ? 'AES-256-GCM' : 'Verified JSON'})
+              </p>
+              <p className="mt-0.5 text-[var(--muted)]">
+                {importInfo.keyCount} data stores
+                {importInfo.quantitative ? ` · Lv ${importInfo.quantitative.level ?? 1} (${importInfo.quantitative.xpTotal} XP) · ${importInfo.quantitative.streakDays}d streak` : ''}
+                {importInfo.hasAvatar ? ' · photo included' : ''}
+              </p>
+              <Btn small variant="grad" className="mt-2 w-full" onClick={() => void finishImport()}>
+                <CheckCircle2 size={12} /> Restore Profile &amp; Start
+              </Btn>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* Visual step pills */}
+          <div className="mb-3 grid grid-cols-3 gap-1.5">
+            {([
+              [1, 'Profile', User],
+              [2, 'Exam Date', CalendarClock],
+              [3, 'Theme & Lock', Palette],
+            ] as const).map(([idx, lbl, Icon]) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setStep(idx)}
+                className={cn(
+                  'flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[10px] font-bold transition',
+                  step === idx ? 'grad border-transparent text-white shadow-sm' : step > idx ? 'border-[var(--ok)]/40 bg-[var(--ok)]/10 text-[var(--ok)]' : 'border-white/10 text-[var(--muted)]',
+                )}
+              >
+                {step > idx ? <CheckCircle2 size={11} /> : <Icon size={11} />}
+                <span>{lbl}</span>
+              </button>
+            ))}
+          </div>
 
       {step === 1 && (
         <div className="space-y-2.5">
@@ -177,7 +385,7 @@ export function OnboardingCard({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-[11px] font-bold text-[var(--accent-2)]">See quotes, facts &amp; alerts by your interests?</p>
-                <p className="text-[9px] text-[var(--muted)]">We learn lightweightly on-device from what you save, copy &amp; study. You control this anytime.</p>
+                <p className="text-[9px] text-[var(--muted)]">Pick starting topics now — NOVA shifts them naturally over time as you read, quiz &amp; explore.</p>
               </div>
               <Toggle
                 checked={interestProf.enabled}
@@ -244,6 +452,8 @@ export function OnboardingCard({
             </Btn>
           </div>
         </div>
+      )}
+        </>
       )}
     </section>
   );

@@ -19,8 +19,8 @@ import { getBatterySaverStatus } from '@/lib/reminders';
 import { getStreak, levelOf, levelProgress, xpToNext } from '@/lib/xp';
 import { dayKey, daysUntil, haptic, isBrownNoisePlaying, playChime, toast, toggleBrownNoise, uid } from '@/lib/utils';
 import { MiniPlayer, useMediaState } from '@/lib/mediaPlayer';
-import { isMascotEmotion } from '@/lib/mascotEngine';
-import { NovaMascot } from './NovaMascot';
+import { getMascotEmotionMeta, getMascotMood, isMascotEmotion } from '@/lib/mascotEngine';
+import { NovaMascot, useLiveMascotEvent } from './NovaMascot';
 import { useYtMusicState, YtMusicBackgroundHost, YtMusicMiniBar } from '@/lib/ytMusicPlayer';
 
 import { Btn, Modal, Progress, useLocalState } from './ui';
@@ -204,7 +204,15 @@ export function Shell({
     return () => window.clearInterval(t);
   }, [settings.experimental?.pomodoroMicroBreak, current]);
 
+  const liveMascotEv = useLiveMascotEvent();
   const level = levelOf(total);
+  const logoMood = useMemo(() => {
+    if (settings.experimental?.novaMascot === false || settings.purposeLock) return null;
+    try { return getMascotMood(); } catch { return null; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings, total, streak.count, current]);
+  const logoEmotion = liveMascotEv?.emotion ?? logoMood?.emotion;
+  const logoMeta = logoEmotion ? getMascotEmotionMeta(logoEmotion) : null;
   return (
     <div className="relative mx-auto min-h-dvh w-full max-w-[430px]">
       <div className="aurora left-[-70px] top-[-50px] h-56 w-56 opacity-45" style={{ background: 'radial-gradient(circle, var(--accent), transparent 68%)' }} />
@@ -230,10 +238,31 @@ export function Shell({
             </button>
             <div className="flex items-center gap-1.5">
               <span className="truncate text-[15px] font-[650] tracking-tight">{settings.name}</span>
-              <span className="inline-flex items-center gap-1 rounded border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1 py-px text-[8px] font-bold tracking-[.1em]">
-                <img src={emblemUrl} alt="" className="h-3 w-3 shrink-0 object-contain" draggable={false} />
+              <button
+                type="button"
+                onClick={() => {
+                  if (logoMeta && !settings.purposeLock) {
+                    toast(`${logoMeta.emoji} NOVA is ${logoMeta.label}`, {
+                      body: liveMascotEv?.line ?? logoMood?.line ?? logoMeta.defaultLine,
+                      moduleId: 'system',
+                      target: 'activity',
+                      mascot: logoEmotion,
+                    });
+                  } else {
+                    onNavigate('home');
+                  }
+                }}
+                aria-label="NOVA app emblem and mood"
+                className="inline-flex items-center gap-1 rounded border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1.5 py-0.5 text-[8px] font-bold tracking-[.1em]"
+              >
+                <img
+                  src={logoMeta && !settings.purposeLock ? logoMeta.src : emblemUrl}
+                  alt={logoMeta ? `NOVA ${logoMeta.label}` : ''}
+                  className="h-3.5 w-3.5 shrink-0 object-contain"
+                  draggable={false}
+                />
                 {(studioPrefs.appTitle || 'NOVA')} · ICS
-              </span>
+              </button>
             </div>
           </div>
           {batterySaver.active && (

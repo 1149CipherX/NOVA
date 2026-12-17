@@ -280,10 +280,14 @@ export function SettingsNotificationsSection({
         </div>
         {snap.ranked.some(r => r.score > 0) && (
           <div className="space-y-1 pt-1">
+            <p className="text-[8.5px] font-semibold text-[var(--accent-2)]">{snap.evolutionSummary}</p>
             {snap.ranked.filter(r => r.score > 0).slice(0, 4).map(r => (
               <div key={r.id} className="space-y-0.5">
                 <div className="flex items-center justify-between text-[9px]">
-                  <span className="font-semibold">{r.label}</span>
+                  <span className="font-semibold">
+                    {r.label}
+                    {r.trend === 'rising' ? ' ↑' : r.trend === 'cooling' ? ' ↓' : ''}
+                  </span>
                   <span className="text-[var(--muted)] tabular">{r.pct}%</span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
