@@ -47,7 +47,7 @@ export const ALL_LS_KEYS = [
   // Activity brain (open/session/battery rhythm), exploration coverage/missions & streak guardian state
   'nova_activity_signals', 'nova_exploration', 'nova_streak_guard',
   // User-centered daily pillar time plan & 7/day notification budget counter
-  'nova_user_plan', 'nova_notif_daily_counts',
+  'nova_user_plan', 'nova_notif_daily_counts', 'nova_launcher_icon_idx',
 ] as const;
 
 export type IdbLifecycleState = 'healthy' | 'degraded' | 'blocked' | 'quota-exceeded' | 'unavailable';
@@ -2045,7 +2045,7 @@ export const DEFAULT_STUDIO_PREFS: StudioPrefs = {
   surface: '#111722',
   density: 'comfortable',
   radius: 18,
-  appTitle: 'NOVA',
+  appTitle: 'Nova',
 };
 
 const safeStudioHex = (v: unknown, fb: string): string =>
@@ -2113,6 +2113,11 @@ export function applyStudioPrefs(prefs: StudioPrefs, themeId?: string): void {
   if (d.dataset) {
     d.dataset.density = clean.density;
     d.dataset.mode = mode;
+  }
+  try {
+    document.title = `${clean.appTitle} ✦ - Offline study super-app`;
+  } catch {
+    /* document.title optional in restricted environments */
   }
 }
 

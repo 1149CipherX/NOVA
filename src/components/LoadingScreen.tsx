@@ -28,7 +28,7 @@ const STEP_ICONS = {
 
 export function NovaLoadingScreen({
   mode = 'module',
-  title = 'NOVA ✦ Syncing',
+  title,
   steps = DEFAULT_LOADING_STEPS,
   onClose,
 }: {
@@ -39,6 +39,7 @@ export function NovaLoadingScreen({
 }) {
   const [stepIdx, setStepIdx] = useState(0);
   const [prefs, setPrefs] = useState<StudioPrefs>(() => getStudioPrefs());
+  const displayTitle = title ?? `${prefs.appTitle || 'Nova'} ✦ Syncing`;
 
   useEffect(() => {
     const sync = () => setPrefs(getStudioPrefs());
@@ -103,7 +104,7 @@ export function NovaLoadingScreen({
       </div>
       <p className="text-[10px] font-bold uppercase tracking-[.14em]" style={{ color: 'var(--accent-2)' }}>
         <Sparkles size={10} className="mr-1 inline" />
-        {title}
+        {displayTitle}
       </p>
       <p className="mt-1 text-[14px] font-bold text-[var(--ink)]">{current.label}</p>
       <p className="mt-0.5 text-[10px] text-[var(--muted)]">{current.sub}</p>

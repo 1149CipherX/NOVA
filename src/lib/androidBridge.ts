@@ -99,6 +99,21 @@ interface CapToastPlugin {
   show?: (opts: { text: string; duration?: 'short' | 'long'; position?: 'top' | 'center' | 'bottom' }) => Promise<unknown>;
 }
 
+/** Native NOVA Android WebView bridge injected as `window.NovaNative` by the APK. */
+export interface NovaNativeBridge {
+  /** Enables one of the 16 launcher icon aliases (1..16) without killing the app. */
+  setLauncherIcon?: (index: number) => void;
+  /** No-op hook kept so situational icon sync never overrides restart-based rotation. */
+  updateLauncherIcon?: (id: string, label: string) => void;
+  /** Opens Android's Text-to-speech settings / voice-data installer. */
+  openTtsVoiceInstaller?: () => void;
+  /** Speaks text through Android's system TextToSpeech engine (downloadable voices). */
+  speakText?: (text: string, lang?: string) => void;
+  stopSpeaking?: () => void;
+  getTtsState?: () => string;
+  getTtsEngine?: () => string;
+}
+
 type BridgeWindow = Window & {
   Capacitor?: {
     Plugins?: {
@@ -147,7 +162,19 @@ type BridgeWindow = Window & {
     notifyUserAction?: (title: string, body?: string) => void;
   };
   androidBiometric?: { isBiometricAvailable?: () => boolean };
+  NovaNative?: NovaNativeBridge;
 };
+
+/** Returns the native NOVA WebView bridge (launcher rotation + offline system TTS) when running in the APK. */
+export function getNovaNativeBridge(): NovaNativeBridge | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const bridge = (window as BridgeWindow).NovaNative;
+    return bridge && typeof bridge === 'object' ? bridge : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function detectAndroidCapabilities(): AndroidCapabilities {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {

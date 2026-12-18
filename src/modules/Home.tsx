@@ -25,6 +25,8 @@ import {
   getSituationalAppIcon,
 } from '@/lib/dailyCurator';
 import { MascotMoodChip, MascotMoodTray, NovaMascot } from '@/components/NovaMascot';
+import { DotMatrixReveal, MorphIcon } from '@/components/SkillsUI';
+import { cn } from '@/utils/cn';
 import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 import { getStreak, todayXp } from '@/lib/xp';
 import { dayKey, daysUntil, fmtBytes, timeAgo, toast } from '@/lib/utils';
@@ -91,6 +93,7 @@ export default function Home({ onNavigate }: ModuleProps) {
   const [previewEmotion, setPreviewEmotion] = useState<MascotEmotion | null>(null);
   const [brainTick, setBrainTick] = useState(0);
   const [nudgePrefsTick, setNudgePrefsTick] = useState(0);
+  const [showFlowSteps, setShowFlowSteps] = useState(false);
   const [userPlan] = useLocalState('nova_user_plan', null);
   useLocalState('nova_activity_signals', {});
   useLocalState('nova_exploration', {});
@@ -631,17 +634,20 @@ export default function Home({ onNavigate }: ModuleProps) {
       })()}
 
       {mode === 'all' && !settings.purposeLock && (
-        <div className="mb-3 grid grid-cols-3 gap-1.5" role="navigation" aria-label="NOVA three pillars">
-          {NOVA_PILLARS.map(pillar => (
+        <div className="mb-3 grid grid-cols-2 gap-2" role="navigation" aria-label="NOVA three pillars">
+          {NOVA_PILLARS.map((pillar, idx) => (
             <button
               key={pillar.id}
               type="button"
               onClick={() => onNavigate('more', pillar.id)}
-              className="bento bento-tile p-2.5 text-left"
+              className={cn(
+                'bento bento-tile p-3 text-left',
+                idx === NOVA_PILLARS.length - 1 && NOVA_PILLARS.length % 2 === 1 && 'col-span-2',
+              )}
               style={{ borderColor: `${pillar.accent}44` }}
             >
-              <p className="text-[10px] font-extrabold leading-tight" style={{ color: pillar.accent }}>{pillar.name}</p>
-              <p className="mt-1 line-clamp-2 text-[8.5px] leading-snug text-[var(--muted)]">{pillar.desc}</p>
+              <p className="text-[11px] font-extrabold leading-tight" style={{ color: pillar.accent }}>{pillar.name}</p>
+              <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-[var(--muted)]">{pillar.desc}</p>
             </button>
           ))}
         </div>
@@ -715,69 +721,110 @@ export default function Home({ onNavigate }: ModuleProps) {
       })()}
 
       {!settings.purposeLock && curatorData && (
-        <section className="space-y-3" data-testid="home-situational-curator">
+        <section className="mb-3 space-y-3" data-testid="home-situational-curator">
           <div
             data-testid="home-situational-icon"
-            className="rounded-3xl p-4 sm:p-5 bg-white/[0.03] border border-white/[0.08] flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+            className="bento-hero nova-mask-reveal nova-stage-1 p-4 sm:p-5 space-y-3"
           >
-            <div className="flex items-start gap-3.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => onNavigate(curatorData.appIcon.moduleId, curatorData.appIcon.target)}
-                title={curatorData.appIcon.reason}
-                style={{ background: curatorData.appIcon.gradient }}
-                className="w-16 h-16 shrink-0 rounded-2xl border border-white/20 shadow-lg flex flex-col items-center justify-center p-1 hover:scale-[1.03] transition"
-              >
-                <NovaMascot emotion={curatorData.appIcon.emotion} size={36} />
-                <span className="text-[9px] font-black uppercase tracking-wider text-white/95 leading-none mt-0.5 truncate max-w-full">
-                  {curatorData.appIcon.shortTag}
-                </span>
-              </button>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2 mb-1">
-                  <span className="rounded-full border border-[color-mix(in_srgb,var(--accent-2)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent-2)_14%,transparent)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--accent-2)]">
-                    App Icon · {curatorData.appIcon.label}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate(curatorData.appIcon.moduleId, curatorData.appIcon.target)}
+                  title={curatorData.appIcon.reason}
+                  style={{ background: curatorData.appIcon.gradient }}
+                  className="w-16 h-16 shrink-0 rounded-2xl border border-white/25 shadow-lg flex flex-col items-center justify-center p-1 hover:scale-[1.03] active:scale-95 transition"
+                >
+                  <MorphIcon stateKey={curatorData.appIcon.emotion}>
+                    <NovaMascot emotion={curatorData.appIcon.emotion} size={36} />
+                  </MorphIcon>
+                  <span className="text-[9.5px] font-black uppercase tracking-wider text-white/95 leading-none mt-0.5 truncate max-w-full">
+                    {curatorData.appIcon.shortTag}
                   </span>
-                  <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--muted)]">
-                    {curatorData.flow.nowSlotLabel}
-                  </span>
-                </div>
-                <p className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
-                  {curatorData.flow.summary}
-                </p>
-                <p className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">
-                  {curatorData.appIcon.reason}
-                </p>
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] font-bold">
-                  <span className="rounded-full border border-[color-mix(in_srgb,var(--accent-2)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent-2)_10%,transparent)] px-2 py-0.5 text-[var(--accent-2)]">
-                    Study {curatorData.flow.progress.study.doneMin}/{curatorData.flow.progress.study.targetMin}m
-                  </span>
-                  <span className="rounded-full border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-2 py-0.5 text-[var(--accent)]">
-                    Learn {curatorData.flow.progress.learning.doneMin}/{curatorData.flow.progress.learning.targetMin}m
-                  </span>
-                  <span className="rounded-full border border-[color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[color-mix(in_srgb,var(--warn)_12%,transparent)] px-2 py-0.5 text-[var(--warn)]">
-                    Fun {curatorData.flow.progress.fun.doneMin}/{curatorData.flow.progress.fun.targetMin}m
-                  </span>
+                </button>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                    <span className="whitespace-nowrap rounded-full border border-[color-mix(in_srgb,var(--accent-2)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent-2)_14%,transparent)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--accent-2)]">
+                      App Icon · {curatorData.appIcon.label}
+                    </span>
+                    <span className="whitespace-nowrap rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[var(--muted)]">
+                      {curatorData.flow.nowSlotLabel}
+                    </span>
+                    <DotMatrixReveal
+                      value={curatorData.flow.progress.totalDoneMin}
+                      max={Math.max(1, curatorData.flow.progress.totalTargetMin)}
+                      cols={8}
+                      rows={2}
+                      label={`Today progress ${curatorData.flow.progress.totalDoneMin} of ${curatorData.flow.progress.totalTargetMin} minutes`}
+                    />
+                  </div>
+                  <p className="text-xs sm:text-sm font-semibold text-[var(--ink)]">
+                    {curatorData.flow.summary}
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">
+                    {curatorData.appIcon.reason}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                    <span className="whitespace-nowrap rounded-full border border-[color-mix(in_srgb,var(--accent-2)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent-2)_10%,transparent)] px-2 py-0.5 text-[var(--accent-2)]">
+                      Study {curatorData.flow.progress.study.doneMin}/{curatorData.flow.progress.study.targetMin}m
+                    </span>
+                    <span className="whitespace-nowrap rounded-full border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-2 py-0.5 text-[var(--accent)]">
+                      Learn {curatorData.flow.progress.learning.doneMin}/{curatorData.flow.progress.learning.targetMin}m
+                    </span>
+                    <span className="whitespace-nowrap rounded-full border border-[color-mix(in_srgb,var(--warn)_35%,transparent)] bg-[color-mix(in_srgb,var(--warn)_12%,transparent)] px-2 py-0.5 text-[var(--warn)]">
+                      Fun {curatorData.flow.progress.fun.doneMin}/{curatorData.flow.progress.fun.targetMin}m
+                    </span>
+                  </div>
                 </div>
               </div>
+              <div className="flex flex-wrap items-center lg:flex-col lg:items-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate(curatorData.flow.nextStep.moduleId, curatorData.flow.nextStep.target)}
+                  className="grad min-h-10 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-bold text-white shadow-md transition active:scale-95"
+                >
+                  Follow Step →
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={showFlowSteps}
+                  onClick={() => setShowFlowSteps(v => !v)}
+                  className="bento bento-tile min-h-9 whitespace-nowrap px-3 text-[10.5px] font-bold text-[var(--accent-2)]"
+                >
+                  {showFlowSteps ? 'Hide steps' : `${curatorData.flow.steps.length} Steps`}
+                </button>
+              </div>
             </div>
-            <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => onNavigate(curatorData.flow.nextStep.moduleId, curatorData.flow.nextStep.target)}
-                className="grad min-h-10 rounded-xl px-3.5 py-2 text-xs font-bold text-white shadow-md transition active:scale-95"
-              >
-                Follow Step →
-              </button>
-              <span className="max-w-[220px] text-[10px] leading-snug text-[var(--muted)]">
-                {curatorData.flow.steps.length} calculated steps today
-              </span>
+
+            <div className="nova-expand-grid" data-open={showFlowSteps ? 'true' : 'false'}>
+              <div className="nova-expand-inner">
+                <div className="grid grid-cols-1 gap-1.5 border-t border-white/10 pt-2.5">
+                  {curatorData.flow.steps.map(step => (
+                    <button
+                      key={`${step.order}-${step.moduleId}-${step.name}`}
+                      type="button"
+                      onClick={() => onNavigate(step.moduleId, step.target)}
+                      className="bento bento-tile flex items-center justify-between gap-2 px-3 py-2 text-left"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[11px] font-bold text-[var(--ink)]">
+                          {step.order}. {step.name} · {step.minutes}m
+                        </p>
+                        <p className="truncate text-[10px] text-[var(--muted)]">{step.reason}</p>
+                      </div>
+                      <span className="whitespace-nowrap text-[10px] font-bold text-[var(--accent-2)]">
+                        {step.done ? 'Done ✓' : 'Go →'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
 
           <div
             data-testid="home-calculated-hub"
-            className="rounded-3xl p-4 sm:p-5 bg-white/[0.025] border border-white/[0.07] space-y-3"
+            className="bento nova-mask-reveal nova-stage-2 p-4 sm:p-5 space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -792,7 +839,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                 type="button"
                 data-testid="home-calculated-quiz-btn"
                 onClick={() => onNavigate('quickquiz', 'calculated')}
-                className="min-h-9 rounded-xl border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] px-3 py-2 text-xs font-bold text-[var(--ink)] transition hover:brightness-105"
+                className="min-h-10 whitespace-nowrap rounded-xl border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] px-3.5 py-2 text-xs font-bold text-[var(--ink)] transition hover:brightness-105 active:scale-95"
               >
                 Calculated Daily Quiz ({curatorData.quiz.questions.length}Q) →
               </button>

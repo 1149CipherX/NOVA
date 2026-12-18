@@ -11,9 +11,10 @@ import { AlertTriangle, ArrowRight, ArrowUp, BatteryCharging, BookOpenCheck, Cal
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type TouchEvent } from 'react';
 import emblemUrl from '@/assets/nova-emblem.webp';
 import { cn } from '@/utils/cn';
-import { DEFAULT_STUDIO_PREFS, getSettings, getStorageSafetyStatus, saveSettings, storageBlocked, type ContentMode, type NovaSettings, type StudioPrefs } from '@/lib/storage';
+import { DEFAULT_STUDIO_PREFS, getSettings, getStorageSafetyStatus, saveSettings, saveStudioPrefs, storageBlocked, type ContentMode, type NovaSettings, type StudioPrefs } from '@/lib/storage';
 import { OPEN_PURPOSE_VAULT_EVENT, openPurposeVault, PURPOSE_TRIGGER_CODE } from '@/lib/purposeVault';
 import { PurposeVaultModal } from './PurposeVaultModal';
+import { AppNameModal } from './AppNameModal';
 import { removeAvatar, saveAvatarFromFile, useAvatarUrl } from '@/lib/profile';
 import { getBatterySaverStatus } from '@/lib/reminders';
 import { getStreak, levelOf, levelProgress, xpToNext } from '@/lib/xp';
@@ -21,6 +22,7 @@ import { dayKey, daysUntil, haptic, isBrownNoisePlaying, playChime, toast, toggl
 import { MiniPlayer, useMediaState } from '@/lib/mediaPlayer';
 import { getMascotEmotionMeta, getMascotMood, isMascotEmotion } from '@/lib/mascotEngine';
 import { NovaMascot, useLiveMascotEvent } from './NovaMascot';
+import { MorphIcon } from './SkillsUI';
 import { useYtMusicState, YtMusicBackgroundHost, YtMusicMiniBar } from '@/lib/ytMusicPlayer';
 
 import { Btn, Modal, Progress, useLocalState } from './ui';
@@ -109,6 +111,7 @@ export function Shell({
   const [greetShift, setGreetShift] = useState(() => new Date().getDate() % 4);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [purposeOpen, setPurposeOpen] = useState(false);
+  const [appNameOpen, setAppNameOpen] = useState(false);
   const [xpOpen, setXpOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const total = useLocalState('nova_xp_total', 0)[0];
@@ -119,6 +122,7 @@ export function Shell({
   const avatarUrl = useAvatarUrl();
   const mainRef = useRef<HTMLElement>(null);
   const touchStartRef = useRef<{ x: number; y: number; at: number; blocked: boolean } | null>(null);
+  const [edgePull, setEdgePull] = useState(0);
   const [rulerY, setRulerY] = useState(260);
   const [scratchOpen, setScratchOpen] = useState(false);
   const [brownPlaying, setBrownPlaying] = useState(isBrownNoisePlaying);
@@ -146,9 +150,26 @@ export function Shell({
     };
   };
 
+  const onTouchMoveSwipe = (e: TouchEvent<HTMLElement>) => {
+    const start = touchStartRef.current;
+    if (!start || start.blocked || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) < 18 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+    const tabIdx = modeTabs.findIndex(([id]) => id === current);
+    const atLeftEdge = (tabIdx === 0 || tabIdx === -1) && dx > 0;
+    const atRightEdge = tabIdx === modeTabs.length - 1 && dx < 0;
+    if (atLeftEdge || atRightEdge) {
+      const damped = Math.max(-14, Math.min(14, dx * 0.16));
+      setEdgePull(damped);
+    }
+  };
+
   const onTouchEndSwipe = (e: TouchEvent<HTMLElement>) => {
     const start = touchStartRef.current;
     touchStartRef.current = null;
+    if (edgePull !== 0) setEdgePull(0);
     if (!start || start.blocked || e.changedTouches.length !== 1) return;
     const t = e.changedTouches[0];
     const dx = t.clientX - start.x;
@@ -222,13 +243,13 @@ export function Shell({
   const logoEmotion = liveMascotEv?.emotion ?? logoMood?.emotion;
   const logoMeta = logoEmotion ? getMascotEmotionMeta(logoEmotion) : null;
   return (
-    <div className="relative mx-auto min-h-dvh w-full max-w-[430px]">
+    <div className="relative mx-auto min-h-svh w-full max-w-[430px]">
       <div className="aurora left-[-70px] top-[-50px] h-56 w-56 opacity-45" style={{ background: 'radial-gradient(circle, var(--accent), transparent 68%)' }} />
       <div className="aurora right-[-80px] top-[28%] h-64 w-64 opacity-28" style={{ background: 'radial-gradient(circle, var(--accent-2), transparent 68%)', animationDelay: '-7s' }} />
       <div className="aurora left-[18%] bottom-[-70px] h-56 w-56 opacity-25" style={{ background: 'radial-gradient(circle, var(--accent), var(--accent-2) 45%, transparent 72%)', animationDelay: '-13s' }} />
 
       {/* Header */}
-      <header className="fixed left-1/2 top-0 z-40 w-full max-w-[430px] -translate-x-1/2 border-b border-white/[.1] bg-[color-mix(in_srgb,var(--bg)_78%,transparent)] backdrop-blur-xl saturate-150 shadow-[0_8px_28px_-14px_rgba(0,0,0,0.65)]">
+      <header className="fixed left-1/2 top-0 z-40 w-full max-w-[430px] -translate-x-1/2 border-b border-white/[.1] bg-[color-mix(in_srgb,var(--bg)_78%,transparent)] backdrop-blur-xl saturate-150 shadow-[0_8px_28px_-14px_var(--glow)]">
         <div className="flex items-center gap-2 px-2.5 pb-1.5 pt-[max(.625rem,env(safe-area-inset-top))]">
           <button onClick={() => setProfileOpen(true)} aria-label="Open profile" className="grad relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl text-[14px] font-bold text-white shadow-lg">
             {avatarUrl
@@ -264,13 +285,15 @@ export function Shell({
                 title={logoMeta && !settings.purposeLock ? `NOVA is ${logoMeta.label}` : 'NOVA'}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1.5 py-1 text-[7.5px] font-bold leading-none tracking-[.06em]"
               >
-                <img
-                  src={logoMeta && !settings.purposeLock ? logoMeta.src : emblemUrl}
-                  alt={logoMeta ? `NOVA ${logoMeta.label}` : ''}
-                  className="h-3 w-3 shrink-0 object-contain"
-                  draggable={false}
-                />
-                {(studioPrefs.appTitle || 'NOVA')}<span className="hidden min-[385px]:inline">&nbsp;· ICS</span>
+                <MorphIcon stateKey={logoMeta && !settings.purposeLock ? (logoEmotion ?? 'default') : 'emblem'}>
+                  <img
+                    src={logoMeta && !settings.purposeLock ? logoMeta.src : emblemUrl}
+                    alt={logoMeta ? `NOVA ${logoMeta.label}` : ''}
+                    className="h-3.5 w-3.5 shrink-0 object-contain"
+                    draggable={false}
+                  />
+                </MorphIcon>
+                {(studioPrefs.appTitle || 'Nova')}<span className="hidden min-[385px]:inline">&nbsp;· ICS</span>
               </button>
             </div>
           </div>
@@ -349,6 +372,7 @@ export function Shell({
         id="main-content"
         tabIndex={-1}
         onTouchStart={onTouchStartSwipe}
+        onTouchMove={onTouchMoveSwipe}
         onTouchEnd={onTouchEndSwipe}
         className={cn(
           'relative z-10 overflow-x-clip pb-[calc(8rem+env(safe-area-inset-bottom))]',
@@ -374,7 +398,13 @@ export function Shell({
             </button>
           </div>
         )}
-        <div key={current + ':' + routeKey} className={slideClass} onMouseMove={e => { if (settings.experimental?.readingRuler) setRulerY(e.clientY); }} onTouchMove={e => { if (settings.experimental?.readingRuler && e.touches[0]) setRulerY(e.touches[0].clientY); }}>
+        <div
+          key={current + ':' + routeKey}
+          className={cn(slideClass, 'nova-rubber-edge')}
+          style={edgePull ? { transform: `translate3d(${edgePull}px, 0, 0)` } : undefined}
+          onMouseMove={e => { if (settings.experimental?.readingRuler) setRulerY(e.clientY); }}
+          onTouchMove={e => { if (settings.experimental?.readingRuler && e.touches[0]) setRulerY(e.touches[0].clientY); }}
+        >
           {children}
         </div>
         {settings.experimental?.readingRuler && (
@@ -441,7 +471,7 @@ export function Shell({
       )}
 
       {/* Bottom nav */}
-      <nav className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-white/[.1] bg-[color-mix(in_srgb,var(--bg)_82%,transparent)] backdrop-blur-xl saturate-150 shadow-[0_-10px_28px_-14px_rgba(0,0,0,0.6)]" style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 4px)' }} aria-label="Primary">
+      <nav className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-white/[.1] bg-[color-mix(in_srgb,var(--bg)_82%,transparent)] backdrop-blur-xl saturate-150 shadow-[0_-10px_28px_-14px_var(--glow)]" style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 4px)' }} aria-label="Primary">
         <div className="grid grid-cols-5">
           {modeTabs.map(([id, label]) => {
             const Icon = id === 'more' && settings.contentMode === 'study'
@@ -461,8 +491,9 @@ export function Shell({
         </div>
       </nav>
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={(id, t) => { setPaletteOpen(false); onNavigate(id, t); }} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={(id, t) => { setPaletteOpen(false); onNavigate(id, t); }} onOpenAppName={() => { setPaletteOpen(false); setAppNameOpen(true); }} />
       <PurposeVaultModal open={purposeOpen} onClose={() => setPurposeOpen(false)} onAfterChange={() => onNavigate('home')} />
+      <AppNameModal open={appNameOpen} onClose={() => setAppNameOpen(false)} />
       <XpSheet open={xpOpen} onClose={() => setXpOpen(false)} />
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} settings={settings} />
       <Toasts onNavigate={onNavigate} />
@@ -547,7 +578,7 @@ function RoughWorkScratchpadModal({ open, onClose }: { open: boolean; onClose: (
   );
 }
 
-interface PaletteAction { id: string; label: string; hint: string; go: [string, string?] }
+interface PaletteAction { id: string; label: string; hint: string; go: [string, string?]; special?: 'app-name' }
 const PALETTE_ACTIONS: PaletteAction[] = [
   { id: 'a1', label: 'Add a review card', hint: 'Action · SRS', go: ['review', 'add'] },
   { id: 'a2', label: 'Load starter deck', hint: 'Action · SRS', go: ['review', 'starter'] },
@@ -569,8 +600,9 @@ const PALETTE_ACTIONS: PaletteAction[] = [
   { id: 'a18', label: 'Offline World Map & straits', hint: 'Study · Atlas', go: ['worldmap'] },
   { id: 'a19', label: 'Visual Concept Graphs (Subject & Chapter)', hint: 'Study · Interactive Graphs', go: ['graphexplainer'] },
   { id: 'a20', label: 'Skills Studio (8 Life & Tech Skills)', hint: 'Skills · Playbooks & Drills', go: ['skills'] },
+  { id: 'a21', label: 'Change app name', hint: 'Action · Rename app title', go: ['settings'], special: 'app-name' },
 ];
-function CommandPalette({ open, onClose, onNavigate }: { open: boolean; onClose: () => void; onNavigate: (id: string, t?: string) => void }) {
+function CommandPalette({ open, onClose, onNavigate, onOpenAppName }: { open: boolean; onClose: () => void; onNavigate: (id: string, t?: string) => void; onOpenAppName: () => void }) {
   const [q, setQ] = useState('');
   const [idx, setIdx] = useState(0);
   const [kind, setKind] = useState<SearchKind | 'all'>('all');
@@ -580,10 +612,33 @@ function CommandPalette({ open, onClose, onNavigate }: { open: boolean; onClose:
   const recent = useMemo(() => getRecentSearches(), [open, refresh]);
   const contentResults = useMemo(() => searchIndex(index, q, kind, 35), [index, q, kind]);
   const actionResults = useMemo(() => {
-    const term = q.trim().toLowerCase();
+    const raw = q.trim();
+    const term = raw.toLowerCase();
     if (kind !== 'all' && kind !== 'action') return [];
-    return PALETTE_ACTIONS.filter(a => !term || `${a.label} ${a.hint}`.toLowerCase().includes(term))
-      .map(a => ({ id: a.id, title: a.label, detail: a.hint, module: a.go[0], target: a.go[1], kind: 'action' as const, score: term ? 5 : 1 }));
+    type ActionRow = { id: string; title: string; detail: string; module: string; target?: string; kind: 'action'; score: number; special?: 'app-name' | 'rename'; appName?: string };
+    const rows: ActionRow[] = PALETTE_ACTIONS
+      .filter(a => !term || `${a.label} ${a.hint}`.toLowerCase().includes(term))
+      .map(a => {
+        const labelHit = term && a.label.toLowerCase().includes(term);
+        const hintHit = term && a.hint.toLowerCase().includes(term);
+        return { id: a.id, title: a.label, detail: a.hint, module: a.go[0], target: a.go[1], kind: 'action' as const, score: term ? (labelHit ? 80 : hintHit ? 30 : 4) : 1, special: a.special };
+      });
+    const directRename = /^(?:rename|name)\s+(.+)$/i.exec(raw);
+    const newName = directRename?.[1]?.replace(/<[^>]*>/g, '').slice(0, 32).trim();
+    if (newName) {
+      rows.unshift({
+        id: 'appname-direct',
+        title: `Set app name to "${newName}"`,
+        detail: 'Action · App name · Enter to apply',
+        module: 'settings',
+        target: undefined,
+        kind: 'action' as const,
+        score: 1000,
+        special: 'rename' as const,
+        appName: newName,
+      });
+    }
+    return rows;
   }, [q, kind]);
   const results = useMemo(() => {
     const s = getSettings();
@@ -607,6 +662,18 @@ function CommandPalette({ open, onClose, onNavigate }: { open: boolean; onClose:
   }, [open]);
   const openResult = (result: SearchResult | (typeof actionResults)[number]) => {
     if (q.trim()) rememberSearch(q);
+    const special = 'special' in result ? result.special : undefined;
+    if (special === 'app-name') {
+      onOpenAppName();
+      return;
+    }
+    if (special === 'rename' && 'appName' in result && result.appName) {
+      const saved = saveStudioPrefs({ appTitle: result.appName });
+      playChime('ok');
+      toast(`App name set to "${saved.appTitle}"`, { body: 'Updated across the header badge, document title and studio previews.', mascot: 'proud' });
+      onClose();
+      return;
+    }
     onNavigate(result.module, result.target);
   };
   useEffect(() => {

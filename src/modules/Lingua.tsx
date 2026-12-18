@@ -1,9 +1,14 @@
-import { BookOpen, CheckCircle2, Globe2, HelpCircle, Layers, Languages, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { BookOpen, CheckCircle2, Download, Globe2, HelpCircle, Layers, Languages, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   LINGUA_LANGUAGES, LINGUA_POPULAR_COUNT, LINGUA_RARE_COUNT, LINGUA_TOTAL_PHRASES,
   type LinguaLanguage, type LinguaMode, type LinguaPhrase, type PhraseCategory,
 } from '@/data/knowledge/linguaData';
+import { getNovaNativeBridge } from '@/lib/androidBridge';
+import {
+  detectTtsMode, isNativeTtsAvailable, listWebVoices, openOfflineVoiceInstaller,
+  pickVoiceForLang, readNativeTtsInfo, stopLinguaSpeech, subscribeWebVoices,
+} from '@/lib/linguaTts';
 import type { SrsCard } from '@/lib/srs';
 import { addXp } from '@/lib/xp';
 import { haptic, toast, uid } from '@/lib/utils';
@@ -48,14 +53,32 @@ function buildLinguaQuiz(pool: LinguaLanguage[], seedShift: number): QuizQuestio
 }
 
 function speakPhrase(text: string, speechLang?: string) {
+  if (!speechLang) {
+    toast('No recorded voice for this language', { body: 'Use the romanized pronunciation guide shown with each phrase.' });
+    return;
+  }
+  // Prefer Android's native TextToSpeech engine with downloadable system voice data
+  // (keeps the APK light — no bundled audio clips).
+  const native = getNovaNativeBridge();
+  if (typeof native?.speakText === 'function') {
+    try {
+      native.stopSpeaking?.();
+      native.speakText(text, speechLang);
+      return;
+    } catch {
+      /* fall through to Web Speech */
+    }
+  }
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    toast('Offline pronunciation unavailable', { body: 'Use the phonetic guide next to each phrase.' });
+    toast('Offline pronunciation unavailable', { body: 'Download Android text-to-speech voice data or use the phonetic guide next to each phrase.' });
     return;
   }
   try {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     if (speechLang) u.lang = speechLang;
+    const voice = pickVoiceForLang(listWebVoices(), speechLang);
+    if (voice) u.voice = voice;
     u.rate = 0.88;
     u.onerror = () => toast('Voice pack unavailable', { body: 'Install text-to-speech voice in Android Settings or read the phonetic guide.' });
     window.speechSynthesis.speak(u);
@@ -78,6 +101,36 @@ export default function Lingua({ onBack, target }: ModuleProps) {
   const [learned, setLearned] = useLocalState<string[]>('nova_lingua_progress', []);
   const [srsCards, setSrsCards] = useLocalState<SrsCard[]>('nova_srs_cards', []);
 
+  // Offline pronunciation: native Android system TTS (downloadable voices) + Web Speech fallback
+  const nativeTtsAvailable = useMemo(() => isNativeTtsAvailable(), []);
+  const [webVoices, setWebVoices] = useState<SpeechSynthesisVoice[]>(() => listWebVoices());
+  const [nativeTtsInfo, setNativeTtsInfo] = useState(() => readNativeTtsInfo());
+
+  useEffect(() => {
+    setWebVoices(listWebVoices());
+    const unsubscribe = subscribeWebVoices(() => setWebVoices(listWebVoices()));
+    let pollId: number | undefined;
+    if (!nativeTtsAvailable) {
+      // Some Android WebViews populate voices lazily without firing voiceschanged.
+      let tries = 0;
+      pollId = window.setInterval(() => {
+        tries += 1;
+        const next = listWebVoices();
+        if (next.length) {
+          setWebVoices(next);
+          if (pollId !== undefined) window.clearInterval(pollId);
+        } else if (tries >= 8 && pollId !== undefined) {
+          window.clearInterval(pollId);
+        }
+      }, 500);
+    }
+    return () => {
+      unsubscribe();
+      if (pollId !== undefined) window.clearInterval(pollId);
+      stopLinguaSpeech();
+    };
+  }, [nativeTtsAvailable]);
+
   // Quiz state
   const [quizScope, setQuizScope] = useState<'current' | LinguaMode>('current');
   const [quizSeed, setQuizSeed] = useState(1);
@@ -94,6 +147,50 @@ export default function Lingua({ onBack, target }: ModuleProps) {
     () => visibleLangs.find(l => l.id === selectedId) ?? LINGUA_LANGUAGES.find(l => l.id === selectedId) ?? visibleLangs[0],
     [visibleLangs, selectedId],
   );
+
+  const matchedWebVoice = useMemo(
+    () => pickVoiceForLang(webVoices, currentLang.speechLang),
+    [webVoices, currentLang.speechLang],
+  );
+  const ttsMode = detectTtsMode(currentLang.speechLang, nativeTtsAvailable, Boolean(matchedWebVoice));
+  const hasSpeechLang = Boolean(currentLang.speechLang);
+
+  const openVoiceData = () => {
+    if (openOfflineVoiceInstaller()) {
+      toast('Opening Android Text-to-speech settings', { body: 'Pick your TTS engine → Install voice data → download the language you want, then return to Lingua.' });
+      return;
+    }
+    toast('Install offline voice data', { body: 'Open Android Settings → Accessibility → Text-to-speech output → Install voice data. Voices stay on your device — no audio is bundled in NOVA.' });
+  };
+
+  const testCurrentVoice = () => {
+    const sample = currentLang.phrases[0];
+    if (!sample) return;
+    speakPhrase(sample.native, currentLang.speechLang);
+    if (nativeTtsAvailable) {
+      window.setTimeout(() => setNativeTtsInfo(readNativeTtsInfo()), 600);
+    }
+  };
+
+  const voiceTitle =
+    ttsMode === 'native'
+      ? (nativeTtsInfo.state === 'failed' ? 'Text-to-speech engine unavailable' : 'Offline voice ready · Android system TTS')
+      : ttsMode === 'web-voice'
+        ? `Device voice ready · ${matchedWebVoice?.name ?? 'Web Speech'}`
+        : ttsMode === 'needs-data'
+          ? `Voice data needed for ${currentLang.name}`
+          : `No recorded voice for ${currentLang.name}`;
+  const voiceDetail =
+    ttsMode === 'native'
+      ? (nativeTtsInfo.state === 'failed'
+          ? `Install or enable an Android Text-to-speech engine, then download ${currentLang.name} (${currentLang.speechLang}) voice data.`
+          : `${nativeTtsInfo.engine ? `${nativeTtsInfo.engine} · ` : ''}${currentLang.speechLang} · spoken with downloadable Android voice data, keeping NOVA light.`)
+      : ttsMode === 'web-voice'
+        ? `${currentLang.speechLang} · using the voice already installed on this device.`
+        : ttsMode === 'needs-data'
+          ? `Download ${currentLang.name} (${currentLang.speechLang}) offline voice data in Android Settings to hear native pronunciation.`
+          : 'Heritage language without a system voice — use the romanized pronunciation guide beside every phrase.';
+  const voiceReady = ttsMode === 'native' || ttsMode === 'web-voice';
 
   const switchMode = (nextMode: LinguaFilterMode) => {
     setMode(nextMode);
@@ -261,6 +358,41 @@ export default function Lingua({ onBack, target }: ModuleProps) {
         <div className="mt-2.5 flex items-center gap-2">
           <Progress value={langLearnedCount / currentLang.phrases.length} className="flex-1" />
           <span className="text-[9.5px] font-bold text-[var(--muted)] tabular">Total mastered: {learned.length}/{LINGUA_TOTAL_PHRASES}</span>
+        </div>
+      </div>
+
+      {/* Offline Pronunciation & Downloadable System Voices */}
+      <div className="bento mb-3 p-2.5" data-testid="lingua-voice-status">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-start gap-2">
+            <span className={cn('mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg', voiceReady ? 'bg-[var(--ok)]/15 text-[var(--ok)]' : 'bg-[var(--warn)]/15 text-[var(--warn)]')}>
+              <Volume2 size={14} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[10.5px] font-bold leading-tight">{voiceTitle}</p>
+              <p className="mt-0.5 text-[9.5px] leading-snug text-[var(--muted)]">{voiceDetail}</p>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            {hasSpeechLang && (
+              <button
+                type="button"
+                onClick={testCurrentVoice}
+                aria-label={`Test voice for ${currentLang.name}`}
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1 text-[9.5px] font-bold text-[var(--accent-2)] hover:bg-white/[.05]"
+              >
+                <Volume2 size={11} /> Test voice
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openVoiceData}
+              aria-label="Install offline voice data"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--accent-2)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent-2)_10%,transparent)] px-2.5 py-1 text-[9.5px] font-bold text-[var(--accent-2)]"
+            >
+              <Download size={11} /> Download voice data
+            </button>
+          </div>
         </div>
       </div>
 
@@ -468,7 +600,7 @@ export default function Lingua({ onBack, target }: ModuleProps) {
           </Section>
           <div className="bento flex items-center gap-2 p-3 text-[9.5px] text-[var(--muted)]">
             <Globe2 size={14} className="shrink-0 text-[var(--accent-2)]" />
-            <span>Every phrase, phonetic guide, and script card works 100% offline inside NOVA.</span>
+            <span>Every phrase, phonetic guide, and script card works 100% offline inside NOVA. Spoken pronunciation uses Android's downloadable system voices so the app stays light.</span>
           </div>
         </div>
       )}

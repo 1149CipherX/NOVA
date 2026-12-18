@@ -23,6 +23,7 @@ import { addXp } from '@/lib/xp';
 import type { Mcq } from '@/data/subjects/study';
 import type { SrsCard } from '@/lib/srs';
 import { MathText } from './MathText';
+import { MorphIcon } from './SkillsUI';
 import { SectionMascotStrip, isMascotEnabled } from './NovaMascot';
 
 export interface ModuleProps {
@@ -79,7 +80,11 @@ export function ModuleShell({ title, sub, onBack, right, children, icon, backLab
         {right}
         {modId !== 'home' && modId !== 'more' && (
           <div className="flex shrink-0 items-center">
-            <button onClick={() => { setFavs(f => isFav ? f.filter(x => x !== modId) : [...f, modId]); haptic(8); }} aria-label={isFav ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={isFav} className={toolBtn}><Star size={16} className={isFav ? 'fill-[var(--warn)] text-[var(--warn)]' : 'text-[var(--muted)]'} /></button>
+            <button onClick={() => { setFavs(f => isFav ? f.filter(x => x !== modId) : [...f, modId]); haptic(8); }} aria-label={isFav ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={isFav} className={cn(toolBtn, isFav && 'nova-confirm-pulse')}>
+              <MorphIcon stateKey={isFav ? 'fav-on' : 'fav-off'}>
+                <Star size={16} className={isFav ? 'fill-[var(--warn)] text-[var(--warn)]' : 'text-[var(--muted)]'} />
+              </MorphIcon>
+            </button>
             <button onClick={() => setNoteOpen(true)} aria-label="Notes for this section" className={toolBtn}><NotebookPen size={15} className={hasNote ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]'} /></button>
             <button onClick={copyLink} aria-label="Copy link to this section" className={toolBtn}><Link2 size={15} className="text-[var(--muted)]" /></button>
           </div>
@@ -111,15 +116,23 @@ export function Section({ title, right, children, className }: { title?: string;
   );
 }
 
-export function Btn({ children, onClick, variant = 'ghost', className, disabled, ariaLabel, small, type = 'button' }: {
-  children: ReactNode; onClick?: () => void; variant?: 'grad' | 'ghost' | 'danger' | 'soft'; className?: string; disabled?: boolean; ariaLabel?: string; small?: boolean; type?: 'button' | 'submit' | 'reset';
+export function Btn({ children, onClick, variant = 'ghost', className, disabled, ariaLabel, small, type = 'button', confirmOnTap }: {
+  children: ReactNode; onClick?: () => void; variant?: 'grad' | 'ghost' | 'danger' | 'soft'; className?: string; disabled?: boolean; ariaLabel?: string; small?: boolean; type?: 'button' | 'submit' | 'reset'; confirmOnTap?: boolean;
 }) {
+  const [pulsing, setPulsing] = useState(false);
   return (
     <button
       type={type}
       aria-label={ariaLabel}
       disabled={disabled}
-      onClick={() => { haptic(8); onClick?.(); }}
+      onClick={() => {
+        haptic(8);
+        if (confirmOnTap) {
+          setPulsing(true);
+          window.setTimeout(() => setPulsing(false), 300);
+        }
+        onClick?.();
+      }}
       className={cn(
         'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl font-semibold transition active:scale-95 disabled:opacity-40',
         small ? 'min-h-9 px-3 text-[11px]' : 'min-h-10 px-4 text-[12.5px]',
@@ -127,6 +140,7 @@ export function Btn({ children, onClick, variant = 'ghost', className, disabled,
         variant === 'ghost' && 'bento bento-tile',
         variant === 'soft' && 'bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-[var(--ink)] border border-[color-mix(in_srgb,var(--accent)_35%,transparent)]',
         variant === 'danger' && 'border border-[color-mix(in_srgb,var(--bad)_45%,transparent)] bg-[color-mix(in_srgb,var(--bad)_12%,transparent)] text-[var(--bad)]',
+        pulsing && 'nova-confirm-pulse',
         className,
       )}
     >
@@ -144,7 +158,7 @@ export function Chip({ children, tone = 'muted', className }: { children: ReactN
     bad: 'border-[color-mix(in_srgb,var(--bad)_45%,transparent)] bg-[color-mix(in_srgb,var(--bad)_12%,transparent)] text-[var(--bad)]',
     info: 'border-[color-mix(in_srgb,var(--info)_45%,transparent)] bg-[color-mix(in_srgb,var(--info)_12%,transparent)] text-[var(--info)]',
   };
-  return <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[.08em]', tones[tone], className)}>{children}</span>;
+  return <span className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-[.07em]', tones[tone], className)}>{children}</span>;
 }
 
 export function Progress({ value, className, color, label }: { value: number; className?: string; color?: string; label?: string }) {
@@ -297,16 +311,43 @@ export function ErrorAlert({ title, message, actions = [] }: { title?: string; m
 
 export function Accordion({ title, children, defaultOpen }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(!!defaultOpen);
+  const [mounted, setMounted] = useState(!!defaultOpen);
   useEffect(() => {
-    if (defaultOpen) setOpen(true);
+    if (defaultOpen) {
+      setMounted(true);
+      setOpen(true);
+    }
   }, [defaultOpen]);
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      return;
+    }
+    if (!mounted) return;
+    const t = window.setTimeout(() => setMounted(false), 240);
+    return () => window.clearTimeout(t);
+  }, [open, mounted]);
+  const toggle = () => {
+    if (!open) {
+      setMounted(true);
+      requestAnimationFrame(() => setOpen(true));
+    } else {
+      setOpen(false);
+    }
+  };
   return (
     <div className="bento mb-2 overflow-hidden">
-      <button onClick={() => setOpen(!open)} className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left" aria-expanded={open}>
+      <button onClick={toggle} className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left" aria-expanded={open}>
         <span className="text-[12.5px] font-semibold">{title}</span>
-        <ChevronLeft size={15} className={cn('shrink-0 text-[var(--muted)] transition-transform', open ? '-rotate-90' : 'rotate-180')} />
+        <ChevronLeft size={15} className={cn('shrink-0 text-[var(--muted)] transition-transform duration-200', open ? '-rotate-90' : 'rotate-180')} />
       </button>
-      {open && <div className="anim-fade border-t border-white/[.06] px-3 py-2.5">{children}</div>}
+      {mounted && (
+        <div className="nova-expand-grid" data-open={open ? 'true' : 'false'}>
+          <div className="nova-expand-inner">
+            <div className="border-t border-white/[.06] px-3 py-2.5">{children}</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -450,9 +491,9 @@ export function McqBank({ questions, xpSource, label }: { questions: Mcq[]; xpSo
         <div className="space-y-1.5">{q.o.map((opt, i) => {
           const state = picked === null ? 'idle' : i === q.a ? 'right' : i === picked ? 'wrong' : 'dim';
           return <button key={i} type="button" onClick={() => pick(i)} disabled={picked !== null} dir="auto"
-            className={cn('flex min-h-10 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-[12px] transition',
+            className={cn('flex min-h-11 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-[12px] transition',
               state === 'idle' && 'border-white/10 bg-white/[.03] hover:border-[var(--accent)]',
-              state === 'right' && 'border-[var(--ok)] bg-[color-mix(in_srgb,var(--ok)_14%,transparent)]',
+              state === 'right' && 'nova-confirm-pulse border-[var(--ok)] bg-[color-mix(in_srgb,var(--ok)_14%,transparent)]',
               state === 'wrong' && 'border-[var(--bad)] bg-[color-mix(in_srgb,var(--bad)_12%,transparent)]',
               state === 'dim' && 'border-white/[.06] opacity-50')}>
             <span className="micro w-4 shrink-0">{String.fromCharCode(65 + i)}</span><span className="flex-1"><MathText text={opt} /></span>

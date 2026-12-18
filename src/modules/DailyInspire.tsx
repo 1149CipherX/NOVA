@@ -7,6 +7,7 @@ import { VOCAB } from '@/data/subjects/learn';
 import { RIDDLES } from '@/data/knowledge/riddles';
 import { SLO_CONCEPT_CHALLENGES } from '@/data/subjects/sloConceptChallenges';
 import { Btn, Chip, Modal, Section, useLocalState } from '@/components/ui';
+import { MorphIcon } from '@/components/SkillsUI';
 import { cn, copyText, dayKey, toast } from '@/lib/utils';
 import { getInterestSnapshot, scoreItemRelevance, setInterestPersonalization, trackInterestSignal } from '@/lib/interestEngine';
 import { factToReview, quoteToReview } from '@/lib/inspireReview';
@@ -170,14 +171,17 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
               <Chip tone="accent">{quote.theme}</Chip>
             </div>
           </div>
-          <p className="text-[13.5px] font-medium leading-snug">“{quote.text}”</p>
+          <p className="nova-quote text-[13.5px] font-medium leading-snug">“{quote.text}”</p>
           <p className="mt-1.5 text-[10px] text-[var(--muted)]">— {quote.by}</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
-            <Btn small variant="ghost" onClick={() => toggle(quote.id, `${quote.theme} ${quote.text}`)} ariaLabel={isQuoteSaved ? 'Remove quote from saved' : 'Save quote'}>
-              {isQuoteSaved ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}{isQuoteSaved ? 'Saved' : 'Save'}
+            <Btn small variant="ghost" confirmOnTap onClick={() => toggle(quote.id, `${quote.theme} ${quote.text}`)} ariaLabel={isQuoteSaved ? 'Remove quote from saved' : 'Save quote'}>
+              <MorphIcon stateKey={isQuoteSaved ? 'q-saved' : 'q-save'}>
+                {isQuoteSaved ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}
+              </MorphIcon>
+              {isQuoteSaved ? 'Saved' : 'Save'}
             </Btn>
-            <Btn small variant="ghost" onClick={() => copy(quoteText(quote))} ariaLabel="Copy quote"><Copy size={13} />Copy</Btn>
-            <Btn small variant="ghost" onClick={() => review(quoteToReview(quote), `${quote.theme} ${quote.text}`)} ariaLabel="Add quote to review cards"><Layers size={13} />Review</Btn>
+            <Btn small variant="ghost" confirmOnTap onClick={() => copy(quoteText(quote))} ariaLabel="Copy quote"><Copy size={13} />Copy</Btn>
+            <Btn small variant="ghost" confirmOnTap onClick={() => review(quoteToReview(quote), `${quote.theme} ${quote.text}`)} ariaLabel="Add quote to review cards"><Layers size={13} />Review</Btn>
             <Btn small variant="ghost" onClick={() => { setQuoteStep(s => s + 1); setActiveQuoteSlot(0); }} ariaLabel="Next batch of quotes"><Shuffle size={13} />Next 3</Btn>
           </div>
         </div>
@@ -203,11 +207,14 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
           </div>
           <p className="text-[12.5px] leading-snug">{fact.text}</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
-            <Btn small variant="ghost" onClick={() => toggle(fact.id, `${fact.topic} ${fact.text}`)} ariaLabel={isFactSaved ? 'Remove fact from saved' : 'Save fact'}>
-              {isFactSaved ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}{isFactSaved ? 'Saved' : 'Save'}
+            <Btn small variant="ghost" confirmOnTap onClick={() => toggle(fact.id, `${fact.topic} ${fact.text}`)} ariaLabel={isFactSaved ? 'Remove fact from saved' : 'Save fact'}>
+              <MorphIcon stateKey={isFactSaved ? 'f-saved' : 'f-save'}>
+                {isFactSaved ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}
+              </MorphIcon>
+              {isFactSaved ? 'Saved' : 'Save'}
             </Btn>
-            <Btn small variant="ghost" onClick={() => copy(factText(fact))} ariaLabel="Copy fact"><Copy size={13} />Copy</Btn>
-            <Btn small variant="ghost" onClick={() => review(factToReview(fact), `${fact.topic} ${fact.text}`)} ariaLabel="Add fact to review cards"><Layers size={13} />Review</Btn>
+            <Btn small variant="ghost" confirmOnTap onClick={() => copy(factText(fact))} ariaLabel="Copy fact"><Copy size={13} />Copy</Btn>
+            <Btn small variant="ghost" confirmOnTap onClick={() => review(factToReview(fact), `${fact.topic} ${fact.text}`)} ariaLabel="Add fact to review cards"><Layers size={13} />Review</Btn>
             <Btn small variant="ghost" onClick={() => { setFactStep(s => s + 1); setActiveFactSlot(0); }} ariaLabel="Next batch of facts"><Shuffle size={13} />Next 3</Btn>
           </div>
         </div>

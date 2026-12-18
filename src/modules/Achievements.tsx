@@ -1,11 +1,12 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Award, Bookmark, BookOpen, Brain, Code2, Compass, Crown, Flame, Globe, Languages, Layers, MapPin, Sparkles, Star, Target, Terminal, Trophy, Wrench, Zap, type LucideIcon } from 'lucide-react';
 import { LEARNING_PATHS } from '@/data/knowledge/learningPaths';
 import { RIDDLES, RIDDLES_SOLVED_KEY } from '@/data/knowledge/riddles';
 import { SAVED_KEY } from '@/data/knowledge/dailyInspire';
-import { Chip, ModuleShell, Progress, Section, useLocalState, type ModuleProps } from '@/components/ui';
+import { ModuleShell, Progress, Section, useLocalState, type ModuleProps } from '@/components/ui';
+import { DotMatrixReveal, RecordWallCard } from '@/components/SkillsUI';
 import { levelOf, getStreak } from '@/lib/xp';
-import { cn, timeAgo } from '@/lib/utils';
+import { timeAgo } from '@/lib/utils';
 import type { SrsCard } from '@/lib/srs';
 
 interface Badge { id: string; name: string; desc: string; icon: LucideIcon; now: number; goal: number; group: 'Progress' | 'Habits' | 'Knowledge' | 'Explorer' }
@@ -32,6 +33,7 @@ export default function Achievements({ onBack }: ModuleProps) {
   const [mapPins] = useLocalState<unknown[]>('nova_map_pins', []);
   const [worldStats] = useLocalState<{ explored?: string[]; bestQuiz?: number }>('nova_worldmap_stats', {});
   const [earned, setEarned] = useLocalState<Record<string, string>>(EARNED_KEY, {});
+  const [expandedBadgeId, setExpandedBadgeId] = useState<string | null>(null);
   const streak = getStreak().count;
 
   const questList = Object.values(quests);
@@ -112,11 +114,14 @@ export default function Achievements({ onBack }: ModuleProps) {
 
   return (
     <ModuleShell title="Achievements" sub={`${unlocked}/${badges.length} badges · level ${level}`} onBack={onBack} icon={<Trophy size={18} />}>
-      <div className="bento-hero mb-4 p-4 text-center">
+      <div className="bento-hero nova-mask-reveal mb-4 p-4 text-center">
         <p className="grad-text text-[34px] font-bold leading-none tabular">{unlocked}<span className="text-[16px] text-[var(--muted)]">/{badges.length}</span></p>
-        <p className="mt-1 text-[10px] font-semibold uppercase tracking-[.12em] text-[var(--muted)]">badges unlocked</p>
+        <p className="mt-1 text-[10px] font-semibold uppercase tracking-[.12em] text-[var(--muted)]">Record Wall · badges unlocked</p>
+        <div className="mt-2.5 flex justify-center">
+          <DotMatrixReveal value={unlocked} max={badges.length} cols={12} rows={4} label={`${unlocked} of ${badges.length} badges unlocked`} />
+        </div>
         <div className="mx-auto mt-3 max-w-[240px]"><Progress value={unlocked / badges.length} /></div>
-        <p className="mt-2 text-[10px] text-[var(--muted)]">{xp.toLocaleString()} XP · {streak}-day streak · all stored on this device</p>
+        <p className="mt-2 text-[10px] text-[var(--muted)]">{xp.toLocaleString()} XP · {streak}-day streak · tap any sleeve to expand</p>
       </div>
 
       {groups.map(g => (
@@ -124,18 +129,20 @@ export default function Achievements({ onBack }: ModuleProps) {
           <div className="grid grid-cols-2 gap-2">
             {badges.filter(b => b.group === g).map(b => {
               const done = b.now >= b.goal;
+              const label = `${Math.min(b.now, b.goal).toLocaleString()} / ${b.goal.toLocaleString()}`;
               return (
-                <div key={b.id} className={cn('bento p-3', !done && 'opacity-80')}>
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className={cn('grid h-8 w-8 place-items-center rounded-lg', done ? 'grad text-white' : 'bg-white/[.05] text-[var(--muted)]')}><b.icon size={16} /></span>
-                    {done && <Chip tone="ok">Earned</Chip>}
-                  </div>
-                  <p className="text-[12px] font-bold leading-tight">{b.name}</p>
-                  <p className="mt-0.5 text-[10px] leading-snug text-[var(--muted)]">{b.desc}</p>
-                  {done
-                    ? <p className="mt-1.5 text-[9px] text-[var(--ok)]">{earned[b.id] ? timeAgo(earned[b.id]) : 'just now'}</p>
-                    : <div className="mt-2"><Progress value={Math.min(1, b.now / b.goal)} /><p className="mt-1 text-[9px] tabular text-[var(--muted)]">{Math.min(b.now, b.goal).toLocaleString()} / {b.goal.toLocaleString()}</p></div>}
-                </div>
+                <RecordWallCard
+                  key={b.id}
+                  name={b.name}
+                  desc={b.desc}
+                  icon={b.icon}
+                  done={done}
+                  earnedLabel={earned[b.id] ? timeAgo(earned[b.id]) : 'just now'}
+                  progressLabel={label}
+                  ratio={b.now / b.goal}
+                  expanded={expandedBadgeId === b.id}
+                  onToggle={() => setExpandedBadgeId(cur => cur === b.id ? null : b.id)}
+                />
               );
             })}
           </div>

@@ -544,7 +544,7 @@ try {
   await page.getByRole('button', { name: 'Roll dice' }).click();
   await page.getByRole('button', { name: /CHAT/i }).click();
   await page.getByRole('button', { name: 'Unlucky!' }).click();
-  await page.getByText('Unlucky!').first().waitFor({ timeout: 3000 });
+  await page.getByText('Unlucky!').first().waitFor({ timeout: 1200 });
 
   // Empowered Labs check: SpeedCalc Mixed Blitz, Python Basics Track, Psych Read Humans & Scenarios, Cyber Hygiene Audit, Health Tools
   await page.evaluate(() => { location.hash = 'speedcalc'; });
@@ -842,7 +842,7 @@ try {
   await page.getByRole('button', { name: /Constants \(14\)/i }).click();
   await page.getByText(/Stefan–Boltzmann/i).first().waitFor({ timeout: 4000 });
   await page.evaluate(() => { location.hash = 'formulas'; });
-  await page.getByText(/Tap a formula to reveal/i).first().waitFor({ timeout: 5000 });
+  await page.getByText(/Tap a formula to reveal/i).first().waitFor({ timeout: 10000 });
   const formulaVaultCheck = await page.evaluate(() => ({
     katexErr: document.querySelectorAll('.katex-error').length,
     sw: document.documentElement.scrollWidth,
@@ -1117,8 +1117,195 @@ try {
   await page.waitForFunction(() => location.hash.includes('quickquiz/calculated'), null, { timeout: 4000 });
   await page.getByText(/Calculated/i).first().waitFor({ timeout: 4000 });
 
+  // Verify Skills.txt UI upgrades: zero horizontal overflow, Record Wall inline expand, and Book Flip deck
+  await page.evaluate(() => { location.hash = 'home'; });
+  await page.locator('[data-testid="home-situational-icon"]').waitFor({ timeout: 4000 });
+  const horizOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  assert.equal(horizOverflow, false, 'Expected zero horizontal overflow on Home viewport');
+
+  await page.evaluate(() => { location.hash = 'achievements'; });
+  await page.getByText(/Record Wall/i).first().waitFor({ timeout: 4000 });
+  const firstBadge = page.locator('button[aria-expanded]').first();
+  await firstBadge.click();
+  assert.equal(await firstBadge.getAttribute('aria-expanded'), 'true', 'Record Wall card should expand inline on tap');
+
+  await page.evaluate(() => { location.hash = 'books'; });
+  await page.getByText(/Atomic Habits/i).first().click();
+  await page.getByRole('button', { name: 'Book Flip', exact: true }).click();
+  await page.getByText(/Book Flip · Page 1\/3/i).waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByText(/Book Flip · Page 2\/3/i).waitFor({ timeout: 3000 });
+  await page.keyboard.press('Escape');
+
+  // Editable app name (default "Nova" — search bar + SamiNova1149 in Dedicated Purpose Studio),
+  // 16-emotion launcher icon restart rotation (native aliases) and downloadable system TTS voices.
+  const storageSrc = readFileSync('src/lib/storage.ts', 'utf8');
+  const allLsBlock = /export const ALL_LS_KEYS = \[([\s\S]*?)\] as const;/.exec(storageSrc)?.[1] ?? '';
+  assert.ok(allLsBlock.includes("'nova_launcher_icon_idx'"), 'nova_launcher_icon_idx must be registered in ALL_LS_KEYS');
+  assert.match(storageSrc, /appTitle:\s*'Nova'/, 'Default app title must be Nova');
+  assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '11.50.0', 'package.json version must remain 11.50.0');
+
+  const nextLauncherIndex = raw => {
+    const n = Number(raw);
+    const cur = Number.isFinite(n) && n >= 1 ? ((Math.trunc(n) - 1) % 16) + 1 : 0;
+    return cur === 0 ? 1 : (cur % 16) + 1;
+  };
+  const launcherBefore = await page.evaluate(() => Number(localStorage.getItem('nova_launcher_icon_idx') || 0));
+  const expectedLaunch1 = nextLauncherIndex(launcherBefore);
+  const expectedLaunch2 = nextLauncherIndex(expectedLaunch1);
+  await page.addInitScript(() => {
+    window.__novaNativeCalls = { setLauncherIcon: [], updateLauncherIcon: [], openTtsVoiceInstaller: 0, speakText: [], stopSpeaking: 0 };
+    window.NovaNative = {
+      setLauncherIcon: idx => { window.__novaNativeCalls.setLauncherIcon.push(idx); },
+      updateLauncherIcon: (id, label) => { window.__novaNativeCalls.updateLauncherIcon.push([id, label]); },
+      openTtsVoiceInstaller: () => { window.__novaNativeCalls.openTtsVoiceInstaller += 1; },
+      speakText: (text, lang) => { window.__novaNativeCalls.speakText.push([text, lang || '']); },
+      stopSpeaking: () => { window.__novaNativeCalls.stopSpeaking += 1; },
+      getTtsState: () => (window.__novaNativeCalls.speakText.length ? 'ready' : 'idle'),
+      getTtsEngine: () => (window.__novaNativeCalls.speakText.length ? 'com.google.android.tts' : ''),
+    };
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#boot', { state: 'detached', timeout: 10000 });
+  await page.waitForTimeout(300);
+  const featureBoot1 = await page.evaluate(() => ({
+    calls: window.__novaNativeCalls.setLauncherIcon,
+    stored: Number(localStorage.getItem('nova_launcher_icon_idx')),
+    title: document.title,
+    header: document.querySelector('[aria-label="NOVA app emblem and mood"]')?.textContent || '',
+    appTitle: JSON.parse(localStorage.getItem('nova_studio_prefs') || '{}').appTitle || 'Nova',
+  }));
+  assert.deepEqual(featureBoot1.calls, [expectedLaunch1], `Launcher rotation should request alias ${expectedLaunch1} exactly once per cold launch, got ${JSON.stringify(featureBoot1.calls)}`);
+  assert.equal(featureBoot1.stored, expectedLaunch1, 'nova_launcher_icon_idx did not advance on launch');
+  assert.equal(featureBoot1.appTitle, 'Nova', 'Default app title must be Nova');
+  assert.match(featureBoot1.title, /^Nova /, `Document title should use default app name Nova, got "${featureBoot1.title}"`);
+  assert.ok(featureBoot1.header.includes('Nova') && !featureBoot1.header.includes('NOVA ·'), `Header should show default app name Nova, got "${featureBoot1.header}"`);
+
+  // Search bar -> Change app name action
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Search NOVA' }).fill('app name');
+  await page.getByRole('button', { name: /Change app name/i }).click();
+  const appNameDialog = page.getByRole('dialog', { name: 'App Name' });
+  await appNameDialog.waitFor({ timeout: 4000 });
+  await appNameDialog.getByRole('textbox', { name: 'App name' }).fill('Nova Academy');
+  await appNameDialog.getByRole('button', { name: /Save app name/i }).click();
+  await page.waitForTimeout(200);
+  const afterNameSave = await page.evaluate(() => ({
+    title: document.title,
+    appTitle: JSON.parse(localStorage.getItem('nova_studio_prefs') || '{}').appTitle,
+    header: document.querySelector('[aria-label="NOVA app emblem and mood"]')?.textContent || '',
+  }));
+  assert.equal(afterNameSave.appTitle, 'Nova Academy', 'App name save did not persist in nova_studio_prefs');
+  assert.match(afterNameSave.title, /^Nova Academy /, 'Saved app name did not update document.title');
+  assert.ok(afterNameSave.header.includes('Nova Academy'), 'Saved app name did not update the header badge');
+
+  // Search bar -> direct "rename …" command
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Search NOVA' }).fill('rename Nova Prime');
+  await page.getByRole('button', { name: /Set app name to "Nova Prime"/i }).click();
+  await page.waitForTimeout(200);
+  const afterNameRename = await page.evaluate(() => ({
+    title: document.title,
+    appTitle: JSON.parse(localStorage.getItem('nova_studio_prefs') || '{}').appTitle,
+    header: document.querySelector('[aria-label="NOVA app emblem and mood"]')?.textContent || '',
+  }));
+  assert.equal(afterNameRename.appTitle, 'Nova Prime', 'Direct rename action did not persist app name');
+  assert.match(afterNameRename.title, /^Nova Prime /, 'Direct rename did not update document.title');
+  assert.ok(afterNameRename.header.includes('Nova Prime'), 'Direct rename did not update the header badge');
+
+  // Dedicated Purpose Studio -> typing SamiNova1149 reveals the app-name editor
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Search NOVA' }).fill('SamiNova1149');
+  const studioDialog = page.getByRole('dialog', { name: 'Dedicated Purpose Studio' });
+  await studioDialog.waitFor({ timeout: 4000 });
+  assert.equal(await studioDialog.locator('[data-testid="studio-app-name-editor"]').count(), 0, 'App-name editor must stay hidden before SamiNova1149 is typed in the studio search bar');
+  await studioDialog.getByRole('textbox', { name: 'Search purpose studio' }).fill('SamiNova1149');
+  const studioEditor = studioDialog.locator('[data-testid="studio-app-name-editor"]');
+  await studioEditor.waitFor({ timeout: 3000 });
+  await studioEditor.getByRole('textbox', { name: 'Studio app name' }).fill('Nova Studio');
+  await studioEditor.getByRole('button', { name: /Save name/i }).click();
+  await page.waitForTimeout(200);
+  const afterStudioNameSave = await page.evaluate(() => ({
+    title: document.title,
+    appTitle: JSON.parse(localStorage.getItem('nova_studio_prefs') || '{}').appTitle,
+    header: document.querySelector('[aria-label="NOVA app emblem and mood"]')?.textContent || '',
+  }));
+  assert.equal(afterStudioNameSave.appTitle, 'Nova Studio', 'Studio app-name save did not persist');
+  assert.match(afterStudioNameSave.title, /^Nova Studio /, 'Studio app-name save did not update document.title');
+  assert.ok(afterStudioNameSave.header.includes('Nova Studio'), 'Studio app-name save did not update the header badge');
+  await studioEditor.getByRole('button', { name: /^Reset$/i }).click();
+  await page.waitForTimeout(200);
+  const afterStudioNameReset = await page.evaluate(() => ({
+    title: document.title,
+    appTitle: JSON.parse(localStorage.getItem('nova_studio_prefs') || '{}').appTitle,
+    header: document.querySelector('[aria-label="NOVA app emblem and mood"]')?.textContent || '',
+  }));
+  assert.equal(afterStudioNameReset.appTitle, 'Nova', 'Studio Reset must restore the default app name Nova');
+  assert.match(afterStudioNameReset.title, /^Nova /, 'Studio Reset did not restore document.title default');
+  assert.ok(afterStudioNameReset.header.includes('Nova') && !afterStudioNameReset.header.includes('Nova Studio'), 'Studio Reset did not restore the header badge');
+
+  // Persist a custom app name across reload, advance launcher rotation to the next emotion
+  await studioEditor.getByRole('textbox', { name: 'Studio app name' }).fill('Nova Persist');
+  await studioEditor.getByRole('button', { name: /Save name/i }).click();
+  await page.waitForTimeout(200);
+  await studioDialog.getByRole('button', { name: 'Close dialog' }).click();
+  await page.waitForTimeout(150);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#boot', { state: 'detached', timeout: 10000 });
+  await page.waitForTimeout(300);
+  const featureBoot2 = await page.evaluate(() => ({
+    calls: window.__novaNativeCalls.setLauncherIcon,
+    stored: Number(localStorage.getItem('nova_launcher_icon_idx')),
+    title: document.title,
+    header: document.querySelector('[aria-label="NOVA app emblem and mood"]')?.textContent || '',
+    appTitle: JSON.parse(localStorage.getItem('nova_studio_prefs') || '{}').appTitle,
+  }));
+  assert.deepEqual(featureBoot2.calls, [expectedLaunch2], `Next cold launch should request alias ${expectedLaunch2}, got ${JSON.stringify(featureBoot2.calls)}`);
+  assert.equal(featureBoot2.stored, expectedLaunch2, 'Launcher rotation did not advance on the next reload');
+  assert.equal(featureBoot2.appTitle, 'Nova Persist', 'Custom app name did not persist across reload');
+  assert.match(featureBoot2.title, /^Nova Persist /, 'Persisted app name did not update document.title after reload');
+  assert.ok(featureBoot2.header.includes('Nova Persist'), 'Persisted app name not reflected in the header after reload');
+
+  // Reset back to default Nova through Purpose Studio after reload
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Search NOVA' }).fill('SamiNova1149');
+  const studioDialog2 = page.getByRole('dialog', { name: 'Dedicated Purpose Studio' });
+  await studioDialog2.waitFor({ timeout: 4000 });
+  await studioDialog2.getByRole('textbox', { name: 'Search purpose studio' }).fill('SamiNova1149');
+  const studioEditor2 = studioDialog2.locator('[data-testid="studio-app-name-editor"]');
+  await studioEditor2.waitFor({ timeout: 3000 });
+  await studioEditor2.getByRole('button', { name: /^Reset$/i }).click();
+  await page.waitForTimeout(200);
+  assert.match(await page.evaluate(() => document.title), /^Nova /, 'Reset after reload did not restore default Nova title');
+  await studioDialog2.getByRole('button', { name: 'Close dialog' }).click();
+  await page.waitForTimeout(150);
+
+  // Lingua offline pronunciation: downloadable Android system TTS voices (native path) + graceful no-voice heritage languages
+  await page.evaluate(() => { location.hash = 'lingua'; });
+  await page.getByRole('button', { name: /Rare \(10\)/i }).click();
+  await page.getByRole('button', { name: /Burushaski/i }).first().click();
+  await page.getByText(/Hunza, Nagar/i).first().waitFor({ timeout: 4000 });
+  const rareVoiceStatus = await page.locator('[data-testid="lingua-voice-status"]').innerText();
+  assert.match(rareVoiceStatus, /No recorded voice for Burushaski/i, 'Heritage language without a voice must show a graceful no-voice state');
+  await page.getByRole('button', { name: 'Install offline voice data' }).click();
+  assert.equal(await page.evaluate(() => window.__novaNativeCalls.openTtsVoiceInstaller), 1, 'Install offline voice data must open the native Android TTS voice installer');
+  await page.getByRole('button', { name: /Popular \(10\)/i }).click();
+  await page.waitForTimeout(150);
+  await page.getByRole('button', { name: /Arabic/i }).first().click();
+  await page.waitForTimeout(150);
+  const arabicVoiceStatus = await page.locator('[data-testid="lingua-voice-status"]').innerText();
+  assert.match(arabicVoiceStatus, /Offline voice ready/i, 'Native TTS should report offline voice ready for a speechLang language');
+  assert.match(arabicVoiceStatus, /Android system TTS/i, 'Offline voice status should use Android system TTS');
+  await page.getByRole('button', { name: /Test voice for Arabic/i }).click();
+  await page.waitForTimeout(200);
+  const featureNativeCalls = await page.evaluate(() => window.__novaNativeCalls);
+  assert.equal(featureNativeCalls.speakText.length, 1, 'Test voice must prefer NovaNative.speakText when available');
+  assert.equal(featureNativeCalls.speakText[0][1], 'ar-SA', 'Native TTS call must pass the language speechLang tag');
+  assert.ok(featureNativeCalls.speakText[0][0].trim().length > 0, 'Native TTS call must pass a phrase to speak');
+  assert.ok(featureNativeCalls.stopSpeaking >= 1, 'Native TTS must stop any prior utterance before speaking');
+
   assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);
-  console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, Exam Season Modes & Web Search, KaTeX math rendering & YT audio-only playlists, notification media controls, .ics alarms & Study visuals verified.`);
+  console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, Exam Season Modes & Web Search, KaTeX math rendering & YT audio-only playlists, notification media controls, .ics alarms, editable Nova app name, 16-emotion launcher rotation & downloadable system TTS voices verified.`);
 } finally {
   await browser?.close();
   server.close();

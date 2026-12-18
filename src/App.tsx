@@ -20,10 +20,11 @@ import { noteModuleVisitForBrain, recordAppOpen, recordBatterySample, recordSess
 import { trackModuleInterest } from '@/lib/interestEngine';
 import { emitMascotEvent } from '@/lib/mascotEngine';
 import { syncDynamicAppIcon } from '@/lib/dailyCurator';
+import { rotateLauncherIconOnLaunch } from '@/lib/launcherIcon';
 import { isNovaModuleTarget, onNovaEvent } from '@/lib/events';
 import { parseAppLink } from '@/lib/appLinks';
 import { PURPOSE_CHANGED_EVENT } from '@/lib/purposeVault';
-import { applySettings, getSettings, lsGet, lsSet, runMigrations, saveSettings, setLifeAudioBackupHooks, setMediaBackupHooks, setProfileBackupHooks, setSubjectFileBackupHooks } from '@/lib/storage';
+import { applySettings, getSettings, getStudioPrefs, lsGet, lsSet, runMigrations, saveSettings, setLifeAudioBackupHooks, setMediaBackupHooks, setProfileBackupHooks, setSubjectFileBackupHooks } from '@/lib/storage';
 import { uid } from '@/lib/utils';
 
 type Lazy = LazyExoticComponent<ComponentType<ModuleProps>>;
@@ -351,6 +352,8 @@ export default function App() {
     // Activity brain: record the app open at boot and mirror every battery sample
     // published by the reminder/event-trigger monitors (native + Battery Status API).
     try { recordAppOpen('boot'); } catch { /* activity learning optional */ }
+    // Advance the 16-emotion launcher icon once per cold app launch (native APK aliases).
+    try { rotateLauncherIconOnLaunch(); } catch { /* launcher rotation optional */ }
     const onBatterySample = (e: Event) => {
       const d = (e as CustomEvent).detail as { levelPct?: number | null; charging?: boolean | null } | undefined;
       if (d && typeof d.levelPct === 'number' && d.levelPct >= 0 && d.levelPct <= 100) {
@@ -608,7 +611,7 @@ export default function App() {
 
   return (
     <ErrorBoundary label="app" onHome={() => setRoute({ id: 'home', nonce: uid(), dir: 'fade' })} onRecovery={() => setRoute({ id: 'settings', target: 'backup', nonce: uid(), dir: 'fade' })} onRetry={() => setRoute({ id: 'home', nonce: uid(), dir: 'fade' })}>
-      {startupSplash && <NovaLoadingScreen mode="overlay" title="NOVA ✦ Starting Up" onClose={() => setStartupSplash(false)} />}
+      {startupSplash && <NovaLoadingScreen mode="overlay" title={`${getStudioPrefs().appTitle || 'Nova'} ✦ Starting Up`} onClose={() => setStartupSplash(false)} />}
       {locked && <AppLockGate onUnlock={() => setLocked(false)} />}
       <Shell current={route.id} onNavigate={navigate} onBack={back} slideClass={slideAnim} routeKey={route.nonce}>
         <ErrorBoundary key={route.id + route.nonce} label="module" onBack={back} onHome={() => navigate('home')} onRecovery={() => navigate('settings', 'backup')} onRetry={() => setRoute(r => ({ ...r, nonce: uid(), dir: 'fade' }))}>

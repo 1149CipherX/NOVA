@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { BookOpen, Check, ExternalLink, Layers, Search, Sparkles } from 'lucide-react';
 import { Btn, Chip, Empty, Modal, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
+import { BookFlipDeck, type BookFlipPage } from '@/components/SkillsUI';
 import { BOOKS, BOOK_CATS, bookOfTheDay, type Book } from '@/data/knowledge/books';
 import type { SrsCard } from '@/lib/srs';
 import { getSettings } from '@/lib/storage';
@@ -20,6 +21,7 @@ export function Books({ onBack }: ModuleProps) {
   const [cat, setCat] = useState<string>('All');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<Book | null>(null);
+  const [readerMode, setReaderMode] = useState<'points' | 'flip'>('points');
 
   const today = useMemo(() => bookOfTheDay(hashStr(dayKey())), []);
   const finished = BOOKS.filter(b => state[b.id]?.status === 'done').length;
@@ -106,28 +108,56 @@ export function Books({ onBack }: ModuleProps) {
         </div>
       )}
 
-      <Modal open={!!open} onClose={() => setOpen(null)} title={open?.title ?? ''} wide>
-        {open && (
-          <div>
-            <p className="text-[10.5px] text-[var(--muted)]">{open.author} · {open.year}</p>
-            <div className="mt-1.5 flex flex-wrap gap-1"><Chip tone="accent">{open.cat}</Chip><Chip tone={LEVEL_TONE[open.level]}>{open.level}</Chip></div>
-            {getSettings().experimental?.booksSummaryPoints !== false ? (
-              <Section title="Summary points" className="mt-3">
-                <ul className="list-disc space-y-1.5 pl-4 text-[12px] leading-relaxed">
-                  {open.summary.split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean).map((pt, idx) => (
-                    <li key={idx}>{pt}</li>
-                  ))}
-                </ul>
-              </Section>
-            ) : (
-              <p className="mt-3 text-[12px] leading-relaxed">{open.summary}</p>
-            )}
+      <Modal open={!!open} onClose={() => { setOpen(null); setReaderMode('points'); }} title={open?.title ?? ''} wide>
+        {open && (() => {
+          const summaryPoints = open.summary.split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
+          const flipPages: BookFlipPage[] = [
+            { title: 'Summary points', badge: open.cat, lines: summaryPoints.slice(0, 4), callout: open.blurb },
+            { title: 'Key ideas', badge: open.level, lines: open.ideas.slice(0, 5) },
+            { title: 'Try this week & fit', badge: 'Action', lines: [open.takeaway], callout: `Why it matters: ${open.fit}` },
+          ];
+          return (
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[10.5px] text-[var(--muted)]">{open.author} · {open.year}</p>
+                  <div className="mt-1 flex flex-wrap gap-1"><Chip tone="accent">{open.cat}</Chip><Chip tone={LEVEL_TONE[open.level]}>{open.level}</Chip></div>
+                </div>
+                <div className="flex gap-1 rounded-xl border border-white/10 bg-white/[.03] p-0.5" role="group" aria-label="Book summary view mode">
+                  <button type="button" onClick={() => setReaderMode('points')} className={cn('min-h-8 whitespace-nowrap rounded-lg px-2.5 text-[10.5px] font-bold transition', readerMode === 'points' ? 'grad text-white' : 'text-[var(--muted)]')}>
+                    Points
+                  </button>
+                  <button type="button" onClick={() => setReaderMode('flip')} className={cn('min-h-8 whitespace-nowrap rounded-lg px-2.5 text-[10.5px] font-bold transition', readerMode === 'flip' ? 'grad text-white' : 'text-[var(--muted)]')}>
+                    Book Flip
+                  </button>
+                </div>
+              </div>
 
-            <Section title="Key ideas" className="mt-3">
-              <ul className="list-disc space-y-1.5 pl-4 text-[11.5px] leading-relaxed">{open.ideas.map((i, k) => <li key={k}>{i}</li>)}</ul>
-            </Section>
-            <div className="bento mb-2 p-3"><p className="micro mb-1">Try this week</p><p className="text-[11.5px] leading-relaxed">{open.takeaway}</p></div>
-            <div className="bento mb-3 p-3"><p className="micro mb-1">Why it matters for you</p><p className="text-[11.5px] leading-relaxed">{open.fit}</p></div>
+              {readerMode === 'flip' ? (
+                <div className="mt-3">
+                  <BookFlipDeck pages={flipPages} title={open.title} />
+                </div>
+              ) : (
+                <>
+                  {getSettings().experimental?.booksSummaryPoints !== false ? (
+                    <Section title="Summary points" className="mt-3">
+                      <ul className="list-disc space-y-1.5 pl-4 text-[12px] leading-relaxed">
+                        {summaryPoints.map((pt, idx) => (
+                          <li key={idx}>{pt}</li>
+                        ))}
+                      </ul>
+                    </Section>
+                  ) : (
+                    <p className="mt-3 text-[12px] leading-relaxed">{open.summary}</p>
+                  )}
+
+                  <Section title="Key ideas" className="mt-3">
+                    <ul className="list-disc space-y-1.5 pl-4 text-[11.5px] leading-relaxed">{open.ideas.map((i, k) => <li key={k}>{i}</li>)}</ul>
+                  </Section>
+                  <div className="bento mb-2 p-3"><p className="micro mb-1">Try this week</p><p className="text-[11.5px] leading-relaxed">{open.takeaway}</p></div>
+                  <div className="bento mb-3 p-3"><p className="micro mb-1">Why it matters for you</p><p className="text-[11.5px] leading-relaxed">{open.fit}</p></div>
+                </>
+              )}
 
             <p className="micro mb-1.5">Reading status</p>
             <div className="mb-3 grid grid-cols-3 gap-1.5">
@@ -166,7 +196,8 @@ export function Books({ onBack }: ModuleProps) {
               )}
             </div>
           </div>
-        )}
+          );
+        })()}
       </Modal>
     </ModuleShell>
   );

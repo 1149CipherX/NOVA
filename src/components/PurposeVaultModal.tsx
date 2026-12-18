@@ -1,9 +1,10 @@
-import { BookOpen, CheckCircle2, Compass, Gamepad2, Globe2, HeartPulse, LockOpen, RotateCcw, Sparkles, Wrench } from 'lucide-react';
-import { getSettings, type DedicatedPurposeId } from '@/lib/storage';
-import { activatePurposeLock } from '@/lib/purposeVault';
+import { useEffect, useState } from 'react';
+import { BookOpen, CheckCircle2, Compass, Gamepad2, Globe2, HeartPulse, LockOpen, RotateCcw, Save, Search, Sparkles, Wrench } from 'lucide-react';
+import { DEFAULT_STUDIO_PREFS, getSettings, getStudioPrefs, saveStudioPrefs, type DedicatedPurposeId, type StudioPrefs } from '@/lib/storage';
+import { activatePurposeLock, PURPOSE_TRIGGER_CODE } from '@/lib/purposeVault';
 import { PURPOSE_GROUP_LIST } from '@/modules/registry';
 import { playChime, toast } from '@/lib/utils';
-import { Btn, Chip, Modal } from '@/components/ui';
+import { Btn, Chip, Modal, useLocalState } from '@/components/ui';
 import { cn } from '@/utils/cn';
 
 const GROUP_ICONS: Record<DedicatedPurposeId, typeof BookOpen> = {
@@ -26,6 +27,49 @@ export function PurposeVaultModal({
 }) {
   const settings = getSettings();
   const active = settings.purposeLock ?? null;
+  const [studioPrefs] = useLocalState<StudioPrefs>('nova_studio_prefs', DEFAULT_STUDIO_PREFS);
+  const currentAppName = studioPrefs.appTitle?.trim() || DEFAULT_STUDIO_PREFS.appTitle;
+  const [studioSearch, setStudioSearch] = useState('');
+  const [nameUnlocked, setNameUnlocked] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [nameNotice, setNameNotice] = useState('');
+
+  useEffect(() => {
+    if (!open) {
+      setStudioSearch('');
+      setNameUnlocked(false);
+      setNameDraft(getStudioPrefs().appTitle || DEFAULT_STUDIO_PREFS.appTitle);
+      setNameNotice('');
+    }
+  }, [open]);
+
+  const onStudioSearchChange = (value: string) => {
+    if (value.trim() === PURPOSE_TRIGGER_CODE) {
+      setNameUnlocked(true);
+      setStudioSearch('');
+      setNameDraft(getStudioPrefs().appTitle || DEFAULT_STUDIO_PREFS.appTitle);
+      setNameNotice('');
+      playChime('tap');
+      return;
+    }
+    setStudioSearch(value);
+  };
+
+  const saveAppName = (raw: string) => {
+    const saved = saveStudioPrefs({ appTitle: raw });
+    setNameDraft(saved.appTitle);
+    setNameNotice(`App name updated to "${saved.appTitle}"`);
+    playChime('ok');
+    toast(`App name set to "${saved.appTitle}"`, {
+      body: 'Updated across the header badge, document title and studio previews.',
+      mascot: 'proud',
+    });
+  };
+
+  const searchTerm = studioSearch.trim().toLowerCase();
+  const visibleGroups = searchTerm
+    ? PURPOSE_GROUP_LIST.filter(g => `${g.name} ${g.tagline}`.toLowerCase().includes(searchTerm))
+    : PURPOSE_GROUP_LIST;
 
   const choose = (id: DedicatedPurposeId | null, label: string) => {
     activatePurposeLock(id);
@@ -57,8 +101,74 @@ export function PurposeVaultModal({
           </p>
         </div>
 
+        <div className="bento flex items-center gap-2 px-2.5 py-1.5" data-testid="studio-search-bar">
+          <Search size={13} className="shrink-0 text-[var(--muted)]" />
+          <input
+            type="text"
+            value={studioSearch}
+            onChange={e => onStudioSearchChange(e.target.value)}
+            placeholder="Search studio settings…"
+            aria-label="Search purpose studio"
+            autoComplete="off"
+            maxLength={48}
+            className="min-h-8 min-w-0 flex-1 bg-transparent text-[11px] outline-none placeholder:text-[var(--muted)]"
+          />
+          {studioSearch && (
+            <button
+              type="button"
+              onClick={() => setStudioSearch('')}
+              className="min-h-7 rounded-md bg-white/[.06] px-2 text-[9px] font-bold text-[var(--muted)]"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+
+        {nameUnlocked && (
+          <div className="bento space-y-2 p-3" data-testid="studio-app-name-editor">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="micro text-[var(--accent-2)]">App Name · Unlocked</p>
+                <p className="mt-0.5 truncate text-[12px] font-bold" data-testid="studio-app-name-current">{currentAppName}</p>
+              </div>
+              <Chip tone="ok">Editable</Chip>
+            </div>
+            <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
+              Change the name shown in the app header, document title and studio previews. Default is “Nova”.
+            </p>
+            <label className="block">
+              <span className="mb-1 block text-[9.5px] font-semibold text-[var(--muted)]">New app name</span>
+              <input
+                type="text"
+                className="field w-full"
+                value={nameDraft}
+                onChange={e => setNameDraft(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (nameDraft.trim()) saveAppName(nameDraft);
+                  }
+                }}
+                maxLength={32}
+                placeholder="Nova"
+                aria-label="Studio app name"
+                autoComplete="off"
+              />
+            </label>
+            <div className="flex gap-2">
+              <Btn variant="grad" className="flex-1" onClick={() => saveAppName(nameDraft)} disabled={!nameDraft.trim()}>
+                <Save size={13} /> Save name
+              </Btn>
+              <Btn variant="soft" onClick={() => saveAppName(DEFAULT_STUDIO_PREFS.appTitle)}>
+                <RotateCcw size={13} /> Reset
+              </Btn>
+            </div>
+            {nameNotice && <p className="text-[10px] font-semibold text-[var(--ok)]">{nameNotice}</p>}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-2">
-          {PURPOSE_GROUP_LIST.map(g => {
+          {visibleGroups.map(g => {
             const Icon = GROUP_ICONS[g.id];
             const isSelected = active === g.id;
             return (
@@ -91,6 +201,9 @@ export function PurposeVaultModal({
               </button>
             );
           })}
+          {visibleGroups.length === 0 && (
+            <p className="bento p-3 text-center text-[10px] text-[var(--muted)]">No studio groups match “{studioSearch.trim()}”.</p>
+          )}
         </div>
 
         <div className="flex gap-2 pt-1">
