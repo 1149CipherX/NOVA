@@ -10,6 +10,7 @@ import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 import { MODULES } from '../registry';
 import { dayKey, download, toast } from '@/lib/utils';
 import { Accordion, Btn, Chip, Toggle } from '@/components/ui';
+import { useBrand } from '@/lib/brand';
 import { cn } from '@/utils/cn';
 
 export interface SettingsNotificationsSectionProps {
@@ -77,6 +78,7 @@ export function SettingsNotificationsSection({
   interestTick,
   setInterestTick,
 }: SettingsNotificationsSectionProps) {
+  const b = useBrand();
   void interestTick;
   const savedIds = lsGet<string[]>(SAVED_KEY, []);
   const savedThemes = [
@@ -100,7 +102,7 @@ export function SettingsNotificationsSection({
       defaultOpen={defaultOpen}
     >
       <div className="mb-3 rounded-lg bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] p-2.5 text-[10px] leading-relaxed text-[var(--warn)]">
-        <b>How notifications are delivered on this phone:</b> While NOVA is open or running in the background, reminders arrive instantly and open the exact screen they belong to{supportsNotificationTrigger() ? ' (system notification triggers supported)' : ''}. {bridge === 'capacitor' || bridge === 'appmint' || bridge === 'android' ? 'This APK arms Android’s native alarm queue — reminders and the next 7 days of smart prompts still fire after you swipe NOVA away, and each one opens its exact screen. Reopening NOVA tops the queue up; if you use a force-stop or battery cleaner that clears alarms, export a Calendar Alarm (.ics) as a backup.' : 'If Android ends the app completely, its timers stop — export a Calendar Alarm (.ics) so the phone’s own Calendar rings reliably.'}
+        <b>How notifications are delivered on this phone:</b> While {b('NOVA')} is open or running in the background, reminders arrive instantly and open the exact screen they belong to{supportsNotificationTrigger() ? ' (system notification triggers supported)' : ''}. {bridge === 'capacitor' || bridge === 'appmint' || bridge === 'android' ? `This APK arms Android’s native alarm queue — reminders and the next 7 days of smart prompts still fire after you swipe ${b('NOVA')} away, and each one opens its exact screen. Reopening ${b('NOVA')} tops the queue up; if you use a force-stop or battery cleaner that clears alarms, export a Calendar Alarm (.ics) as a backup.` : 'If Android ends the app completely, its timers stop — export a Calendar Alarm (.ics) so the phone’s own Calendar rings reliably.'}
       </div>
       <div className="mb-2 grid grid-cols-2 gap-2">
         <input value={remTitle} onChange={e => setRemTitle(e.target.value)} className="field col-span-2" placeholder="Remind me to…" aria-label="Reminder title" />
@@ -125,7 +127,7 @@ export function SettingsNotificationsSection({
         <Btn small className="mb-3 w-full" onClick={() => {
           const ics = buildReminderIcs(reminders);
           download(`nova-alarms-${dayKey()}.ics`, ics, 'text/calendar');
-          toast('Calendar alarm (.ics) exported', { body: 'Open the .ics file to ring via your system Calendar even when NOVA is closed.' });
+          toast('Calendar alarm (.ics) exported', { body: b('Open the .ics file to ring via your system Calendar even when NOVA is closed.') });
         }}><CalendarPlus size={12} /> Export closed-app Calendar Alarm (.ics)</Btn>
       )}
       {'Notification' in window && Notification.permission === 'default' && !detectAndroidCapabilities().hasLocalNotifications && !detectAndroidCapabilities().isAndroidWebView && (
@@ -208,7 +210,7 @@ export function SettingsNotificationsSection({
             <Btn small onClick={() => {
               const ics = buildSmartPackIcs();
               download(`nova-smart-daily-${dayKey()}.ics`, ics, 'text/calendar');
-              toast('Daily Calendar pack exported', { body: 'Open the .ics file so your OS Calendar rings daily even with NOVA closed.' });
+              toast('Daily Calendar pack exported', { body: b('Open the .ics file so your OS Calendar rings daily even with NOVA closed.') });
             }}><CalendarPlus size={12} /> Daily .ics</Btn>
           )}
           <select

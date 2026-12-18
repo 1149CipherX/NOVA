@@ -7,6 +7,7 @@ import { Btn, Chip, ModuleShell, Progress, Section, Tabs, useLocalState, type Mo
 import { SKILL_CATEGORIES, SKILL_TRACKS, type SkillCategory, type SkillTrack } from '@/data/knowledge/skillsData';
 import { addXp } from '@/lib/xp';
 import { dayKey, download, haptic, playChime, toast } from '@/lib/utils';
+import { useBrand } from '@/lib/brand';
 import { cn } from '@/utils/cn';
 
 interface SkillProgressState {
@@ -27,6 +28,7 @@ const totalScenariosCount = SKILL_TRACKS.reduce((sum, t) => sum + t.scenarios.le
 const scenarioKey = (skillId: string, idx: number) => `${skillId}::s${idx}`;
 
 export default function SkillsLab({ onBack, target }: ModuleProps) {
+  const b = useBrand();
   const [progress, setProgress] = useLocalState<SkillProgressState>('nova_skills_progress', DEFAULT_PROGRESS);
   const [tab, setTab] = useState<'learn' | 'practice' | 'roadmap'>('learn');
   const [cat, setCat] = useState<SkillCategory | 'All'>('All');
@@ -99,7 +101,7 @@ export default function SkillsLab({ onBack, target }: ModuleProps) {
 
   const exportSkillPlan = () => {
     const lines = [
-      `# NOVA Personal Skills Roadmap (${dayKey()})`,
+      `# ${b('NOVA Personal Skills Roadmap')} (${dayKey()})`,
       `Mastery: ${masteryPct}% (${completedCount}/${totalStepsCount} steps · ${scenariosCleared}/${totalScenariosCount} scenarios)`,
       '',
       ...SKILL_TRACKS.map(t => {
@@ -424,7 +426,7 @@ export default function SkillsLab({ onBack, target }: ModuleProps) {
           <div className="bento flex flex-wrap items-center justify-between gap-2 p-3">
             <div>
               <p className="text-[12px] font-bold">Overall Skill Readiness: {masteryPct}%</p>
-              <p className="text-[9.5px] text-[var(--muted)]">Stored offline &amp; included inside NOVA backups.</p>
+              <p className="text-[9.5px] text-[var(--muted)]">Stored offline &amp; included inside {b('NOVA backups.')}</p>
             </div>
             <div className="flex gap-1.5">
               <Btn small variant="grad" onClick={exportSkillPlan}>

@@ -2,6 +2,7 @@ import emblemUrl from '@/assets/nova-emblem.webp';
 import { Trophy, Brain, ArrowRight, BarChart2, BookOpen, BookOpenCheck, Crown, Download, Flame, Globe, Layers, Lightbulb, MoonStar, Network, QrCode, ScanSearch, Sparkles, TerminalSquare, Timer, Wrench, Settings2, CalendarClock, ShieldCheck, FunctionSquare, Compass, Zap, Globe2, Link2, Target, AlertTriangle, Gamepad2, Dices, Music, Sigma, Atom, Code2, BookOpenText, Palette, Lock, Sliders, BarChart3, TrendingUp, Shuffle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { getSettings, lsGet, saveSettings, storageQuotaStatus, type ExamSeasonMode } from '@/lib/storage';
+import { useBrand } from '@/lib/brand';
 import { SUBJECTS } from '@/data/subjects/study';
 import { PUZZLE_COUNT } from '@/lib/chess';
 import { LEARNING_PATHS } from '@/data/knowledge/learningPaths';
@@ -73,6 +74,7 @@ const HERO_LINES = {
 } as const;
 
 export default function Home({ onNavigate }: ModuleProps) {
+  const b = useBrand();
   const total = useLocalState('nova_xp_total', 0)[0];
   const cards = useLocalState<SrsCard[]>('nova_srs_cards', [])[0];
   const last = useLocalState<LastOpen[]>('nova_last_open', [])[0];
@@ -318,7 +320,7 @@ export default function Home({ onNavigate }: ModuleProps) {
         <div className="bento-hero anim-rise mb-3 p-4">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="micro mb-1 text-[var(--accent-2)]">NOVA ✦ · {purposeSpec.shortName}</p>
+              <p className="micro mb-1 text-[var(--accent-2)]">{b('NOVA ✦')} · {purposeSpec.shortName}</p>
               <h1 className="text-[21px] leading-tight">{purposeSpec.name}</h1>
               <p className="mt-1 text-[11px] text-[var(--muted)]">{purposeSpec.tagline}</p>
             </div>
@@ -332,7 +334,7 @@ export default function Home({ onNavigate }: ModuleProps) {
             return (
               <div className="flex items-start justify-between gap-2">
                 <button type="button" onClick={() => setHeroLineIdx(i => i + 1)} className="text-left" aria-label="Cycle hero tagline">
-                  <p className="micro mb-1 text-[var(--accent-2)]">NOVA ✦ · {h.eyebrow}</p>
+                  <p className="micro mb-1 text-[var(--accent-2)]">{b('NOVA ✦')} · {h.eyebrow}</p>
                   <h1 className="text-[22px] leading-tight">{h.title}</h1>
                   <p className="mt-1 text-[11px] text-[var(--muted)]">{h.sub}</p>
                 </button>
@@ -362,7 +364,7 @@ export default function Home({ onNavigate }: ModuleProps) {
             return (
               <div className="flex items-start justify-between gap-2">
                 <button type="button" onClick={() => setHeroLineIdx(i => i + 1)} className="text-left" aria-label="Cycle hero tagline">
-                  <p className="micro mb-1 text-[var(--accent-2)]">NOVA ✦ · {h.eyebrow}</p>
+                  <p className="micro mb-1 text-[var(--accent-2)]">{b('NOVA ✦')} · {h.eyebrow}</p>
                   <h1 className="text-[22px] leading-tight">{h.title}</h1>
                   <p className="mt-1 text-[11px] text-[var(--muted)]">{h.sub}</p>
                 </button>
@@ -393,7 +395,7 @@ export default function Home({ onNavigate }: ModuleProps) {
             return (
               <div className="flex items-start justify-between gap-2">
                 <button type="button" onClick={() => setHeroLineIdx(i => i + 1)} className="text-left" aria-label="Cycle hero tagline">
-                  <p className="micro mb-1">NOVA ✦ · {h.eyebrow}</p>
+                  <p className="micro mb-1">{b('NOVA ✦')} · {h.eyebrow}</p>
                   <h1 className="text-[22px] leading-tight">{h.title}</h1>
                   <p className="mt-1 text-[11px] text-[var(--muted)]">{settings.bio} · {h.sub}</p>
                 </button>
@@ -538,7 +540,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                 </div>
                 {missionDoneToday ? (
                   <p className="mt-1 text-[10px] text-[var(--muted)]">
-                    Cleared <b className="text-[var(--ink)]">{mission.name}</b> — every corner of NOVA counts. Come back tomorrow for a new mission.
+                    Cleared <b className="text-[var(--ink)]">{mission.name}</b> — every corner of {b('NOVA')} counts. Come back tomorrow for a new mission.
                   </p>
                 ) : (
                   <>
@@ -646,8 +648,8 @@ export default function Home({ onNavigate }: ModuleProps) {
               )}
               style={{ borderColor: `${pillar.accent}44` }}
             >
-              <p className="text-[11px] font-extrabold leading-tight" style={{ color: pillar.accent }}>{pillar.name}</p>
-              <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-[var(--muted)]">{pillar.desc}</p>
+              <p className="text-[11px] font-extrabold leading-tight" style={{ color: pillar.accent }}>{b(pillar.name)}</p>
+              <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-[var(--muted)]">{b(pillar.desc)}</p>
             </button>
           ))}
         </div>
@@ -895,7 +897,7 @@ export default function Home({ onNavigate }: ModuleProps) {
         if (!challenge) return null;
         return (
           <Section
-            title="NOVA Engine · Live"
+            title={b('NOVA Engine · Live')}
             right={
               <button type="button" onClick={() => setChallengeShift(s => s + 1)} className="flex min-h-7 items-center gap-1 px-1 text-[10px] font-bold text-[var(--accent-2)]">
                 <Shuffle size={11} /> Next Challenge
@@ -930,7 +932,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                 className="bento-hero flex w-full items-center justify-between gap-2.5 p-2.5 text-left"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="micro" style={{ color: challenge.accent }}>Can you beat NOVA? · {challenge.sectionLabel} · +{challenge.xpBonus} XP</p>
+                  <p className="micro" style={{ color: challenge.accent }}>{b('Can you beat NOVA?')} · {challenge.sectionLabel} · +{challenge.xpBonus} XP</p>
                   <p className="truncate text-[12px] font-bold">{challenge.title}</p>
                   <p className="line-clamp-1 text-[9.5px] text-[var(--muted)]">{challenge.prompt}</p>
                 </div>
@@ -1333,7 +1335,7 @@ export default function Home({ onNavigate }: ModuleProps) {
         </>
       )}
       <button onClick={() => onNavigate('settings', 'theme')} className="mt-3 flex w-full items-center justify-center gap-1.5 py-2 text-[9.5px] font-semibold tracking-wide text-[var(--muted)] hover:text-[var(--ink)]">
-        <img src={emblemUrl} alt="" className="h-4 w-4 object-contain" draggable={false} /> NOVA ✦ v11.50 · NOVA Team · Built by Sami · Themes &amp; About
+        <img src={emblemUrl} alt="" className="h-4 w-4 object-contain" draggable={false} /> {b('NOVA ✦ v11.50 · NOVA Team · Built by Sami')} · Themes &amp; About
       </button>
     </div>
   );

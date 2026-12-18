@@ -13,6 +13,7 @@ import { PdfReaderModal } from '@/components/PdfReaderModal';
 import { GENERAL_VAULT_SUBJECT_ID, getSubjectFileBlob, getSubjectFiles, isImageFile, isPdfFile, isTextFile, removeSubjectFile, saveSubjectFile, SUBJECT_FILE_ACCEPT, SUBJECT_FILES_EVENT, type SubjectFileMeta } from '@/lib/subjectFiles';
 import { Btn, Chip, ErrorAlert, Modal, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
+import { useBrand } from '@/lib/brand';
 
 /* ================= Doc Studio ================= */
 export function DocStudio({ onBack }: ModuleProps) {
@@ -29,6 +30,7 @@ export function DocStudio({ onBack }: ModuleProps) {
 }
 
 function PdfDocsVault() {
+  const b = useBrand();
   const [files, setFiles] = useState<SubjectFileMeta[]>(() => getSubjectFiles());
   const [scope, setScope] = useState<'all' | 'vault' | 'pdf-only'>('all');
   const [query, setQuery] = useState('');
@@ -68,7 +70,7 @@ function PdfDocsVault() {
       setHeading('');
       setNote('');
       setFiles(getSubjectFiles());
-      toast(arr.length === 1 ? 'Stored inside NOVA PDF Vault' : `${arr.length} files stored inside NOVA`, {
+      toast(arr.length === 1 ? b('Stored inside NOVA PDF Vault') : `${arr.length} ${b('files stored inside NOVA')}`, {
         body: 'Saved offline in IndexedDB — tap “Open in App” to read without downloading.',
       });
     } catch (err) {
@@ -126,7 +128,7 @@ function PdfDocsVault() {
           <div>
             <p className="text-[12.5px] font-bold">In-App PDF &amp; Document Vault</p>
             <p className="mt-0.5 text-[10px] leading-relaxed text-[var(--muted)]">
-              Store <code>.pdf</code> files inside NOVA and read them page-by-page offline — separate from downloading/saving to your phone storage.
+              Store <code>.pdf</code> files inside {b('NOVA')} and read them page-by-page offline — separate from downloading/saving to your phone storage.
             </p>
           </div>
           <Chip tone="accent">{files.filter(isPdfFile).length} PDFs stored</Chip>
@@ -150,7 +152,7 @@ function PdfDocsVault() {
           />
         </div>
         <label className="grad mt-2.5 inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-[11.5px] font-bold text-white shadow">
-          <FilePlus2 size={14} /> {busy ? 'Storing in NOVA Vault…' : 'Store .pdf / Document Inside App'}
+          <FilePlus2 size={14} /> {busy ? b('Storing in NOVA Vault…') : 'Store .pdf / Document Inside App'}
           <input
             type="file"
             accept={SUBJECT_FILE_ACCEPT}
@@ -193,7 +195,7 @@ function PdfDocsVault() {
       <Section title={`Stored files · ${filtered.length}`}>
         {filtered.length === 0 ? (
           <div className="bento p-4 text-center text-[11px] text-[var(--muted)]">
-            No files in this view yet. Tap “Store .pdf / Document Inside App” above to add a PDF and read it offline inside NOVA.
+            No files in this view yet. Tap “Store .pdf / Document Inside App” above to add a PDF and read it offline inside {b('NOVA')}.
           </div>
         ) : (
           <div className="space-y-2">
@@ -231,7 +233,7 @@ function PdfDocsVault() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => { void removeSubjectFile(file.id); toast('Removed from NOVA Vault'); }}
+                        onClick={() => { void removeSubjectFile(file.id); toast(b('Removed from NOVA Vault')); }}
                         aria-label={`Remove ${file.heading}`}
                         className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--bad)_35%,transparent)] px-2 text-[10px] text-[var(--bad)]"
                       >
@@ -290,6 +292,7 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxW: number): st
   return out;
 }
 function TextToPng() {
+  const b = useBrand();
   const [text, setText] = useState('Discipline is choosing\nbetween what you want now\nand what you want most.');
   const [theme, setTheme] = useState('nebula');
   const [fontSize, setFontSize] = useState(30);
@@ -315,7 +318,7 @@ function TextToPng() {
     for (const l of lines) { ctx.fillText(l, 60, y); y += lh; }
     ctx.font = '600 15px ui-sans-serif, sans-serif';
     ctx.globalAlpha = 0.55;
-    ctx.fillText('NOVA ✦ · made offline', 60, 462);
+    ctx.fillText(b('NOVA ✦ · made offline'), 60, 462);
     ctx.globalAlpha = 1;
   };
   useEffect(render, [text, theme, fontSize]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -393,6 +396,7 @@ function UrduDict() {
 
 /* ================= Network Tools ================= */
 export function NetworkTools({ onBack, onNavigate }: ModuleProps) {
+  const b = useBrand();
   const [tab, setTab] = useState<'subnet' | 'lan' | 'dns' | 'url' | 'ports'>('subnet');
   const [cidr, setCidr] = useState('192.168.1.0/24');
   const [url, setUrl] = useState('https://fbise.edu.pk:443/results/hssc?year=2026#notice');
@@ -544,7 +548,7 @@ export function NetworkTools({ onBack, onNavigate }: ModuleProps) {
               </Btn>
             </div>
             <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
-              Measures real Android WebView latency to NOVA’s verified HTTPS feeds plus quick local gateway checks (`192.168.1.1`, `192.168.0.1`, `10.0.0.1`, `127.0.0.1`).
+              Measures real Android WebView latency to {b('NOVA’s verified HTTPS feeds')} plus quick local gateway checks (`192.168.1.1`, `192.168.0.1`, `10.0.0.1`, `127.0.0.1`).
             </p>
             {benchRows.length > 0 && (
               <div className="space-y-1.5 pt-1">
@@ -725,9 +729,10 @@ const PY_TEMPLATES: { label: string; code: string }[] = [
 ];
 
 export function PythonLab({ onBack }: ModuleProps) {
+  const b = useBrand();
   const [done, setDone] = useLocalState<number[]>('nova_python_done', []);
   const [basicsDone, setBasicsDone] = useLocalState<string[]>('nova_python_basics_done', []);
-  const [draft, setDraft] = useLocalState<string>('nova_python_draft', PY_STARTER);
+  const [draft, setDraft] = useLocalState<string>('nova_python_draft', b(PY_STARTER));
   const [snippets, setSnippets] = useLocalState<PySnippet[]>('nova_python_snippets', []);
   const [exerciseDrafts, setExerciseDrafts] = useLocalState<Record<string, string>>('nova_python_exercise_drafts', {});
   const [inbox, setInbox] = useLocalState<CustomPyExercise[]>('nova_python_inbox', []);
@@ -816,7 +821,7 @@ export function PythonLab({ onBack }: ModuleProps) {
 
   const triggerPurposeIfMatched = (raw: string): boolean => {
     if (!raw.includes(PURPOSE_TRIGGER_CODE)) return false;
-    setDraft(PY_STARTER);
+    setDraft(b(PY_STARTER));
     setStdinText('');
     setPromptVal('');
     setFilter('');
@@ -847,7 +852,7 @@ export function PythonLab({ onBack }: ModuleProps) {
   const saveSnippet = () => {
     if (!draft.trim()) { toast('Nothing to save', { body: 'Write some code first.' }); return; }
     const item: PySnippet = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name: `Snippet ${snippets.length + 1}`, code: draft, updatedAt: new Date().toISOString() };
-    setSnippets([item, ...snippets].slice(0, 50)); toast('Snippet saved', { body: 'Stored locally and included in NOVA backups.' });
+    setSnippets([item, ...snippets].slice(0, 50)); toast('Snippet saved', { body: b('Stored locally and included in NOVA backups.') });
   };
   const runExercise = () => {
     if (!ex || sel == null) return;
@@ -997,9 +1002,9 @@ export function PythonLab({ onBack }: ModuleProps) {
           <textarea value={stdinText} onChange={e => setStdinText(e.target.value)} rows={3} placeholder="One line per input() call (leave blank for interactive prompt)…" aria-label="Preset Python stdin lines" className="field mt-1.5 font-mono text-[11px]" />
         )}
       </div>
-      <div className="grid grid-cols-2 gap-2"><Btn variant="grad" onClick={runIde}><Play size={13} /> Run code</Btn><Btn onClick={saveSnippet}><Save size={13} /> Save snippet</Btn><Btn onClick={async () => { toast(await copyText(draft) ? 'Code copied' : 'Copy unavailable'); }}><Copy size={13} /> Copy code</Btn><Btn onClick={() => download('nova-python.py', draft, 'text/x-python')}><Upload size={13} /> Export .py</Btn><Btn onClick={() => { setDraft(PY_STARTER); setResult(null); }}><RotateCcw size={13} /> Load example</Btn><Btn onClick={() => { setDraft(''); setResult(null); }}><Trash2 size={13} /> Clear editor</Btn></div>
+      <div className="grid grid-cols-2 gap-2"><Btn variant="grad" onClick={runIde}><Play size={13} /> Run code</Btn><Btn onClick={saveSnippet}><Save size={13} /> Save snippet</Btn><Btn onClick={async () => { toast(await copyText(draft) ? 'Code copied' : 'Copy unavailable'); }}><Copy size={13} /> Copy code</Btn><Btn onClick={() => download('nova-python.py', draft, 'text/x-python')}><Upload size={13} /> Export .py</Btn><Btn onClick={() => { setDraft(b(PY_STARTER)); setResult(null); }}><RotateCcw size={13} /> Load example</Btn><Btn onClick={() => { setDraft(''); setResult(null); }}><Trash2 size={13} /> Clear editor</Btn></div>
       <div className="bento mt-3 overflow-hidden"><div className="flex items-center gap-2 border-b border-white/10 px-3 py-2"><Terminal size={13} /><span className="text-[10px] font-bold">OUTPUT CONSOLE</span><span className="ml-auto text-[9px] text-[var(--muted)]">{result?.waiting ? 'Waiting for input()' : 'Sandbox'}</span></div><div className="min-h-14 max-h-64 overflow-auto p-3 font-mono text-[11px]">{!result && <p className="text-[var(--muted)]">Press Run code to execute your program (interactive input() prompts appear right here).</p>}{result?.lines.map((line, i) => <div key={i} className="whitespace-pre-wrap break-words">{line || ' '}</div>)}{result?.waiting && (<form className="mt-2 flex items-center gap-1.5 border-t border-white/10 pt-2" onSubmit={e => { e.preventDefault(); submitLiveInput(); }}><span className="shrink-0 text-[var(--accent-2)]">{result.waiting.prompt || '>'}</span><input autoFocus value={promptVal} onChange={e => setPromptVal(e.target.value)} placeholder="Type input & press Enter…" aria-label={result.waiting.prompt || 'Python program input'} className="field min-w-0 flex-1 py-1.5 font-mono text-[11px]" /><Btn type="submit" small variant="grad">Send</Btn></form>)}{result && !result.waiting && !result.lines.length && !result.error && <p className="text-[var(--muted)]">Program finished successfully with no output.</p>}{result?.error && <p className="mt-1 whitespace-pre-wrap break-words text-[var(--bad)]">{result.error}</p>}</div></div>
-      <div className="mt-3 bento p-3"><p className="mb-1 flex items-center gap-1.5 text-[11px] font-bold"><FileCode2 size={13} /> My saved snippets ({snippets.length}/50)</p>{snippets.length === 0 ? <p className="text-[10px] text-[var(--muted)]">Save useful programs here. Snippets are stored on this device and included in NOVA backups.</p> : <div className="space-y-1.5">{snippets.map(sn => <div key={sn.id} className="flex items-center gap-2 rounded-lg border border-white/10 p-2"><button className="min-w-0 flex-1 text-left" onClick={() => { setDraft(sn.code); setResult(null); }}><span className="block truncate text-[11px] font-semibold">{sn.name}</span><span className="text-[9px] text-[var(--muted)]">{new Date(sn.updatedAt).toLocaleString()}</span></button><button aria-label={`Delete ${sn.name}`} className="grid h-8 w-8 place-items-center rounded-lg text-[var(--bad)]" onClick={() => setSnippets(snippets.filter(x => x.id !== sn.id))}><Trash2 size={13} /></button></div>)}</div>}</div>
+      <div className="mt-3 bento p-3"><p className="mb-1 flex items-center gap-1.5 text-[11px] font-bold"><FileCode2 size={13} /> My saved snippets ({snippets.length}/50)</p>{snippets.length === 0 ? <p className="text-[10px] text-[var(--muted)]">Save useful programs here. Snippets are stored on this device and included in {b('NOVA')} backups.</p> : <div className="space-y-1.5">{snippets.map(sn => <div key={sn.id} className="flex items-center gap-2 rounded-lg border border-white/10 p-2"><button className="min-w-0 flex-1 text-left" onClick={() => { setDraft(sn.code); setResult(null); }}><span className="block truncate text-[11px] font-semibold">{sn.name}</span><span className="text-[9px] text-[var(--muted)]">{new Date(sn.updatedAt).toLocaleString()}</span></button><button aria-label={`Delete ${sn.name}`} className="grid h-8 w-8 place-items-center rounded-lg text-[var(--bad)]" onClick={() => setSnippets(snippets.filter(x => x.id !== sn.id))}><Trash2 size={13} /></button></div>)}</div>}</div>
       <div className="mt-3 rounded-xl border border-white/10 p-3 text-[10px] leading-relaxed text-[var(--muted)]"><b className="text-[var(--ink)]">Sandbox capabilities:</b> Safe offline interpreter supporting <code className="text-[var(--accent-2)]">input()</code>, <code className="text-[var(--accent-2)]">def</code> functions &amp; recursion, <code className="text-[var(--accent-2)]">while</code>/<code className="text-[var(--accent-2)]">break</code>/<code className="text-[var(--accent-2)]">continue</code>, <code className="text-[var(--accent-2)]">for</code> loops, lists, dicts, tuples, slicing, list comprehensions, string/list/dict methods, and <code className="text-[var(--accent-2)]">math</code>/<code className="text-[var(--accent-2)]">random</code> modules (loop-step guarded; no filesystem or network).</div>
     </> : <>
       {inboxEnabled && (

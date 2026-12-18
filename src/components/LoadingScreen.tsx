@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, Globe2, Newspaper, Palette, Sparkles, Sun, X } from 'lucide-react';
 import { getStudioPrefs, type StudioPrefs } from '@/lib/storage';
+import { brandText } from '@/lib/brand';
 import logoUrl from '@/assets/nova-logo.webp';
 import { cn } from '@/utils/cn';
 
@@ -95,7 +96,7 @@ export function NovaLoadingScreen({
               boxShadow: '0 0 30px color-mix(in srgb, var(--accent) 55%, transparent), 0 0 16px color-mix(in srgb, var(--accent-2) 32%, transparent)',
             }}
           >
-            <img src={logoUrl} alt="NOVA Emblem Logo" className="h-full w-full object-contain" draggable={false} />
+            <img src={logoUrl} alt={brandText('NOVA Emblem Logo')} className="h-full w-full object-contain" draggable={false} />
           </div>
           <span className="grad absolute -bottom-1.5 -right-1.5 grid h-6 w-6 place-items-center rounded-full border-2 border-[var(--surface)] text-white shadow-md" aria-hidden="true">
             <Icon size={12} />

@@ -12,6 +12,7 @@ import { computeSmartStudyPrescription } from '@/lib/studyIntelligence';
 import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 import { dayKey, toast } from '@/lib/utils';
 import { Btn, Chip, Section, Toggle, useLocalState } from '@/components/ui';
+import { useBrand } from '@/lib/brand';
 
 type StudyTask = { id: string; title: string; subject: string; due: string; priority: 'High' | 'Normal' | 'Low'; done: boolean; created: string };
 type Habit = { id: string; name: string; log: Record<string, boolean> };
@@ -27,6 +28,7 @@ const reminderTime = (date: string) => {
 
 /** A read/write dashboard over existing stores; it deliberately creates no shadow task database. */
 export function ActivityHub() {
+  const brand = useBrand();
   const [studyTasks, setStudyTasks] = useLocalState<StudyTask[]>('nova_study_tasks', []);
   const [life, setLife] = useLocalState<LifeData>('nova_life_os_v1', emptyLife);
   const [habits, setHabits] = useLocalState<Habit[]>('nova_habits', []);
@@ -159,7 +161,7 @@ export function ActivityHub() {
             </div>
             <p className="text-[9.5px] leading-snug text-[var(--muted)]">
               {patterns.persona.note} <b className="text-[var(--ink)]">{patterns.nextBestWindow.label}</b>
-              {patterns.totalSessions === 0 && patterns.totalOpens === 0 ? ' · open NOVA a few times and your daily rhythm is learned automatically.' : ''}
+              {patterns.totalSessions === 0 && patterns.totalOpens === 0 ? brand(' · open NOVA a few times and your daily rhythm is learned automatically.') : ''}
             </p>
             <div className="grid gap-1.5 sm:grid-cols-2">
               <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
@@ -324,7 +326,7 @@ export function ActivityHub() {
     >
       <div className="bento space-y-2.5 p-3">
         <div className="flex items-center justify-between text-[10px]">
-          <span className="flex items-center gap-1 font-semibold text-[var(--accent-2)]"><TrendingUp size={12} /> You control every signal NOVA learns</span>
+          <span className="flex items-center gap-1 font-semibold text-[var(--accent-2)]"><TrendingUp size={12} /> {brand('You control every signal NOVA learns')}</span>
           {interestSnap.top && <Chip tone="accent">{interestSnap.top.short}</Chip>}
         </div>
         <div className="grid grid-cols-3 gap-1.5">
@@ -441,7 +443,7 @@ export function ActivityHub() {
     >
       <div className="bento p-3">
         {usage.topUsed.length === 0 ? (
-          <p className="text-center text-[10px] text-[var(--muted)]">Explore NOVA sections — active dwell time &amp; tailored suggestions build here automatically.</p>
+          <p className="text-center text-[10px] text-[var(--muted)]">{brand('Explore NOVA sections — active dwell time & tailored suggestions build here automatically.')}</p>
         ) : (
           <div className="space-y-2">
             <div className="flex items-center justify-between text-[10px] text-[var(--muted)]">

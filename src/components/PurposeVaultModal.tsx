@@ -5,6 +5,7 @@ import { activatePurposeLock, PURPOSE_TRIGGER_CODE } from '@/lib/purposeVault';
 import { PURPOSE_GROUP_LIST } from '@/modules/registry';
 import { playChime, toast } from '@/lib/utils';
 import { Btn, Chip, Modal, useLocalState } from '@/components/ui';
+import { brandText } from '@/lib/brand';
 import { cn } from '@/utils/cn';
 
 const GROUP_ICONS: Record<DedicatedPurposeId, typeof BookOpen> = {
@@ -56,13 +57,19 @@ export function PurposeVaultModal({
   };
 
   const saveAppName = (raw: string) => {
-    const saved = saveStudioPrefs({ appTitle: raw });
+    const clean = raw.replace(/<[^>]*>/g, '').trim();
+    if (!clean || clean.length > 5) {
+      setNameNotice(`Must be 1–5 characters (got ${clean.length}).`);
+      return;
+    }
+    const saved = saveStudioPrefs({ appTitle: clean });
     setNameDraft(saved.appTitle);
-    setNameNotice(`App name updated to "${saved.appTitle}"`);
+    setNameNotice(`App name changed to "${saved.appTitle}" — restart the app to apply.`);
     playChime('ok');
-    toast(`App name set to "${saved.appTitle}"`, {
-      body: 'Updated across the header badge, document title and studio previews.',
+    toast(`App name changed to "${saved.appTitle}"`, {
+      body: 'Please restart the app for changes to take full effect.',
       mascot: 'proud',
+      urgency: 'hard',
     });
   };
 
@@ -76,7 +83,7 @@ export function PurposeVaultModal({
     playChime('ok');
     onClose();
     onAfterChange();
-    toast(id ? `${label} mode active` : 'Full NOVA restored', {
+    toast(id ? `${label} mode active` : brandText('Full NOVA restored'), {
       body: id
         ? 'Other sections are cleanly paused with zero trace — saved progress remains untouched.'
         : 'All stopped sections and your prior history are back unchanged.',
@@ -91,7 +98,7 @@ export function PurposeVaultModal({
             <div>
               <p className="micro text-[var(--accent-2)]">Single-Purpose Workspace</p>
               <p className="mt-0.5 text-[11.5px] font-bold">
-                {active ? `Locked: ${PURPOSE_GROUP_LIST.find(g => g.id === active)?.name ?? active}` : 'Full NOVA (All Groups Open)'}
+                {active ? `Locked: ${PURPOSE_GROUP_LIST.find(g => g.id === active)?.name ?? active}` : brandText('Full NOVA (All Groups Open)')}
               </p>
             </div>
             <Chip tone={active ? 'ok' : 'accent'}>{active ? 'Dedicated' : 'Full'}</Chip>
@@ -134,10 +141,10 @@ export function PurposeVaultModal({
               <Chip tone="ok">Editable</Chip>
             </div>
             <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
-              Change the name shown in the app header, document title and studio previews. Default is “Nova”.
+              Change the name replacing “NOVA” in-app (1–5 characters, default “NOVA”). Please restart after saving.
             </p>
             <label className="block">
-              <span className="mb-1 block text-[9.5px] font-semibold text-[var(--muted)]">New app name</span>
+              <span className="mb-1 block text-[9.5px] font-semibold text-[var(--muted)]">New app name (1–5 chars)</span>
               <input
                 type="text"
                 className="field w-full"
@@ -149,8 +156,8 @@ export function PurposeVaultModal({
                     if (nameDraft.trim()) saveAppName(nameDraft);
                   }
                 }}
-                maxLength={32}
-                placeholder="Nova"
+                maxLength={5}
+                placeholder="NOVA"
                 aria-label="Studio app name"
                 autoComplete="off"
               />
@@ -208,8 +215,8 @@ export function PurposeVaultModal({
 
         <div className="flex gap-2 pt-1">
           {active && (
-            <Btn variant="grad" className="flex-1" onClick={() => choose(null, 'Full NOVA')}>
-              <RotateCcw size={13} /> Restore Full NOVA (Everything Back)
+            <Btn variant="grad" className="flex-1" onClick={() => choose(null, brandText('Full NOVA'))}>
+              <RotateCcw size={13} /> {brandText('Restore Full NOVA (Everything Back)')}
             </Btn>
           )}
           <Btn variant="soft" className={active ? '' : 'w-full'} onClick={onClose}>

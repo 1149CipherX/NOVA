@@ -4,6 +4,7 @@
 import { nativeShareText, openExternalUrl } from './androidBridge';
 import { addReminder, firePhaseNotification } from './reminders';
 import { getSettings, lsGet, lsSet, saveSettings, type ExamSeasonMode } from './storage';
+import { brandText } from './brand';
 import { dayKey, daysUntil, uid } from './utils';
 
 export interface DateSheetEntry {
@@ -228,7 +229,7 @@ export function buildDateSheetIcs(entries = getDateSheet()): string {
       `DTSTART:${fmtIcsUtc(start)}`,
       `DTEND:${fmtIcsUtc(end)}`,
       `SUMMARY:${escIcs(`Exam: ${p.subject}`)}`,
-      `DESCRIPTION:${escIcs(`${p.note ? p.note + ' · ' : ''}Scheduled in NOVA Date Sheet (${p.time})`)}`,
+      `DESCRIPTION:${escIcs(`${p.note ? p.note + ' · ' : ''}${brandText('Scheduled in NOVA Date Sheet')} (${p.time})`)}`,
       'BEGIN:VALARM',
       'TRIGGER:-PT90M',
       'ACTION:DISPLAY',
@@ -240,7 +241,7 @@ export function buildDateSheetIcs(entries = getDateSheet()): string {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//NOVA Offline Hub//Exam Date Sheet//EN',
+    `PRODID:-//${brandText('NOVA Offline Hub')}//Exam Date Sheet//EN`,
     'CALSCALE:GREGORIAN',
     ...events,
     'END:VCALENDAR',
@@ -316,8 +317,8 @@ export function buildStudyNoticeForOthers(
   }
 
   return {
-    title: 'NOVA Study Status',
-    text: `Studying with NOVA (${settings.bio || 'FBISE ICS'}). Next target date: ${settings.examDate} (${dLeft}d left).${tail}`,
+    title: brandText('NOVA Study Status'),
+    text: brandText(`Studying with NOVA (${settings.bio || 'FBISE ICS'}). Next target date: ${settings.examDate} (${dLeft}d left).${tail}`),
   };
 }
 

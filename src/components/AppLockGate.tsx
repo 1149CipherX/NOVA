@@ -9,6 +9,7 @@ import {
   type AppLockConfig,
 } from '@/lib/appLock';
 import { Btn } from '@/components/ui';
+import { useBrand } from '@/lib/brand';
 import { cn } from '@/utils/cn';
 
 /** Interactive 3x3 pattern pad supporting pointer drag AND accessible node clicks. */
@@ -92,6 +93,7 @@ export function AppLockGate({
 }: {
   onUnlock: () => void;
 }) {
+  const b = useBrand();
   const [cfg] = useState<AppLockConfig>(getAppLock);
   const [entry, setEntry] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -174,7 +176,7 @@ export function AppLockGate({
         <div className="grad mx-auto mb-3 grid h-12 w-12 place-items-center rounded-2xl text-white shadow-xl">
           <Lock size={21} />
         </div>
-        <h1 className="text-[18px] font-bold">NOVA is Locked</h1>
+        <h1 className="text-[18px] font-bold">{b('NOVA is Locked')}</h1>
         <p className="mt-1 text-[10.5px] text-[var(--muted)]">
           {forgot
             ? 'Answer your single recovery question to unlock'
@@ -241,7 +243,7 @@ export function AppLockGate({
                   </button>
                 </div>
                 <Btn type="submit" variant="grad" className="w-full" disabled={busy || lockSec > 0}>
-                  <Unlock size={14} /> {busy ? 'Verifying…' : 'Unlock NOVA'}
+                  <Unlock size={14} /> {busy ? 'Verifying…' : b('Unlock NOVA')}
                 </Btn>
               </form>
             )}

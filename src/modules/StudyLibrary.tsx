@@ -6,12 +6,14 @@ import { Chip, ModuleShell, useLocalState, type ModuleProps } from '@/components
 import { MathText } from '@/components/MathText';
 import type { SrsCard } from '@/lib/srs';
 import { toast, uid } from '@/lib/utils';
+import { useBrand } from '@/lib/brand';
 
 type Kind = 'unit' | 'mcq' | 'short' | 'long';
 interface Entry { id: string; subjectId: string; subject: string; chapterKey: string; chapterLabel: string; kind: Kind; title: string; detail?: string; back: string; searchable: string }
 const KIND_LABEL: Record<Kind, string> = { unit: 'Unit notes', mcq: 'MCQ', short: 'Short question', long: 'Long question' };
 
 export default function StudyLibrary({ onBack, onNavigate }: ModuleProps) {
+  const b = useBrand();
   const [query, setQuery] = useState('');
   const [subject, setSubject] = useState('all');
   const [chapterKey, setChapterKey] = useState('all');
@@ -89,6 +91,6 @@ export default function StudyLibrary({ onBack, onNavigate }: ModuleProps) {
       {filtered.length === 0 && <div className="bento p-5 text-center"><p className="text-[12px] font-semibold">No matching study content</p><p className="mt-1 text-[10px] text-[var(--muted)]">Try another keyword or clear one of the filters.</p><button className="mt-3 text-[10px] font-bold text-[var(--accent-2)]" onClick={() => { setQuery(''); setSubject('all'); setChapterKey('all'); setKind('all'); }}>Clear filters</button></div>}
       {filtered.length > 60 && <p className="py-2 text-center text-[9px] text-[var(--muted)]">Showing first 60 results. Refine your search to narrow the list.</p>}
     </div>
-    <p className="mt-4 text-center text-[9px] leading-relaxed text-[var(--muted)]">This library indexes content already included in NOVA. Practice prompts and explanations are supplementary study aids; confirm examinable coverage with the current FBISE syllabus, NBF textbook and teacher instructions.</p>
+    <p className="mt-4 text-center text-[9px] leading-relaxed text-[var(--muted)]">This library indexes content already included in {b('NOVA')}. Practice prompts and explanations are supplementary study aids; confirm examinable coverage with the current FBISE syllabus, NBF textbook and teacher instructions.</p>
   </ModuleShell>;
 }

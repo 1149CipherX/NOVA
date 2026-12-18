@@ -8,6 +8,7 @@ import { DotMatrixReveal, RecordWallCard } from '@/components/SkillsUI';
 import { levelOf, getStreak } from '@/lib/xp';
 import { timeAgo } from '@/lib/utils';
 import type { SrsCard } from '@/lib/srs';
+import { useBrand } from '@/lib/brand';
 
 interface Badge { id: string; name: string; desc: string; icon: LucideIcon; now: number; goal: number; group: 'Progress' | 'Habits' | 'Knowledge' | 'Explorer' }
 interface QuestRec { score: number; bestScore?: number; total: number }
@@ -17,6 +18,7 @@ interface PathRec { passed: boolean }
 const EARNED_KEY = 'nova_badges_earned';
 
 export default function Achievements({ onBack }: ModuleProps) {
+  const brand = useBrand();
   const [xp] = useLocalState<number>('nova_xp_total', 0);
   const [quests] = useLocalState<Record<string, QuestRec>>('nova_daily_quest_history', {});
   const [paths] = useLocalState<Record<string, PathRec>>('nova_learning_paths', {});
@@ -133,7 +135,7 @@ export default function Achievements({ onBack }: ModuleProps) {
               return (
                 <RecordWallCard
                   key={b.id}
-                  name={b.name}
+                  name={brand(b.name)}
                   desc={b.desc}
                   icon={b.icon}
                   done={done}

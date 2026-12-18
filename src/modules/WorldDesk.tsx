@@ -6,6 +6,7 @@ import { trackInterestSignal } from '@/lib/interestEngine';
 import { useOnlineStatus } from '@/lib/netClient';
 import { clearWikiHistory, computeWikiSuggestions, filterWikiTypeahead, getWikiHistory, recordWikiSearch, removeWikiHistory, type WikiHistoryEntry } from '@/lib/wikiSuggestions';
 import { Btn, Chip, Empty, ErrorAlert, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
+import { useBrand } from '@/lib/brand';
 
 type DeskTab = 'weather' | 'news' | 'wiki';
 
@@ -36,6 +37,7 @@ function dateLabel(value?: string): string {
 }
 
 export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
+  const b = useBrand();
   const online = useOnlineStatus();
   const [tab, setTab] = useState<DeskTab>('weather');
   const [weather, setWeather] = useLocalState<LiveWeather[]>('nova_world_weather', []);
@@ -189,7 +191,7 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
             </div>
           )}
         </Section>
-        <p className="text-[9px] leading-relaxed text-[var(--muted)]">Conditions provided by Open-Meteo. GPS coordinates are sent only to retrieve your local forecast and are not stored by NOVA. Weather may be delayed or unavailable offline.</p>
+        <p className="text-[9px] leading-relaxed text-[var(--muted)]">Conditions provided by Open-Meteo. GPS coordinates are sent only to retrieve your local forecast and are not stored by {b('NOVA')}. Weather may be delayed or unavailable offline.</p>
       </>}
 
       {tab === 'news' && <>
@@ -225,7 +227,7 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
             </a>)}
           </div>
         )}
-        <p className="mt-3 text-[9px] leading-relaxed text-[var(--muted)]">Headlines link to their publishers. NOVA does not verify or endorse third-party reporting; compare sources and read beyond a headline.</p>
+        <p className="mt-3 text-[9px] leading-relaxed text-[var(--muted)]">Headlines link to their publishers. {b('NOVA does not verify or endorse third-party reporting')}; compare sources and read beyond a headline.</p>
       </>}
 
       {tab === 'wiki' && <>

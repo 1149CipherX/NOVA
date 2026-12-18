@@ -1,6 +1,7 @@
 import { Settings2, Link2, Settings as SettingsIcon, Play, Pause, RotateCcw, Plus, Trash2, WifiOff, Wifi, Star, Lock, Volume2, VolumeX, Fingerprint, Sliders, Palette, Sparkles, Info, Search, Check } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { allNovaKeys, applySettings, clearCache, DEFAULT_EXPERIMENTAL, getPreRestoreMeta, getSettings, getStorageSafetyStatus, keyBytes, NOVA_SCHEMA_VERSION, runMigrations, saveSettings, storageBlocked, storageHealth, storageQuotaStatus, THEMES, type BackupInspection, type ContentMode, type NovaSettings, type PreRestoreSnapshot } from '@/lib/storage';
+import { useBrand } from '@/lib/brand';
 import { getIdbDatasetSummary, getStoragePersistenceInfo, loadManualCheckpointFromIdb, wipeIdbDatasets, type IdbDatasetSummary, type StoragePersistenceInfo } from '@/lib/idbDatasets';
 import { wipeSubjectFiles } from '@/lib/subjectFiles';
 import { wipeLifeAudioBlobs } from '@/lib/lifeOsAudio';
@@ -43,6 +44,7 @@ export function SystemHabits({ onBack, target }: ModuleProps) {
   );
 }
 function Pomodoro() {
+  const b = useBrand();
   const [workMin, setWorkMin] = useState(25);
   const [breakMin, setBreakMin] = useState(5);
   const [mode, setMode] = useState<'work' | 'break'>('work');
@@ -143,7 +145,7 @@ function Pomodoro() {
         <Slider label="Focus minutes" value={workMin} min={10} max={60} step={5} onChange={v => { setWorkMin(v); if (mode === 'work' && !running) setLeft(v * 60); }} />
         <Slider label="Break minutes" value={breakMin} min={3} max={15} onChange={v => { setBreakMin(v); if (mode === 'break' && !running) setLeft(v * 60); }} />
       </div>
-      <p className="mt-2 text-center text-[9px] text-[var(--muted)]">While NOVA is open, completion fires an in-app toast. Closed-app alerts need the native bridge (see Settings).</p>
+      <p className="mt-2 text-center text-[9px] text-[var(--muted)]">While {b('NOVA')} is open, completion fires an in-app toast. Closed-app alerts need the native bridge (see Settings).</p>
     </div>
   );
 }
@@ -194,6 +196,7 @@ function Habits() {
   );
 }
 function DeviceInfo() {
+  const b = useBrand();
   const [estimate, setEstimate] = useState<{ usage: number; quota: number } | null>(null);
   const [online, setOnline] = useState(navigator.onLine);
   const [nativeDev, setNativeDev] = useState<{ model?: string; manufacturer?: string; osVersion?: string; platform?: string; webViewVersion?: string } | null>(null);
@@ -227,7 +230,7 @@ function DeviceInfo() {
   const rows: [string, string][] = [
     ['App version', `v${(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')}`],
     ['Content bank', `${contentHealth.stats.mcqs} MCQs · ${contentHealth.stats.shortQ + contentHealth.stats.longQ} written · ${contentHealth.ok ? 'verified' : `${contentHealth.issues.length} issue(s)`}`],
-    ['Runtime host', caps.hasCapacitor ? 'Capacitor Android app' : caps.hasAppMint ? 'AppMint Android app' : caps.hasWebToApk ? 'WebToApk hybrid app' : caps.isAndroidWebView ? 'NOVA Android app' : 'Desktop / mobile app'],
+    ['Runtime host', caps.hasCapacitor ? 'Capacitor Android app' : caps.hasAppMint ? 'AppMint Android app' : caps.hasWebToApk ? 'WebToApk hybrid app' : caps.isAndroidWebView ? b('NOVA Android app') : 'Desktop / mobile app'],
     ['Device / OS', nativeDev?.model ? `${nativeDev.manufacturer ? `${nativeDev.manufacturer} ` : ''}${nativeDev.model} · Android ${nativeDev.osVersion ?? ''}${nativeDev.webViewVersion ? ` (WV ${nativeDev.webViewVersion})` : ''}` : navigator.platform || 'unknown'],
     ['Battery telemetry', nativeBat ? `${nativeBat.levelPct}%${nativeBat.charging ? ' · charging' : ''}` : 'Managed via Event Triggers / Web API'],
     ['Native APK bridges', activeBridges.length ? activeBridges.join(' · ') : 'On-device fallbacks'],
@@ -237,7 +240,7 @@ function DeviceInfo() {
     ['CPU threads', String(caps.hardwareThreads ?? '—')],
     ['Screen', `${screen.width}×${screen.height} @ ${window.devicePixelRatio}x`],
     ['Viewport', `${window.innerWidth}×${window.innerHeight}`],
-    ['NOVA localStorage', fmtBytes(lsTotal)],
+    [b('NOVA localStorage'), fmtBytes(lsTotal)],
     ['Persistence mode', localHealth.mode === 'persistent' ? 'persistent on this device' : 'session-only fallback'],
     ['In-memory fallback keys', String(localHealth.memoryKeys)],
     ['Origin storage estimate', estimate ? `${fmtBytes(estimate.usage)} of ${fmtBytes(estimate.quota)}` : 'unavailable on this device'],
@@ -271,6 +274,7 @@ function useOnline() {
 }
 const ALL_LINKS = [...USEFUL_LINKS, ...VERIFIED_LINKS.filter(v => !USEFUL_LINKS.some(u => u.url === v.url)).map(v => ({ ...v, c: 'Verified: ' + v.c }))];
 export function UsefulLinks({ onBack }: ModuleProps) {
+  const b = useBrand();
   const online = useOnline();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
@@ -282,7 +286,7 @@ export function UsefulLinks({ onBack }: ModuleProps) {
     <ModuleShell title="Useful & Verified Links" sub={`${ALL_LINKS.length} destinations · needs network`} onBack={onBack} icon={<Link2 size={17} />}>
       <div className={cn('bento mb-3 flex items-center gap-2 p-3', online ? 'border-[color-mix(in_srgb,var(--info)_40%,transparent)]' : 'border-[color-mix(in_srgb,var(--warn)_40%,transparent)]')}>
         {online ? <Wifi size={15} className="text-[var(--info)]" /> : <WifiOff size={15} className="text-[var(--warn)]" />}
-        <p className="text-[10.5px] leading-snug">{online ? 'You are online — links will open in your browser.' : 'You are offline. Links are saved here, but opening them needs a connection. Everything else in NOVA still works.'}</p>
+        <p className="text-[10.5px] leading-snug">{online ? 'You are online — links will open in your browser.' : b('You are offline. Links are saved here, but opening them needs a connection. Everything else in NOVA still works.')}</p>
       </div>
       <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search links…" className="field mb-2" aria-label="Search links" />
       <div className="no-scrollbar mb-3 flex gap-1.5 overflow-x-auto">
@@ -306,6 +310,7 @@ export function UsefulLinks({ onBack }: ModuleProps) {
 type SettingsCategory = 'all' | 'theme' | 'modes' | 'security' | 'labs' | 'reminders' | 'backup' | 'about';
 
 export function SettingsModule({ onBack, target }: ModuleProps) {
+  const b = useBrand();
   const [settings, setSettingsState] = useState<NovaSettings>(getSettings);
   const [category, setCategory] = useState<SettingsCategory>(() => {
     if (target === 'theme') return 'theme';
@@ -408,11 +413,11 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
   const exp = { ...DEFAULT_EXPERIMENTAL, ...(settings.experimental ?? {}) };
   const updateExp = (patch: Partial<typeof DEFAULT_EXPERIMENTAL>) => update({ experimental: { ...exp, ...patch } });
   const scheduleTest = async () => {
-    addReminder({ title: 'NOVA test reminder', body: 'Notification delivery active — scheduled background and foreground alerts work on your device.', at: new Date(Date.now() + 60000).toISOString(), urgency: 'soft', moduleId: 'settings', target: 'reminders' });
+    addReminder({ title: b('NOVA test reminder'), body: 'Notification delivery active — scheduled background and foreground alerts work on your device.', at: new Date(Date.now() + 60000).toISOString(), urgency: 'soft', moduleId: 'settings', target: 'reminders' });
     const kind = await syncNativeReminders();
     setReminders(getReminders());
     toast('Test scheduled · 1 minute', {
-      body: kind === 'android' ? 'Armed in Android’s alarm queue — close or swipe NOVA away now and the notification still fires in 1 minute.' : kind === 'capacitor' ? 'We registered this with Capacitor LocalNotifications for closed-app alarms.' : kind === 'web' ? 'We scheduled a background notification while NOVA stays open or minimized. Add .ics Calendar Alarm for closed-app alarms.' : 'Scheduled in NOVA for active/background sessions. Export a .ics Calendar Alarm if you swipe the APK closed.',
+      body: kind === 'android' ? b('Armed in Android’s alarm queue — close or swipe NOVA away now and the notification still fires in 1 minute.') : kind === 'capacitor' ? 'We registered this with Capacitor LocalNotifications for closed-app alarms.' : kind === 'web' ? b('We scheduled a background notification while NOVA stays open or minimized. Add .ics Calendar Alarm for closed-app alarms.') : b('Scheduled in NOVA for active/background sessions. Export a .ics Calendar Alarm if you swipe the APK closed.'),
       urgency: 'hard', moduleId: 'settings', target: 'reminders',
     });
   };
@@ -910,8 +915,8 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
               defaultOpen={category === 'about' || Boolean(qLc)}
             >
               <ul className="space-y-1.5 text-[11px] leading-relaxed">
-                <li>• <b>NOVA Emblem &amp; Full-Screen Player:</b> new neon NOVA logo across the app icon, boot splash, loading screen and branding, plus a rebuilt full-screen Now Playing sheet with live video, volume, A–B loop, sleep timer and Up Next queue.</li>
-                <li>• <b>NOVA Team · Built by Sami · v11.50 Reliability &amp; Speed:</b> Batched IndexedDB hydration, instant Settings/Search caching, SW timeout fallback, background YouTube Audio Keepalive (MediaSession + auto-resume when minimized), and backup file overwrite controls.</li>
+                <li>• <b>{b('NOVA Emblem & Full-Screen Player:')}</b> {b('new neon NOVA logo across the app icon, boot splash, loading screen and branding, plus a rebuilt full-screen Now Playing sheet with live video, volume, A–B loop, sleep timer and Up Next queue.')}</li>
+                <li>• <b>{b('NOVA Team · Built by Sami · v11.50 Reliability & Speed:')}</b> Batched IndexedDB hydration, instant Settings/Search caching, SW timeout fallback, background YouTube Audio Keepalive (MediaSession + auto-resume when minimized), and backup file overwrite controls.</li>
                 <li>• <b>Academic Provenance &amp; HSSC-II Focus:</b> Complete Class 12 ICS curriculum with FBISE blueprints, SLO mastery, KaTeX math formulas, and Urdu (`اردو`) support inside Quran &amp; Islamic Studies.</li>
                 <li>• <b>Backup &amp; Network Clarity:</b> Complete offline state backup (user profile, custom YT playlists, study progress, notes, attachments &amp; AES-256-GCM encryption).</li>
               </ul>
@@ -920,7 +925,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
             <Accordion
               title={
                 <span className="flex items-center gap-1.5">
-                  <Info size={13} className="text-[var(--accent-2)]" /> About NOVA ✦
+                  <Info size={13} className="text-[var(--accent-2)]" /> {b('About NOVA')} ✦
                 </span>
               }
               defaultOpen={category === 'about' || Boolean(qLc)}
@@ -928,17 +933,17 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
               <div className="space-y-1.5 text-[10.5px] leading-relaxed text-[var(--muted)]">
                 <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-white/10 bg-[radial-gradient(circle_at_18%_40%,color-mix(in_srgb,var(--accent)_22%,transparent),transparent_62%)] p-2.5">
                   <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl border border-white/12 bg-[radial-gradient(circle_at_50%_40%,#16203f,#060a16_74%)] p-1.5 shadow-[0_0_22px_color-mix(in_srgb,var(--accent)_45%,transparent)]">
-                    <img src={emblemUrl} alt="NOVA Emblem Logo" className="h-full w-full object-contain" draggable={false} />
+                    <img src={emblemUrl} alt={b('NOVA Emblem Logo')} className="h-full w-full object-contain" draggable={false} />
                   </span>
                   <span>
-                    <b className="block text-[12px] text-[var(--ink)]">NOVA · Glasiar</b>
+                    <b className="block text-[12px] text-[var(--ink)]">{b('NOVA · Glasiar')}</b>
                     <span className="block text-[9.5px] text-[var(--accent-2)]">Offline-first HSSC-II ICS study super-app</span>
-                    <span className="block text-[9px]">NOVA Team · Built by Sami</span>
+                    <span className="block text-[9px]">{b('NOVA Team · Built by Sami')}</span>
                   </span>
                 </div>
-                <p><b className="text-[var(--ink)]">NOVA ✦</b> — Everything you need. Nothing you don’t. <span className="font-semibold text-[var(--accent-2)]">· NOVA Team · Built by Sami</span></p>
-                <p>v{(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')} · Maintained by the NOVA Team (Built by Sami) · Schema v{NOVA_SCHEMA_VERSION} · {MODULES.length} modules · single-file build · no NOVA account or cloud tracking, no cookies, no analytics, no ads. Optional online features route through our centralized client to disclosed third-party providers (Open-Meteo, Wikipedia, RSS2JSON, USGS, WhereTheISS, ipify, and Cloudflare DoH). Core study content and tools run locally.</p>
-                <p>Extending NOVA? See <code className="text-[var(--accent-2)]">APP-ARCHITECTURE.md</code> and <code className="text-[var(--accent-2)]">AGENT.md</code> in the repo for the module registry, storage keys, and additive data-pack patterns.</p>
+                <p><b className="text-[var(--ink)]">{b('NOVA ✦')}</b> — Everything you need. Nothing you don’t. <span className="font-semibold text-[var(--accent-2)]">· {b('NOVA Team')} · Built by Sami</span></p>
+                <p>v{(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')} · Maintained by the {b('NOVA Team')} (Built by Sami) · Schema v{NOVA_SCHEMA_VERSION} · {MODULES.length} modules · single-file build · no {b('NOVA')} account or cloud tracking, no cookies, no analytics, no ads. Optional online features route through our centralized client to disclosed third-party providers (Open-Meteo, Wikipedia, RSS2JSON, USGS, WhereTheISS, ipify, and Cloudflare DoH). Core study content and tools run locally.</p>
+                <p>Extending {b('NOVA')}? See <code className="text-[var(--accent-2)]">APP-ARCHITECTURE.md</code> and <code className="text-[var(--accent-2)]">AGENT.md</code> in the repo for the module registry, storage keys, and additive data-pack patterns.</p>
                 <p>Storage: {storageBlocked() ? <span className="text-[var(--warn)]">A localStorage write failed in this session. New changes may be held in memory; older saved data may still exist on this device, so export any available backup before clearing app data.</span> : 'localStorage (nova_*) + IndexedDB (datasets, media & profile picture), stored on this device. Online providers process requests according to their own policies.'}</p>
               </div>
             </Accordion>
@@ -946,9 +951,9 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
         </div>
       )}
 
-      <p className="pt-2 text-center text-[9.5px] font-semibold tracking-wider text-[var(--muted)]">NOVA ✦ v11.50 · NOVA Team · Built by Sami</p>
+      <p className="pt-2 text-center text-[9.5px] font-semibold tracking-wider text-[var(--muted)]">{b('NOVA ✦ v11.50 · NOVA Team · Built by Sami')}</p>
 
-      <Modal open={confirmClear} onClose={() => setConfirmClear(false)} title="Clear all NOVA data?">
+      <Modal open={confirmClear} onClose={() => setConfirmClear(false)} title={b('Clear all NOVA data?')}>
         <p className="mb-3 text-[11.5px] leading-relaxed text-[var(--muted)]">This deletes every nova_* key and all stored media on this device. XP, cards, notes, results — everything. Export a backup first if there is anything you love.</p>
         <div className="flex gap-2">
           <Btn className="flex-1" onClick={() => setConfirmClear(false)}>Keep my data</Btn>

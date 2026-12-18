@@ -17,6 +17,7 @@ import { getSettings, lsGet, saveSettings, type ExamSeasonMode } from '@/lib/sto
 import { computeSmartStudyPrescription, syncMissedQuestionsToSrs } from '@/lib/studyIntelligence';
 import { dayKey, daysUntil, download, toast, uid } from '@/lib/utils';
 import type { SrsCard } from '@/lib/srs';
+import { useBrand } from '@/lib/brand';
 import { cn } from '@/utils/cn';
 
 // Confidence per unit: 0 Not started · 1 Weak · 2 Okay · 3 Strong
@@ -36,6 +37,7 @@ const dateShift = (offset: number) => { const d = new Date(); d.setHours(12, 0, 
 const rank = (c: Conf) => (c === 1 ? 0 : c === 0 ? 1 : c === 2 ? 2 : 3);
 
 export default function ExamPrep({ onBack, onNavigate, target }: ModuleProps) {
+  const brand = useBrand();
   const [examDate, setExamDate] = useLocalState<string>('nova_examprep_date', '');
   const [prog, setProg] = useLocalState<Progressmap>('nova_examprep_progress', {});
   const [mistakes, setMistakes] = useLocalState<Mistake[]>('nova_examprep_mistakes', []);
@@ -360,7 +362,7 @@ export default function ExamPrep({ onBack, onNavigate, target }: ModuleProps) {
     {tab === 'datesheet' && <div className="mt-3 space-y-3">
       <div className="bento p-3">
         <p className="text-[12px] font-bold">Find Official Date Sheet &amp; Result Dates (Web Search)</p>
-        <p className="mt-0.5 text-[9.5px] text-[var(--muted)]">Run live web searches inside NOVA Browser or your device browser — your local study data stays private offline.</p>
+        <p className="mt-0.5 text-[9.5px] text-[var(--muted)]">{brand('Run live web searches inside NOVA Browser or your device browser — your local study data stays private offline.')}</p>
         <div className="mt-2 space-y-1.5">
           {dateSheetPresets.map(p => (
             <div key={p.query} className="flex items-center justify-between gap-2 rounded-lg bg-white/[.04] px-2.5 py-1.5">
@@ -574,7 +576,7 @@ export default function ExamPrep({ onBack, onNavigate, target }: ModuleProps) {
         <div className="mt-2 flex flex-wrap gap-1">{item.reasons.map(reason => <Chip key={reason}>{reason}</Chip>)}</div>
         <p className="mt-2 text-[10px] leading-relaxed text-[var(--muted)]">{item.action}</p>
         <div className="mt-2 flex gap-2"><Btn small variant="soft" onClick={() => setTab('mistakes')}>Open mistakes</Btn><Btn small onClick={() => onNavigate('review')}><Layers size={12} /> Review cards</Btn></div>
-      </div>)}</div> : <div className="bento p-4 text-center"><p className="text-[12px] font-semibold">Not enough activity yet</p><p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">Rate your syllabus units, log mistakes after practice papers, and grade Review cards. NOVA will build recommendations from that saved activity.</p><div className="mt-3 flex justify-center gap-2"><Btn small variant="soft" onClick={() => setTab('syllabus')}>Rate syllabus</Btn><Btn small onClick={() => onNavigate('review')}>Review cards</Btn></div></div>}
+      </div>)}</div> : <div className="bento p-4 text-center"><p className="text-[12px] font-semibold">Not enough activity yet</p><p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">Rate your syllabus units, log mistakes after practice papers, and grade Review cards. {brand('NOVA will build recommendations from that saved activity.')}</p><div className="mt-3 flex justify-center gap-2"><Btn small variant="soft" onClick={() => setTab('syllabus')}>Rate syllabus</Btn><Btn small onClick={() => onNavigate('review')}>Review cards</Btn></div></div>}
     </div>}
 
     {tab === 'syllabus' && <div className="mt-3 space-y-2">
@@ -649,6 +651,6 @@ export default function ExamPrep({ onBack, onNavigate, target }: ModuleProps) {
         <Btn variant="grad" className="w-full" disabled={!mText.trim()} onClick={addMistake}>Save mistake</Btn>
       </div>}
     </div>}
-    <p className="mt-4 text-center text-[9px] text-[var(--muted)]">Stored on this device and included in NOVA backups.</p>
+    <p className="mt-4 text-center text-[9px] text-[var(--muted)]">{brand('Stored on this device and included in NOVA backups.')}</p>
   </ModuleShell>;
 }

@@ -64,6 +64,9 @@ try {
     export * from ${JSON.stringify(path.join(root, 'src/lib/interestEngine.ts'))};
     export * from ${JSON.stringify(path.join(root, 'src/lib/dailyCurator.ts'))};
     export * from ${JSON.stringify(path.join(root, 'src/lib/reminders.ts'))};
+    export * from ${JSON.stringify(path.join(root, 'src/lib/launcherIcon.ts'))};
+    export * from ${JSON.stringify(path.join(root, 'src/lib/brand.ts'))};
+    export * from ${JSON.stringify(path.join(root, 'src/lib/storage.ts'))};
     export * from ${JSON.stringify(path.join(root, 'src/lib/utils.ts'))};
   `);
   const outFile = path.join(tmp, 'bundle.cjs');
@@ -250,7 +253,38 @@ try {
   }
   assert.ok(api.getDailyNotificationBudgetStatus().cap <= 7, 'Notification budget cap must never exceed 7/day');
 
-  console.log(`Mascot & Personality smoke passed (25 stickers ordered, section personalities, Chess/live events, evolving interests, battery sprint, Repair Token rescue, calculated curator, situational icon & <=7/day notif cap verified).`);
+  // 10. Verify NOVA default app name + 1-5 char limit, brandText scoping, 16-variant launcher icon & 3-day/opened New badges
+  assert.equal(api.DEFAULT_STUDIO_PREFS.appTitle, 'NOVA', 'App name must default to NOVA');
+  assert.equal(api.APP_TITLE_MAX_LEN, 5);
+  assert.equal(api.sanitizeStudioPrefs({ appTitle: 'ABCDEFG' }).appTitle, 'ABCDE', 'appTitle must clamp to 5 chars');
+  assert.equal(api.brandText('NOVA Core · nova notes', 'SAMI'), 'SAMI Core · nova notes', 'brandText must replace standalone NOVA only');
+
+  const nativeCalls = [];
+  globalThis.window.NovaNative = { setLauncherIcon: idx => nativeCalls.push(idx) };
+  assert.equal(api.LAUNCHER_ICON_VARIANTS.length, 16, 'Expected 16 built-in mascot variants');
+  api.lsSet(api.LAUNCHER_ICON_KEY, 0);
+  assert.equal(api.syncLauncherIconOnBoot(), 0);
+  assert.deepEqual(nativeCalls, [], 'Startup sync with unset icon must not invoke setLauncherIcon(0) wrap');
+  api.setLauncherIconFromEvent(7);
+  assert.equal(api.getActiveLauncherIconIdx(), 7);
+  assert.deepEqual(nativeCalls, [7]);
+  assert.equal(api.syncLauncherIconOnBoot(), 7, 'Startup sync must preserve chosen icon without rotating');
+  assert.deepEqual(nativeCalls, [7, 7]);
+
+  const t0 = new Date('2026-12-18T10:00:00Z');
+  api.resetActivitySignals();
+  api.resetExploration();
+  api.lsSet(api.NEW_BADGE_KEY, {});
+  api.seedSectionFirstSeen('cyber', t0.getTime());
+  api.seedSectionFirstSeen('lingua', t0.getTime());
+  assert.equal(api.isSectionNew('cyber', t0), true, 'Unvisited section must start with New badge');
+  api.markSectionSeen('cyber', t0);
+  assert.equal(api.isSectionNew('cyber', t0), false, 'Opening a section must remove its New badge immediately');
+  assert.equal(api.isSectionNew('lingua', t0), true, 'Unvisited section should still have New badge before 3 days');
+  const tAfter3Days = new Date(t0.getTime() + api.NEW_BADGE_TTL_MS + 60_000);
+  assert.equal(api.isSectionNew('lingua', tAfter3Days), false, 'New badge must expire after 3 days');
+
+  console.log(`Mascot & Personality smoke passed (25 stickers ordered, section personalities, Chess/live events, evolving interests, battery sprint, Repair Token rescue, calculated curator, situational icon, <=7/day notif cap, 1-5 char NOVA rename, 16-mascot icon picker & 3-day New badges verified).`);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

@@ -4,12 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0b1124" />
-    <meta name="description" content="NOVA ✦ — Offline HSSC-II ICS & productivity super-app built by Sami." />
+    <meta name="description" content="Nova ✦ — Offline HSSC-II ICS & productivity super-app built by Sami." />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="NOVA ✦ — Offline HSSC-II ICS Super-App" />
+    <meta property="og:title" content="Nova ✦ — Offline HSSC-II ICS Super-App" />
     <meta property="og:description" content="Study Hub, 25-Emote Companion, Daily Curator, Offline Media, Tools & Games built by Sami." />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="NOVA ✦ — Offline HSSC-II ICS Super-App" />
+    <meta name="twitter:title" content="Nova ✦ — Offline HSSC-II ICS Super-App" />
     <meta name="twitter:description" content="Study Hub, Calculated Daily Flow, Quizzes & Offline Knowledge Vault." />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -35,6 +35,8 @@
       try{
         var s=JSON.parse(localStorage.getItem("nova_settings")||"{}");
         var p=JSON.parse(localStorage.getItem("nova_studio_prefs")||"{}");
+        var bootTitle=(p&&typeof p.appTitle==="string"?p.appTitle.replace(/[<>]/g,"").trim().slice(0,5).trim():"")||"NOVA";
+        var bootH1=document.querySelector("#boot h1"); if(bootH1) bootH1.textContent=bootTitle+" ✦";
         var d=document.documentElement;
         var themes={nebula:["#8b5cf6","#22d3ee","#0b1124"],jungle:["#22c55e","#a3e635","#081910"],solar:["#f59e0b","#fb7185","#190e0b"],glacier:["#38bdf8","#818cf8","#081221"],sakura:["#f472b6","#c084fc","#180b1d"],crimson:["#fb7185","#f97316","#19090d"],midnight:["#6366f1","#38bdf8","#0a0d24"],obsidian:["#10b981","#2dd4bf","#050a09"],aurora:["#14b8a6","#a855f7","#081520"],cyberpunk:["#ec4899","#06b6d4","#120822"],daylight:["#6366f1","#0ea5e9","#f5f7fb"],paper:["#d97706","#ea580c","#fbf8f1"],mint:["#059669","#0d9488","#f1faf6"],skyline:["#0284c7","#2563eb","#f0f7ff"],lavender:["#7c3aed","#db2777","#f7f4ff"],blossom:["#e11d48","#9333ea","#fff5f7"],sandstone:["#b45309","#0f766e","#f7f3eb"]};
         var t=themes[s.theme]||themes.nebula;

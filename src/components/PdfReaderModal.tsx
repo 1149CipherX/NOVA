@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Eye, FileText, ZoomIn, ZoomOut } from 'lucide-react';
 import { Btn, Chip, Modal } from './ui';
 import { copyText, download, fmtBytes, toast } from '@/lib/utils';
+import { brandText, useBrand } from '@/lib/brand';
 
 interface PdfDocProxy {
   numPages: number;
@@ -47,6 +48,7 @@ async function getPdfRuntime() {
 
 /** Offline in-app PDF reader rendered on canvas (works reliably inside Android WebViews without external downloads). */
 export function PdfReaderModal({ open, title, fileName, blob, note, onClose, onSaveOnDevice }: Props) {
+  const b = useBrand();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const docRef = useRef<PdfDocProxy | null>(null);
@@ -98,7 +100,7 @@ export function PdfReaderModal({ open, title, fileName, blob, note, onClose, onS
         setDocRev(r => r + 1);
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : 'Unable to open this PDF inside NOVA.');
+          setError(e instanceof Error ? e.message : brandText('Unable to open this PDF inside NOVA.'));
         }
       } finally {
         if (!cancelled) setLoadingDoc(false);
@@ -274,7 +276,7 @@ export function PdfReaderModal({ open, title, fileName, blob, note, onClose, onS
         >
           {loadingDoc && (
             <div className="grid min-h-[200px] place-items-center text-[11px] text-[var(--muted)]">
-              Loading PDF inside NOVA…
+              {b('Loading PDF inside NOVA…')}
             </div>
           )}
           {!loadingDoc && error && (

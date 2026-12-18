@@ -20,6 +20,7 @@ import { fmtBytes, fmtClock, haptic, timeAgo, toast, weekKey, dayKey, copyText }
 import { addXp } from '@/lib/xp';
 import { Accordion, Btn, Chip, Empty, ModuleShell, Progress, Section, Tabs, Toggle, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
+import { useBrand } from '@/lib/brand';
 import { HealthGuides } from '@/components/HealthGuides';
 
 /* ================= Media Player ================= */
@@ -111,6 +112,7 @@ function ActiveVideoStage({ track, hostRef, hasElement }: { track: TrackMeta; ho
 }
 
 export function MediaPlayer({ onBack, target }: ModuleProps) {
+  const b = useBrand();
   type PlayerView = 'library' | 'liked' | 'most' | 'playlists' | 'recaps';
   const [mediaTab, setMediaTab] = useState<'local' | 'yt'>(target === 'yt' ? 'yt' : 'local');
   const [playerView, setPlayerView] = useState<PlayerView>(
@@ -386,7 +388,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
               <span className="absolute bottom-1 right-1.5"><span className="nova-eq flex h-3 items-end gap-[2px]" aria-hidden="true">{[0, 1, 2, 3].map(i => <span key={i} className="w-[2px] rounded-full bg-white/90" style={{ height: `${5 + ((i * 3) % 7)}px`, animationDelay: `${i * 0.15}s` }} />)}</span></span>
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-[8.5px] font-bold uppercase tracking-[0.22em] text-[var(--accent-2)]">NOVA Music</p>
+              <p className="text-[8.5px] font-bold uppercase tracking-[0.22em] text-[var(--accent-2)]">{b('NOVA Music')}</p>
               <p className="truncate text-[14px] font-black leading-tight">Your offline soundtrack</p>
               <p className="truncate text-[9.5px] text-[var(--muted)]">
                 {tracks.length ? `${songCount} songs · ${otherCount} movies & other · ${likedIds.length} liked` : 'Songs, movies, lectures — all stored on this phone'}
@@ -554,7 +556,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
               </Chip>
             </div>
             <p className="text-[10px] leading-relaxed text-[var(--muted)]">
-              Plays popular YouTube &amp; YouTube Music playlists in the background while you study or minimize NOVA — <b>no video shown</b>, pure audio with MediaSession keepalive when online.
+              Plays popular YouTube &amp; YouTube Music playlists in the background while you study or minimize {b('NOVA')} — <b>no video shown</b>, pure audio with MediaSession keepalive when online.
             </p>
           </div>
 
@@ -872,7 +874,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
           <div className="bento mb-2.5 border-[var(--warn)]/40 p-3" role="status">
             <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-[var(--warn)]"><AlertTriangle size={13} /> Missing media files ({placeholders.length})</p>
             <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">
-              Restored from backup metadata without the audio/video itself. Re-add the same files from your device — NOVA matches by SHA-256 content hash, file name, size, MIME type and timestamp, then reuses the original
+              Restored from backup metadata without the audio/video itself. Re-add the same files from your device — {b('NOVA')} matches by SHA-256 content hash, file name, size, MIME type and timestamp, then reuses the original
               track ID so likes, playlists, saved positions and play counts stay attached.
             </p>
             <div className="mt-2 flex flex-wrap gap-1">
@@ -1130,7 +1132,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
         ) : undefined}
       >
         {mostPlayed.length === 0 ? (
-          <Empty icon={<Trophy size={20} />} title="No play counts yet" body="Play a song, movie or lecture and NOVA will rank your most-played files here — fully offline." />
+          <Empty icon={<Trophy size={20} />} title="No play counts yet" body={b('Play a song, movie or lecture and NOVA will rank your most-played files here — fully offline.')} />
         ) : mostPlayed.map((r, i) => (
           <button
             key={r.track.id}
@@ -1272,7 +1274,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
           ))}
         </div>
         <div className="bento-hero mb-2.5 p-3.5">
-          <p className="micro mb-0.5 flex items-center gap-1"><CalendarRange size={11} /> NOVA listening recap · {recap.label}</p>
+          <p className="micro mb-0.5 flex items-center gap-1"><CalendarRange size={11} /> {b('NOVA listening recap')} · {recap.label}</p>
           <p className="text-[28px] font-black leading-tight tabular">{fmtClock(recap.totalSeconds)}</p>
           <p className="text-[10px] text-[var(--muted)]">
             {recap.totalPlays} play{recap.totalPlays === 1 ? '' : 's'} · {recap.uniqueTracks} track{recap.uniqueTracks === 1 ? '' : 's'} · {recap.activeDays} active day{recap.activeDays === 1 ? '' : 's'}
@@ -1340,7 +1342,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
         )}
       </Section>
       )}
-      <p className="text-[9px] leading-relaxed text-[var(--muted)]">Switching tracks forcefully unloads the previous element (pause → src removed → load → revoked URL), so two tracks can never overlap. When you stop the player or close NOVA, the lock-screen control and its notification are removed.</p>
+      <p className="text-[9px] leading-relaxed text-[var(--muted)]">Switching tracks forcefully unloads the previous element (pause → src removed → load → revoked URL), so two tracks can never overlap. When you stop the player or close {b('NOVA')}, the lock-screen control and its notification are removed.</p>
         </>
       )}
       <NowPlayingSheet open={fullPlayerOpen} onClose={() => setFullPlayerOpen(false)} />

@@ -8,6 +8,7 @@ import { parseImage, type ImageMeta } from '@/lib/imageExif';
 import { copyText, download, fmtBytes, sha256Hex, timeAgo, toast, uid } from '@/lib/utils';
 import { Btn, Empty, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
+import { useBrand } from '@/lib/brand';
 
 export { Arroxy } from './tools/ArroxyDownloader';
 export { StickyNotes } from './tools/StickyNotesModule';
@@ -20,9 +21,11 @@ const DEFAULT_FS: Record<string, FsNode> = {
   '/home/student/goals.txt': { type: 'file', content: '1. Boards 2027 — steady daily revision\n2. 30 min chess or arcade break\n3. Quran goal, every day' },
 };
 export function Terminal({ onBack }: ModuleProps) {
-  const [fs, setFs] = useLocalState<Record<string, FsNode>>('nova_vfs', DEFAULT_FS);
+  const b = useBrand();
+  const defaultFs = { ...DEFAULT_FS, '/home/student/readme.txt': { type: 'file' as const, content: b(DEFAULT_FS['/home/student/readme.txt'].content || '') } };
+  const [fs, setFs] = useLocalState<Record<string, FsNode>>('nova_vfs', defaultFs);
   const [cwd, setCwd] = useState('/home/student');
-  const [lines, setLines] = useState<string[]>(['NOVA terminal — offline virtual filesystem. Type help.']);
+  const [lines, setLines] = useState<string[]>(() => [b('NOVA terminal — offline virtual filesystem. Type help.')]);
   const [input, setInput] = useState('');
   const [hist, setHist] = useState<string[]>([]);
   const [hi, setHi] = useState(-1);
@@ -50,7 +53,7 @@ export function Terminal({ onBack }: ModuleProps) {
       case 'date': out.push(new Date().toString()); break;
       case 'clear': setLines([]); return;
       case 'echo': out.push(rest); break;
-      case 'neofetch': out.push('  ✦ NOVA OS (browser)', '  ─────────────────', `  user: student (single)`, `  storage: localStorage + IndexedDB`, `  terminal network: none`, `  shell: nova-sh 1.0`); break;
+      case 'neofetch': out.push(`  ✦ ${b('NOVA OS (browser)')}`, '  ─────────────────', `  user: student (single)`, `  storage: localStorage + IndexedDB`, `  terminal network: none`, `  shell: nova-sh 1.0`); break;
       case 'ls': {
         const dir = args[0] ? resolve(args[0]) : cwd;
         if (!fs[dir] || fs[dir].type !== 'dir') { out.push(`ls: ${dir}: not a directory`); break; }
@@ -177,8 +180,9 @@ export function Terminal({ onBack }: ModuleProps) {
 /* ================= QR Studio ================= */
 interface QrHist { id: string; text: string; at: string }
 export function QRStudio({ onBack }: ModuleProps) {
+  const b = useBrand();
   const [tab, setTab] = useState<'make' | 'scan' | 'hist'>('make');
-  const [text, setText] = useState('Assalam o Alaikum — made offline in NOVA ✦');
+  const [text, setText] = useState(() => b('Assalam o Alaikum — made offline in NOVA ✦'));
   const [dataUrl, setDataUrl] = useState('');
   const [size, setSize] = useState(512);
   const [dark, setDark] = useState('#0b0d14');
@@ -322,7 +326,7 @@ export function QRStudio({ onBack }: ModuleProps) {
             {scanning ? <video ref={videoRef} className="h-full w-full object-cover" muted playsInline aria-label="Camera preview" /> : (
               <div className="p-6 text-center">
                 <QrCode size={36} className="mx-auto mb-2 text-[var(--muted)]" />
-                <p className="text-[11px] text-[var(--muted)]">Camera scanning runs entirely on-device — frames never leave NOVA.</p>
+                <p className="text-[11px] text-[var(--muted)]">Camera scanning runs entirely on-device — frames never leave {b('NOVA')}.</p>
               </div>
             )}
             {scanning && <div className="pointer-events-none absolute inset-10 rounded-xl border-2 border-[var(--accent-2)]" />}

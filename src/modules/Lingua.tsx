@@ -5,6 +5,7 @@ import {
   type LinguaLanguage, type LinguaMode, type LinguaPhrase, type PhraseCategory,
 } from '@/data/knowledge/linguaData';
 import { getNovaNativeBridge } from '@/lib/androidBridge';
+import { useBrand } from '@/lib/brand';
 import {
   detectTtsMode, isNativeTtsAvailable, listWebVoices, openOfflineVoiceInstaller,
   pickVoiceForLang, readNativeTtsInfo, stopLinguaSpeech, subscribeWebVoices,
@@ -88,6 +89,7 @@ function speakPhrase(text: string, speechLang?: string) {
 }
 
 export default function Lingua({ onBack, target }: ModuleProps) {
+  const b = useBrand();
   const initialMode: LinguaFilterMode = target === 'rare' ? 'rare' : target === 'all' ? 'all' : 'popular';
   const [mode, setMode] = useState<LinguaFilterMode>(initialMode);
   const [selectedId, setSelectedId] = useState<string>(() => {
@@ -160,7 +162,7 @@ export default function Lingua({ onBack, target }: ModuleProps) {
       toast('Opening Android Text-to-speech settings', { body: 'Pick your TTS engine → Install voice data → download the language you want, then return to Lingua.' });
       return;
     }
-    toast('Install offline voice data', { body: 'Open Android Settings → Accessibility → Text-to-speech output → Install voice data. Voices stay on your device — no audio is bundled in NOVA.' });
+    toast('Install offline voice data', { body: b('Open Android Settings → Accessibility → Text-to-speech output → Install voice data. Voices stay on your device — no audio is bundled in NOVA.') });
   };
 
   const testCurrentVoice = () => {
@@ -184,7 +186,7 @@ export default function Lingua({ onBack, target }: ModuleProps) {
     ttsMode === 'native'
       ? (nativeTtsInfo.state === 'failed'
           ? `Install or enable an Android Text-to-speech engine, then download ${currentLang.name} (${currentLang.speechLang}) voice data.`
-          : `${nativeTtsInfo.engine ? `${nativeTtsInfo.engine} · ` : ''}${currentLang.speechLang} · spoken with downloadable Android voice data, keeping NOVA light.`)
+          : `${nativeTtsInfo.engine ? `${nativeTtsInfo.engine} · ` : ''}${currentLang.speechLang} · spoken with downloadable Android voice data, ${b('keeping NOVA light.')}`)
       : ttsMode === 'web-voice'
         ? `${currentLang.speechLang} · using the voice already installed on this device.`
         : ttsMode === 'needs-data'
@@ -600,7 +602,7 @@ export default function Lingua({ onBack, target }: ModuleProps) {
           </Section>
           <div className="bento flex items-center gap-2 p-3 text-[9.5px] text-[var(--muted)]">
             <Globe2 size={14} className="shrink-0 text-[var(--accent-2)]" />
-            <span>Every phrase, phonetic guide, and script card works 100% offline inside NOVA. Spoken pronunciation uses Android's downloadable system voices so the app stays light.</span>
+            <span>Every phrase, phonetic guide, and script card works 100% offline inside {b('NOVA')}. Spoken pronunciation uses Android's downloadable system voices so the app stays light.</span>
           </div>
         </div>
       )}

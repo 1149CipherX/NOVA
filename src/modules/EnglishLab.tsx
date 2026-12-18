@@ -9,6 +9,7 @@ import { VOCAB, RC_ROADMAP } from '@/data/subjects/learn';
 import { IdiomsTab } from './Boosters';
 import { VocabQuiz } from './StudyExtra';
 import { Btn, McqBank, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
+import { useBrand } from '@/lib/brand';
 
 type Tab = 'textbook' | 'grammar' | 'vocabulary' | 'reading' | 'writing' | 'practice' | 'extras';
 type Word = { word: string; meaning: string; example: string; addedAt: number };
@@ -126,6 +127,7 @@ const WRITING_GUIDES = [
 ];
 
 export function EnglishLab({ onBack }: ModuleProps) {
+  const brand = useBrand();
   const [tab, setTab] = useState<Tab>('textbook');
   const [savedWords, setSavedWords] = useLocalState<Word[]>('nova_english_wordbook', WORD_STARTERS);
   const [known, setKnown] = useLocalState<string[]>('nova_english_known_words', []);
@@ -177,7 +179,7 @@ export function EnglishLab({ onBack }: ModuleProps) {
 
     {tab === 'textbook' && <>
       <Section title="Prescribed English textbook · chapter study">
-        <p className="mb-2 text-[10px] leading-relaxed text-[var(--muted)]">Chapter titles below follow NOVA’s current supplied textbook structure. Use your current NBF/FBISE book and teacher’s instructions to confirm assigned portions.</p>
+        <p className="mb-2 text-[10px] leading-relaxed text-[var(--muted)]">{brand('Chapter titles below follow NOVA’s current supplied textbook structure. Use your current NBF/FBISE book and teacher’s instructions to confirm assigned portions.')}</p>
         {english?.units.map((u, i) => <details key={u.title} className="bento mb-1.5 p-3" open={i === 0}>
           <summary className="cursor-pointer text-[12px] font-semibold">{u.title}</summary>
           <ul className="mt-2 space-y-2">{u.points.map((p, j) => <li key={j} className="text-[11px] leading-relaxed text-[var(--muted)]">• {p}</li>)}</ul>

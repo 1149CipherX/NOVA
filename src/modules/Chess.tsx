@@ -19,6 +19,7 @@ import { copyText, dayKey, download, fmtClock, haptic, hashStr, playChime, toast
 import { ChessPieceSvg } from '@/components/ChessPieces';
 import { Btn, Chip, ModuleShell, Progress, Section, Toggle, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
+import { useBrand } from '@/lib/brand';
 
 type ChessScreen = 'menu' | 'play-menu' | 'play' | 'puzzles' | 'puzzle-library' | 'themes' | 'settings';
 
@@ -265,6 +266,7 @@ function PlayerStrip({
 }
 
 export default function Chess({ onBack, target }: ModuleProps) {
+  const b = useBrand();
   const [screen, setScreen] = useState<ChessScreen>(target === 'puzzles' ? 'puzzles' : 'menu');
   const [elo, setElo] = useLocalState('nova_chess_elo', 1000);
   const [stats, setStats] = useLocalState('nova_chess_stats', { w: 0, l: 0, d: 0, theme: 'nebula' });
@@ -865,7 +867,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
           <Progress value={Math.min(1, stats.w / Math.max(10, stats.w + stats.l + stats.d))} className="mt-3" />
           <div className="mt-1.5 flex justify-between text-[9.5px] text-[var(--muted)]">
             <span>Custom Positions Loaded: <b className="text-[var(--ink)]">{customPuzzles.length}</b></span>
-            <span>{activeTheme.name} · {activePiece.name}</span>
+            <span>{b(activeTheme.name)} · {b(activePiece.name)}</span>
           </div>
         </div>
 
@@ -1164,8 +1166,8 @@ export default function Chess({ onBack, target }: ModuleProps) {
                 >
                   <span className="h-9 w-9 shrink-0 rounded-lg border border-white/20" style={{ background: `linear-gradient(135deg, ${t.light} 50%, ${t.dark} 50%)` }} />
                   <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-1 truncate text-[11px] font-bold">{t.name} {active && <Check size={11} className="text-[var(--ok)]" />}</p>
-                    <p className="line-clamp-1 text-[8.5px] text-[var(--muted)]">{t.note}</p>
+                    <p className="flex items-center gap-1 truncate text-[11px] font-bold">{b(t.name)} {active && <Check size={11} className="text-[var(--ok)]" />}</p>
+                    <p className="line-clamp-1 text-[8.5px] text-[var(--muted)]">{b(t.note)}</p>
                   </div>
                 </button>
               );
@@ -1185,7 +1187,7 @@ export default function Chess({ onBack, target }: ModuleProps) {
                   className={cn('bento p-2.5 text-left', active && 'border-[var(--accent-2)]')}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold">{ps.name}</span>
+                    <span className="text-[11px] font-bold">{b(ps.name)}</span>
                     {active && <Check size={12} className="text-[var(--ok)]" />}
                   </div>
                   <div className="mt-1 flex items-center gap-2 rounded-lg border border-white/10 bg-slate-900/75 px-2 py-1">

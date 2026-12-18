@@ -8,6 +8,7 @@
 //  - Learned active hours, battery & streak guard (activityBrain / novaEngine)
 // ═════════════════════════════════════════════════════════════════════════════
 import { lsGet, lsSet, type ContentMode, type NovaSettings } from './storage';
+import { brandText } from './brand';
 import { getUsageHistory } from './usageTracker';
 import { getLearnedPatterns } from './activityBrain';
 import { getInterestSnapshot, scoreItemRelevance } from './interestEngine';
@@ -543,7 +544,7 @@ export function getSituationalAppIcon(now = new Date(), activeRoute = 'home'): S
   if (guard.status === 'broken') {
     return {
       id: 'streak-broken',
-      label: 'NOVA · Rebuild',
+      label: brandText('NOVA · Rebuild'),
       shortTag: 'Streak Broken',
       emotion: 'heartbroken',
       gradient: 'from-rose-600 via-red-500 to-orange-500',
@@ -555,7 +556,7 @@ export function getSituationalAppIcon(now = new Date(), activeRoute = 'home'): S
   if (guard.status === 'protect-today' && hour >= 20) {
     return {
       id: 'streak-danger',
-      label: 'NOVA · Save Streak',
+      label: brandText('NOVA · Save Streak'),
       shortTag: 'Streak Alert',
       emotion: 'panicked',
       gradient: 'from-amber-500 via-orange-600 to-rose-600',
@@ -567,7 +568,7 @@ export function getSituationalAppIcon(now = new Date(), activeRoute = 'home'): S
   if (bat && bat.pct <= 20 && !bat.charging) {
     return {
       id: 'low-battery',
-      label: 'NOVA · Eco Mode',
+      label: brandText('NOVA · Eco Mode'),
       shortTag: `${bat.pct}% Eco`,
       emotion: bat.pct <= 12 ? 'sick' : 'sleepy',
       gradient: 'from-emerald-600 via-teal-600 to-slate-700',
@@ -579,7 +580,7 @@ export function getSituationalAppIcon(now = new Date(), activeRoute = 'home'): S
   if (hour >= 22 || hour < 5 || activeRoute === 'media' || activeRoute === 'quran') {
     return {
       id: 'calm-night',
-      label: 'NOVA · Calm',
+      label: brandText('NOVA · Calm'),
       shortTag: activeRoute === 'media' ? 'Listening' : 'Night Mode',
       emotion: hour >= 23 || hour < 5 ? 'sleepy' : 'relaxed',
       gradient: 'from-indigo-600 via-violet-700 to-slate-800',
@@ -591,7 +592,7 @@ export function getSituationalAppIcon(now = new Date(), activeRoute = 'home'): S
   if (moduleCategory(activeRoute) === 'fun' || (flow.nextStep.pillar === 'fun' && flow.progress.study.leftMin === 0)) {
     return {
       id: 'fun-arena',
-      label: 'NOVA · Play',
+      label: brandText('NOVA · Play'),
       shortTag: 'Game / Fun',
       emotion: activeRoute === 'chess' ? 'smug' : 'laughing',
       gradient: 'from-fuchsia-500 via-purple-600 to-cyan-500',
@@ -603,7 +604,7 @@ export function getSituationalAppIcon(now = new Date(), activeRoute = 'home'): S
   if (moduleCategory(activeRoute) === 'learning' || flow.nextStep.pillar === 'learning') {
     return {
       id: 'learning-lab',
-      label: 'NOVA · Build',
+      label: brandText('NOVA · Build'),
       shortTag: 'Skill Lab',
       emotion: 'deep_thinking',
       gradient: 'from-cyan-500 via-blue-600 to-indigo-600',
@@ -615,7 +616,7 @@ export function getSituationalAppIcon(now = new Date(), activeRoute = 'home'): S
   if (guard.streak >= 7 && guard.status === 'safe') {
     return {
       id: 'royal-streak',
-      label: `NOVA · ${guard.streak}d`,
+      label: brandText(`NOVA · ${guard.streak}d`),
       shortTag: `${guard.streak}-Day Crown`,
       emotion: 'proud',
       gradient: 'from-amber-400 via-orange-500 to-violet-600',
@@ -626,7 +627,7 @@ export function getSituationalAppIcon(now = new Date(), activeRoute = 'home'): S
   }
   return {
     id: 'study-blitz',
-    label: 'NOVA · Study',
+    label: brandText('NOVA · Study'),
     shortTag: 'ICS Blitz',
     emotion: 'determined',
     gradient: 'from-violet-600 via-indigo-600 to-cyan-500',

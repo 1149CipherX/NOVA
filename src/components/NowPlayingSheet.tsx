@@ -10,6 +10,7 @@ import {
   resolveTrackCategory, toggleLikedTrack, useMediaState, useTrackThumb, type TrackMeta,
 } from '@/lib/mediaPlayer';
 import { getSettings } from '@/lib/storage';
+import { useBrand } from '@/lib/brand';
 import { copyText, fmtBytes, fmtClock, timeAgo, toast } from '@/lib/utils';
 import { cn } from '@/utils/cn';
 
@@ -73,6 +74,7 @@ function ToolPill({ active, children, ...rest }: { active?: boolean; children: R
  * Portalled to <body> and covers the whole viewport, including video playback.
  */
 export function NowPlayingSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const b = useBrand();
   const s = useMediaState();
   const thumb = useTrackThumb(s.track);
   const [liked, setLiked] = useState(false);
@@ -190,7 +192,7 @@ export function NowPlayingSheet({ open, onClose }: { open: boolean; onClose: () 
     : '';
   const copyTrack = () => {
     if (!track) return;
-    void copyText(`${track.name} — NOVA Music`).then(ok => ok && toast('Track info copied'));
+    void copyText(`${track.name} — ${b('NOVA Music')}`).then(ok => ok && toast('Track info copied'));
   };
 
   return createPortal(
@@ -249,7 +251,7 @@ export function NowPlayingSheet({ open, onClose }: { open: boolean; onClose: () 
               <div className="min-w-0 flex-1 px-1 text-center">
                 <p className="text-[8.5px] font-bold uppercase tracking-[0.24em] text-white/55">Now playing</p>
                 <p className="truncate text-[10px] font-semibold text-white/80">
-                  {track?.playlist || (s.activeQueue !== '__all__' ? s.activeQueue : 'NOVA Music · Offline')}
+                  {track?.playlist || (s.activeQueue !== '__all__' ? s.activeQueue : b('NOVA Music · Offline'))}
                 </p>
               </div>
               <button
@@ -271,12 +273,12 @@ export function NowPlayingSheet({ open, onClose }: { open: boolean; onClose: () 
                   <div className="nova-art-glow pointer-events-none absolute -inset-6 -z-10 rounded-full bg-[var(--accent-2)]/25 blur-2xl" aria-hidden="true" />
                 )}
                 <div className="relative grid h-[148px] w-[148px] place-items-center overflow-hidden rounded-[34px] border border-white/15 bg-[radial-gradient(circle_at_50%_38%,#16203f,#060a16_74%)] p-3 shadow-2xl">
-                  <img src={logoUrl} alt="NOVA Emblem Logo" className="h-full w-full object-contain drop-shadow-[0_0_18px_rgba(80,160,255,.5)]" draggable={false} />
+                  <img src={logoUrl} alt={b('NOVA Emblem Logo')} className="h-full w-full object-contain drop-shadow-[0_0_18px_rgba(80,160,255,.5)]" draggable={false} />
                 </div>
               </div>
               <p className="mt-1 text-[15px] font-bold">Nothing is playing yet</p>
               <p className="max-w-[250px] text-[11px] leading-relaxed text-white/60">
-                Pick a song or video in the library and the full NOVA Music player opens here — with artwork, live video, queue and sleep timer.
+                Pick a song or video in the library and the full {b('NOVA Music')} player opens here — with artwork, live video, queue and sleep timer.
               </p>
               <button type="button" onClick={onClose} className="grad rounded-full px-5 py-2.5 text-[11px] font-bold text-white shadow-lg active:scale-95">
                 Back to library
@@ -323,12 +325,12 @@ export function NowPlayingSheet({ open, onClose }: { open: boolean; onClose: () 
                   <div className={cn('nova-np-cover relative aspect-square w-full overflow-hidden rounded-[30px] border border-white/15 shadow-[0_30px_70px_-24px_rgba(0,0,0,.95)]', s.playing && 'is-playing')}>
                     <img
                       src={logoUrl}
-                      alt="NOVA Emblem Logo"
+                      alt={b('NOVA Emblem Logo')}
                       className="nova-np-logo relative h-full w-full object-contain p-2.5 drop-shadow-[0_0_28px_rgba(90,160,255,.42)]"
                       draggable={false}
                     />
                     <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full border border-white/12 bg-black/40 px-2 py-1 text-[8px] font-bold uppercase tracking-[.18em] text-white/75 backdrop-blur">
-                      NOVA Music
+                      {b('NOVA Music')}
                     </span>
                     {s.playing && (
                       <div className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full border border-white/10 bg-black/45 px-2 py-1.5 backdrop-blur">

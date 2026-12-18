@@ -7,6 +7,7 @@ import type { SrsCard } from '@/lib/srs';
 import { getSettings } from '@/lib/storage';
 import { addXp } from '@/lib/xp';
 import { cn, copyText, dayKey, hashStr, toast, uid } from '@/lib/utils';
+import { useBrand } from '@/lib/brand';
 
 type Status = 'want' | 'reading' | 'done';
 interface BookState { status?: Status; note?: string; rating?: number; doneAt?: string }
@@ -15,6 +16,7 @@ const STATUS_LABEL: Record<Status, string> = { want: 'Want to read', reading: 'R
 const LEVEL_TONE = { Easy: 'ok', Medium: 'info', Deep: 'warn' } as const;
 
 export function Books({ onBack }: ModuleProps) {
+  const brand = useBrand();
   const [state, setState] = useLocalState<StateMap>('nova_books', {});
   const [, setCards] = useLocalState<SrsCard[]>('nova_srs_cards', []);
   const [tab, setTab] = useState<'library' | 'shelf'>('library');
@@ -74,7 +76,7 @@ export function Books({ onBack }: ModuleProps) {
       </button>
 
       <Progress value={finished / BOOKS.length} className="mb-1" />
-      <p className="mb-3 text-[9.5px] text-[var(--muted)]">{finished} of {BOOKS.length} finished — your own marking; NOVA does not track what you read automatically.</p>
+      <p className="mb-3 text-[9.5px] text-[var(--muted)]">{finished} of {BOOKS.length} finished — your own marking; {brand('NOVA does not track what you read automatically.')}</p>
 
       <Tabs tabs={[{ id: 'library' as const, label: `Library (${BOOKS.length})` }, { id: 'shelf' as const, label: `My shelf (${Object.values(state).filter(s => s.status).length})` }]} active={tab} onChange={setTab} />
 

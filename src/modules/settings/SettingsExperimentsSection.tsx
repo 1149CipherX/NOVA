@@ -7,6 +7,7 @@ import { getBatterySaverStatus, getReminders, simulateBatteryEvent, type Reminde
 import { getAdaptiveActiveHours } from '@/lib/usageTracker';
 import { isBrownNoisePlaying, playChime, stopBrownNoise, toast, toggleBrownNoise } from '@/lib/utils';
 import { Accordion, Btn, Chip, Toggle } from '@/components/ui';
+import { useBrand } from '@/lib/brand';
 
 export interface SettingsExperimentsSectionProps {
   defaultOpen: boolean;
@@ -31,6 +32,7 @@ export function SettingsExperimentsSection({
   setSettingsState,
   setReminders,
 }: SettingsExperimentsSectionProps) {
+  const b = useBrand();
   const [saverStatus, setSaverStatus] = useState(getBatterySaverStatus);
   const [brownPlaying, setBrownPlaying] = useState(isBrownNoisePlaying);
   const caps = detectAndroidCapabilities();
@@ -197,10 +199,10 @@ export function SettingsExperimentsSection({
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
           <div>
-            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Zap size={12} className="text-[var(--warn)]" /> Live NOVA Engine &ldquo;Beat Me&rdquo; Challenges</span>
+            <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Zap size={12} className="text-[var(--warn)]" /> Live {b('NOVA Engine')} &ldquo;Beat Me&rdquo; Challenges</span>
             <span className="text-[9.5px] text-[var(--muted)]">Personal-best Speed Math, Typing, Python, Chess &amp; Quick Quiz duels on Home</span>
           </div>
-          <Toggle checked={exp.novaChallenges !== false} onChange={v => updateExp({ novaChallenges: v })} label="Live NOVA Engine Challenges" />
+          <Toggle checked={exp.novaChallenges !== false} onChange={v => updateExp({ novaChallenges: v })} label={b('Live NOVA Engine Challenges')} />
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
           <div>
@@ -277,10 +279,10 @@ export function SettingsExperimentsSection({
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
             <div>
-              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Music2 size={12} className="text-[var(--accent-2)]" /> NOVA Music Home &amp; Full Now Playing</span>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Music2 size={12} className="text-[var(--accent-2)]" /> {b('NOVA Music')} Home &amp; Full Now Playing</span>
               <span className="text-[9.5px] text-[var(--muted)]">Shows YouTube Music-style quick shelves (Songs, Movies, Liked) and the full-screen Now Playing sheet</span>
             </div>
-            <Toggle checked={exp.musicImmersivePlayer !== false} onChange={v => updateExp({ musicImmersivePlayer: v })} label="NOVA Music Home and Full Now Playing" />
+            <Toggle checked={exp.musicImmersivePlayer !== false} onChange={v => updateExp({ musicImmersivePlayer: v })} label={b('NOVA Music Home and Full Now Playing')} />
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
             <div>
@@ -327,14 +329,14 @@ export function SettingsExperimentsSection({
           <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
             <div>
               <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Globe2 size={12} className="text-[var(--accent-2)]" /> Prefetch World Desk on Launch</span>
-              <span className="text-[9.5px] text-[var(--muted)]">Warms live news, weather and Wikipedia cards quietly in the background as NOVA opens</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Warms live news, weather and Wikipedia cards quietly in the background as {b('NOVA')} opens</span>
             </div>
             <Toggle checked={exp.worldDeskAutoload !== false} onChange={v => updateExp({ worldDeskAutoload: v })} label="Prefetch World Desk on Launch" />
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
             <div>
               <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Globe2 size={12} className="text-[var(--accent-2)]" /> Prefetch Live Earth Telemetry</span>
-              <span className="text-[9.5px] text-[var(--muted)]">Preloads live USGS seismic feed &amp; ISS orbit position right as NOVA starts</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Preloads live USGS seismic feed &amp; ISS orbit position right as {b('NOVA')} starts</span>
             </div>
             <Toggle checked={exp.liveEarthAutoload !== false} onChange={v => updateExp({ liveEarthAutoload: v })} label="Prefetch Live Earth Telemetry" />
           </div>
@@ -382,10 +384,10 @@ export function SettingsExperimentsSection({
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
             <div>
-              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Sparkles size={12} className="text-[var(--accent-2)]" /> NOVA Mascot Companion</span>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Sparkles size={12} className="text-[var(--accent-2)]" /> {b('NOVA Mascot Companion')}</span>
               <span className="text-[9.5px] text-[var(--muted)]">Living mascot face that reacts to your streak, time of day, battery, rewards &amp; learned rhythm</span>
             </div>
-            <Toggle checked={exp.novaMascot !== false} onChange={v => updateExp({ novaMascot: v })} label="NOVA Mascot Companion" />
+            <Toggle checked={exp.novaMascot !== false} onChange={v => updateExp({ novaMascot: v })} label={b('NOVA Mascot Companion')} />
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
             <div>
@@ -397,7 +399,7 @@ export function SettingsExperimentsSection({
           <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
             <div>
               <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Compass size={12} className="text-[var(--accent-2)]" /> Daily Discovery Missions</span>
-              <span className="text-[9.5px] text-[var(--muted)]">Suggests one unexplored section daily (+15 XP) so you use every part of NOVA</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Suggests one unexplored section daily (+15 XP) so you use every part of {b('NOVA')}</span>
             </div>
             <Toggle checked={exp.discoveryMissions !== false} onChange={v => updateExp({ discoveryMissions: v })} label="Daily Discovery Missions" />
           </div>
@@ -455,7 +457,7 @@ export function SettingsExperimentsSection({
             <Btn small onClick={async () => {
               const granted = await requestPersistentStorage();
               setPersistInfo(await getStoragePersistenceInfo());
-              toast(granted ? 'Persistent storage granted' : 'Persistence declined (keep NOVA installed for priority)');
+              toast(granted ? 'Persistent storage granted' : b('Persistence declined (keep NOVA installed for priority)'));
             }}>Lock storage</Btn>
           )}
         </div>

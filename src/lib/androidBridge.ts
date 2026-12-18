@@ -101,9 +101,9 @@ interface CapToastPlugin {
 
 /** Native NOVA Android WebView bridge injected as `window.NovaNative` by the APK. */
 export interface NovaNativeBridge {
-  /** Enables one of the 16 launcher icon aliases (1..16) without killing the app. */
+  /** Enables the launcher icon alias: 0 = existing `ic_nova`, 1..16 = upright emotion icons. */
   setLauncherIcon?: (index: number) => void;
-  /** No-op hook kept so situational icon sync never overrides restart-based rotation. */
+  /** No-op hook kept so situational icon sync never overrides event-driven icon changes. */
   updateLauncherIcon?: (id: string, label: string) => void;
   /** Opens Android's Text-to-speech settings / voice-data installer. */
   openTtsVoiceInstaller?: () => void;

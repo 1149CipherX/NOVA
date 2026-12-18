@@ -1,4 +1,5 @@
 import { lsGet, lsRemove, lsSet } from './storage';
+import { brandText } from './brand';
 
 export type InterestTopicId = 'physics' | 'computing' | 'math' | 'world' | 'languages' | 'cyber' | 'faith';
 
@@ -435,7 +436,7 @@ export function getInterestSnapshot(savedThemes: string[] = []): {
       ? `Trending up now: ${rising.join(' & ')}`
       : top
         ? `Focused on ${top.label}`
-        : 'Pick starting interests or explore sections so NOVA learns.';
+        : brandText('Pick starting interests or explore sections so NOVA learns.');
   return { profile, ranked, top, totalScore, shiftedFromStart, evolutionSummary };
 }
 
@@ -472,7 +473,7 @@ export function buildPersonalizedNudge(): {
   const top = snap.top;
   if (!snap.profile.enabled || !top) {
     return {
-      title: 'Explore Today’s Picks in NOVA',
+      title: brandText('Explore Today’s Picks in NOVA'),
       body: 'We queued fresh quotes, science facts, and quick challenges tailored for your study session.',
       moduleId: 'home',
       topicLabel: 'General Discovery',

@@ -3,6 +3,7 @@ import { Compass, Crosshair, Download, MapPin, Plus, Trash2, LocateFixed, Ruler,
 import { getCurrentPositionNative, nativeShareText } from '@/lib/androidBridge';
 import { copyText, download, toast } from '@/lib/utils';
 import { ModuleShell, Section, Btn, Chip, Empty, useLocalState, type ModuleProps } from '@/components/ui';
+import { useBrand } from '@/lib/brand';
 
 type Point = { id: string; name: string; lat: number; lon: number; savedAt: string };
 const rad = (n: number) => n * Math.PI / 180;
@@ -30,6 +31,7 @@ const PRESET_CITIES: { name: string; lat: number; lon: number }[] = [
 ];
 
 export function MapVault({ onBack }: ModuleProps) {
+  const brand = useBrand();
   const [position, setPosition] = useState<Point | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -113,7 +115,7 @@ export function MapVault({ onBack }: ModuleProps) {
     <div className="bento bento-hero mb-3 p-4">
       <div className="flex items-center justify-between"><Chip tone="ok">Device tools</Chip><span className="text-[9px] text-[var(--muted)]">GPS permission required</span></div>
       <div className="mt-3 flex items-center gap-3"><div className="grad grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-white"><Crosshair size={27}/></div><div className="min-w-0"><p className="text-[14px] font-bold">Your coordinates</p><p className="text-[10px] text-[var(--muted)]">{position ? 'Position acquired from your device' : 'Get your current GPS position'}</p></div></div>
-      {position ? <div className="mt-3 grid grid-cols-2 gap-2"><div className="bento p-2.5"><p className="micro">Latitude</p><p className="tabular text-[13px] font-bold">{fmt(position.lat)}</p></div><div className="bento p-2.5"><p className="micro">Longitude</p><p className="tabular text-[13px] font-bold">{fmt(position.lon)}</p></div></div> : <p className="mt-3 text-[11px] text-[var(--muted)]">Your location stays on this device; NOVA does not upload it.</p>}
+      {position ? <div className="mt-3 grid grid-cols-2 gap-2"><div className="bento p-2.5"><p className="micro">Latitude</p><p className="tabular text-[13px] font-bold">{fmt(position.lat)}</p></div><div className="bento p-2.5"><p className="micro">Longitude</p><p className="tabular text-[13px] font-bold">{fmt(position.lon)}</p></div></div> : <p className="mt-3 text-[11px] text-[var(--muted)]">Your location stays on this device; {brand('NOVA does not upload it.')}</p>}
       <div className="mt-3 flex flex-wrap gap-2"><Btn variant="grad" onClick={() => void locate()} disabled={busy}><LocateFixed size={14}/>{busy ? 'Locating…' : 'Get location'}</Btn>{position && <><Btn onClick={async () => { if (await copyText(`${position.lat}, ${position.lon}`)) toast('Coordinates copied'); }}><span>Copy coordinates</span></Btn><Btn variant="soft" onClick={() => void nativeShareText({ title: 'GPS Coordinates', text: `${position.lat.toFixed(6)}, ${position.lon.toFixed(6)}` })}><Share2 size={13} /> Share</Btn></>}</div>
       {error && <p role="alert" className="mt-2 text-[10px] text-[var(--bad)]">{error}</p>}
     </div>

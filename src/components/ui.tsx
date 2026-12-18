@@ -25,6 +25,7 @@ import type { SrsCard } from '@/lib/srs';
 import { MathText } from './MathText';
 import { MorphIcon } from './SkillsUI';
 import { SectionMascotStrip, isMascotEnabled } from './NovaMascot';
+import { useBrand } from '@/lib/brand';
 
 export interface ModuleProps {
   onNavigate: (id: string, target?: string) => void;
@@ -54,6 +55,7 @@ export function useLocalState<T>(key: string, fallback: T): [T, (v: T | ((p: T) 
 export function ModuleShell({ title, sub, onBack, right, children, icon, backLabel = 'Back to home' }: {
   title: string; sub?: string; onBack: () => void; right?: ReactNode; children: ReactNode; icon?: ReactNode; backLabel?: string;
 }) {
+  const b = useBrand();
   const modId = (() => { try { return decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/')[0] || 'home'; } catch { return 'home'; } })();
   const [favs, setFavs] = useLocalState<string[]>('nova_favs', []);
   const [notes, setNotes] = useLocalState<Record<string, string>>('nova_module_notes', {});
@@ -96,7 +98,7 @@ export function ModuleShell({ title, sub, onBack, right, children, icon, backLab
       {children}
       <Modal open={noteOpen} onClose={() => setNoteOpen(false)} title="My notes for this section">
         <textarea value={notes[modId] ?? ''} onChange={e => setNotes(n => ({ ...n, [modId]: e.target.value }))} rows={7} placeholder="Jot down tips, formulas, or reminders. Saved on this device." aria-label="Section notes" className="field w-full" />
-        <p className="mt-2 text-[9px] text-[var(--muted)]">{(notes[modId] ?? '').length} characters · included in your NOVA backup.</p>
+        <p className="mt-2 text-[9px] text-[var(--muted)]">{(notes[modId] ?? '').length} characters · {b('included in your NOVA backup.')}</p>
       </Modal>
     </div>
   );

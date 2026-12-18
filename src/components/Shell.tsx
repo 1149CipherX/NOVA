@@ -11,10 +11,12 @@ import { AlertTriangle, ArrowRight, ArrowUp, BatteryCharging, BookOpenCheck, Cal
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type TouchEvent } from 'react';
 import emblemUrl from '@/assets/nova-emblem.webp';
 import { cn } from '@/utils/cn';
-import { DEFAULT_STUDIO_PREFS, getSettings, getStorageSafetyStatus, saveSettings, saveStudioPrefs, storageBlocked, type ContentMode, type NovaSettings, type StudioPrefs } from '@/lib/storage';
+import { DEFAULT_STUDIO_PREFS, APP_TITLE_MAX_LEN, getSettings, getStorageSafetyStatus, saveSettings, saveStudioPrefs, storageBlocked, type ContentMode, type NovaSettings, type StudioPrefs } from '@/lib/storage';
 import { OPEN_PURPOSE_VAULT_EVENT, openPurposeVault, PURPOSE_TRIGGER_CODE } from '@/lib/purposeVault';
+import { ICON_CHANGE_TRIGGER_CODE } from '@/lib/launcherIcon';
 import { PurposeVaultModal } from './PurposeVaultModal';
 import { AppNameModal } from './AppNameModal';
+import { IconPickerModal } from './IconPickerModal';
 import { removeAvatar, saveAvatarFromFile, useAvatarUrl } from '@/lib/profile';
 import { getBatterySaverStatus } from '@/lib/reminders';
 import { getStreak, levelOf, levelProgress, xpToNext } from '@/lib/xp';
@@ -29,6 +31,7 @@ import { Btn, Modal, Progress, useLocalState } from './ui';
 import { SaveAsModal } from './SaveAsModal';
 import { buildSearchIndex, getRecentSearches, rememberSearch, searchIndex, type SearchKind, type SearchResult } from '@/lib/search';
 import { getModeTabs, isModuleAllowedInMode } from '@/modules/registry';
+import { brandText } from '@/lib/brand';
 
 const GREETING_LINES = {
   morning: ['Assalam o Alaikum', 'Good morning · fresh start', 'Rise, focus & begin', 'Morning clarity mode'],
@@ -112,10 +115,12 @@ export function Shell({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [purposeOpen, setPurposeOpen] = useState(false);
   const [appNameOpen, setAppNameOpen] = useState(false);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [xpOpen, setXpOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const total = useLocalState('nova_xp_total', 0)[0];
   const studioPrefs = useLocalState<StudioPrefs>('nova_studio_prefs', DEFAULT_STUDIO_PREFS)[0];
+  const appTitle = studioPrefs.appTitle || DEFAULT_STUDIO_PREFS.appTitle;
   const [storageSafety, setStorageSafety] = useState(getStorageSafetyStatus);
   const [batterySaver, setBatterySaver] = useState(getBatterySaverStatus);
   const streak = getStreak();
@@ -271,8 +276,8 @@ export function Shell({
                 type="button"
                 onClick={() => {
                   if (logoMeta && !settings.purposeLock) {
-                    toast(`${logoMeta.emoji} NOVA is ${logoMeta.label}`, {
-                      body: liveMascotEv?.line ?? logoMood?.line ?? logoMeta.defaultLine,
+                    toast(`${logoMeta.emoji} ${appTitle} is ${logoMeta.label}`, {
+                      body: liveMascotEv?.line ?? logoMood?.line ?? brandText(logoMeta.defaultLine),
                       moduleId: 'system',
                       target: 'activity',
                       mascot: logoEmotion,
@@ -282,18 +287,18 @@ export function Shell({
                   }
                 }}
                 aria-label="NOVA app emblem and mood"
-                title={logoMeta && !settings.purposeLock ? `NOVA is ${logoMeta.label}` : 'NOVA'}
+                title={logoMeta && !settings.purposeLock ? `${appTitle} is ${logoMeta.label}` : appTitle}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1.5 py-1 text-[7.5px] font-bold leading-none tracking-[.06em]"
               >
                 <MorphIcon stateKey={logoMeta && !settings.purposeLock ? (logoEmotion ?? 'default') : 'emblem'}>
                   <img
                     src={logoMeta && !settings.purposeLock ? logoMeta.src : emblemUrl}
-                    alt={logoMeta ? `NOVA ${logoMeta.label}` : ''}
+                    alt={logoMeta ? `${appTitle} ${logoMeta.label}` : ''}
                     className="h-3.5 w-3.5 shrink-0 object-contain"
                     draggable={false}
                   />
                 </MorphIcon>
-                {(studioPrefs.appTitle || 'Nova')}<span className="hidden min-[385px]:inline">&nbsp;· ICS</span>
+                {appTitle}<span className="hidden min-[385px]:inline">&nbsp;· ICS</span>
               </button>
             </div>
           </div>
@@ -491,9 +496,16 @@ export function Shell({
         </div>
       </nav>
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={(id, t) => { setPaletteOpen(false); onNavigate(id, t); }} onOpenAppName={() => { setPaletteOpen(false); setAppNameOpen(true); }} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onNavigate={(id, t) => { setPaletteOpen(false); onNavigate(id, t); }}
+        onOpenAppName={() => { setPaletteOpen(false); setAppNameOpen(true); }}
+        onOpenIconPicker={() => { setPaletteOpen(false); setIconPickerOpen(true); }}
+      />
       <PurposeVaultModal open={purposeOpen} onClose={() => setPurposeOpen(false)} onAfterChange={() => onNavigate('home')} />
       <AppNameModal open={appNameOpen} onClose={() => setAppNameOpen(false)} />
+      <IconPickerModal open={iconPickerOpen} onClose={() => setIconPickerOpen(false)} />
       <XpSheet open={xpOpen} onClose={() => setXpOpen(false)} />
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} settings={settings} />
       <Toasts onNavigate={onNavigate} />
@@ -578,7 +590,7 @@ function RoughWorkScratchpadModal({ open, onClose }: { open: boolean; onClose: (
   );
 }
 
-interface PaletteAction { id: string; label: string; hint: string; go: [string, string?]; special?: 'app-name' }
+interface PaletteAction { id: string; label: string; hint: string; go: [string, string?]; special?: 'app-name' | 'icon-picker' }
 const PALETTE_ACTIONS: PaletteAction[] = [
   { id: 'a1', label: 'Add a review card', hint: 'Action · SRS', go: ['review', 'add'] },
   { id: 'a2', label: 'Load starter deck', hint: 'Action · SRS', go: ['review', 'starter'] },
@@ -600,9 +612,10 @@ const PALETTE_ACTIONS: PaletteAction[] = [
   { id: 'a18', label: 'Offline World Map & straits', hint: 'Study · Atlas', go: ['worldmap'] },
   { id: 'a19', label: 'Visual Concept Graphs (Subject & Chapter)', hint: 'Study · Interactive Graphs', go: ['graphexplainer'] },
   { id: 'a20', label: 'Skills Studio (8 Life & Tech Skills)', hint: 'Skills · Playbooks & Drills', go: ['skills'] },
-  { id: 'a21', label: 'Change app name', hint: 'Action · Rename app title', go: ['settings'], special: 'app-name' },
+  { id: 'a21', label: 'Change app name', hint: 'Action · Rename app (1–5 chars, name <new>)', go: ['settings'], special: 'app-name' },
+  { id: 'a22', label: 'Change launcher icon (16 mascot variants)', hint: 'Action · Command: icon_change', go: ['settings'], special: 'icon-picker' },
 ];
-function CommandPalette({ open, onClose, onNavigate, onOpenAppName }: { open: boolean; onClose: () => void; onNavigate: (id: string, t?: string) => void; onOpenAppName: () => void }) {
+function CommandPalette({ open, onClose, onNavigate, onOpenAppName, onOpenIconPicker }: { open: boolean; onClose: () => void; onNavigate: (id: string, t?: string) => void; onOpenAppName: () => void; onOpenIconPicker: () => void }) {
   const [q, setQ] = useState('');
   const [idx, setIdx] = useState(0);
   const [kind, setKind] = useState<SearchKind | 'all'>('all');
@@ -615,7 +628,7 @@ function CommandPalette({ open, onClose, onNavigate, onOpenAppName }: { open: bo
     const raw = q.trim();
     const term = raw.toLowerCase();
     if (kind !== 'all' && kind !== 'action') return [];
-    type ActionRow = { id: string; title: string; detail: string; module: string; target?: string; kind: 'action'; score: number; special?: 'app-name' | 'rename'; appName?: string };
+    type ActionRow = { id: string; title: string; detail: string; module: string; target?: string; kind: 'action'; score: number; special?: 'app-name' | 'rename' | 'rename-invalid' | 'icon-picker'; appName?: string };
     const rows: ActionRow[] = PALETTE_ACTIONS
       .filter(a => !term || `${a.label} ${a.hint}`.toLowerCase().includes(term))
       .map(a => {
@@ -624,19 +637,33 @@ function CommandPalette({ open, onClose, onNavigate, onOpenAppName }: { open: bo
         return { id: a.id, title: a.label, detail: a.hint, module: a.go[0], target: a.go[1], kind: 'action' as const, score: term ? (labelHit ? 80 : hintHit ? 30 : 4) : 1, special: a.special };
       });
     const directRename = /^(?:rename|name)\s+(.+)$/i.exec(raw);
-    const newName = directRename?.[1]?.replace(/<[^>]*>/g, '').slice(0, 32).trim();
-    if (newName) {
-      rows.unshift({
-        id: 'appname-direct',
-        title: `Set app name to "${newName}"`,
-        detail: 'Action · App name · Enter to apply',
-        module: 'settings',
-        target: undefined,
-        kind: 'action' as const,
-        score: 1000,
-        special: 'rename' as const,
-        appName: newName,
-      });
+    const cleanCandidate = directRename?.[1]?.replace(/<[^>]*>/g, '').trim() ?? '';
+    if (cleanCandidate) {
+      if (cleanCandidate.length <= APP_TITLE_MAX_LEN) {
+        rows.unshift({
+          id: 'appname-direct',
+          title: `Set app name to "${cleanCandidate}" (${cleanCandidate.length}/${APP_TITLE_MAX_LEN})`,
+          detail: 'Action · In-app branding · Enter to apply & restart',
+          module: 'settings',
+          target: undefined,
+          kind: 'action' as const,
+          score: 1000,
+          special: 'rename' as const,
+          appName: cleanCandidate,
+        });
+      } else {
+        rows.unshift({
+          id: 'appname-invalid',
+          title: `App name "${cleanCandidate}" exceeds 1–${APP_TITLE_MAX_LEN} character limit (${cleanCandidate.length}/${APP_TITLE_MAX_LEN})`,
+          detail: `Use 1–${APP_TITLE_MAX_LEN} characters after "name"`,
+          module: 'settings',
+          target: undefined,
+          kind: 'action' as const,
+          score: 1000,
+          special: 'rename-invalid' as const,
+          appName: cleanCandidate,
+        });
+      }
     }
     return rows;
   }, [q, kind]);
@@ -667,10 +694,25 @@ function CommandPalette({ open, onClose, onNavigate, onOpenAppName }: { open: bo
       onOpenAppName();
       return;
     }
+    if (special === 'icon-picker') {
+      onOpenIconPicker();
+      return;
+    }
+    if (special === 'rename-invalid') {
+      toast(`App name must be 1–${APP_TITLE_MAX_LEN} characters`, {
+        body: `"${'appName' in result ? result.appName : ''}" is too long. Example: name NOVA`,
+        mascot: 'confused',
+      });
+      return;
+    }
     if (special === 'rename' && 'appName' in result && result.appName) {
       const saved = saveStudioPrefs({ appTitle: result.appName });
       playChime('ok');
-      toast(`App name set to "${saved.appTitle}"`, { body: 'Updated across the header badge, document title and studio previews.', mascot: 'proud' });
+      toast(`App name changed to "${saved.appTitle}"`, {
+        body: 'Please restart the app for changes to take full effect (replaces "NOVA" in-app).',
+        mascot: 'proud',
+        urgency: 'hard',
+      });
       onClose();
       return;
     }
@@ -706,6 +748,11 @@ function CommandPalette({ open, onClose, onNavigate, onOpenAppName }: { open: bo
                   setQ('');
                   onClose();
                   openPurposeVault();
+                  return;
+                }
+                if (v.trim().toLowerCase() === ICON_CHANGE_TRIGGER_CODE) {
+                  setQ('');
+                  onOpenIconPicker();
                   return;
                 }
                 setQ(v);
@@ -823,7 +870,7 @@ function ProfileModal({ open, onClose, settings }: { open: boolean; onClose: () 
         </div>
       </div>
       <label className="micro mb-1 block">User name</label>
-      <input value={name} onChange={e => setName(e.target.value)} className="field mb-3" aria-label="Your name" maxLength={24} placeholder="What should NOVA call you?" />
+      <input value={name} onChange={e => setName(e.target.value)} className="field mb-3" aria-label="Your name" maxLength={24} placeholder={`What should ${brandText('NOVA')} call you?`} />
       <label className="micro mb-1 block">Subtitle</label>
       <input value={bio} onChange={e => setBio(e.target.value)} className="field mb-3" aria-label="Profile subtitle" maxLength={48} />
       <label className="micro mb-1 block">Board exam date</label>
@@ -832,7 +879,7 @@ function ProfileModal({ open, onClose, settings }: { open: boolean; onClose: () 
       <p className="mt-3 text-center text-[9.5px] text-[var(--muted)]">Picture is cropped to 256×256 and kept in IndexedDB. No account, no cloud — it never leaves your device.</p>
       <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-[8.5px] font-semibold tracking-wider text-[var(--muted)]">
         <img src={emblemUrl} alt="" className="h-3.5 w-3.5 object-contain" draggable={false} />
-        NOVA ✦ v11.50 · NOVA Team · Built by Sami
+        {brandText('NOVA ✦ v11.50 · NOVA Team · Built by Sami')}
       </p>
     </Modal>
   );

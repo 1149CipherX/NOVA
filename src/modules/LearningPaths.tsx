@@ -10,6 +10,7 @@ import { addXp } from '@/lib/xp';
 import { download, playChime, toast } from '@/lib/utils';
 import { Btn, Chip, ModuleShell, Progress, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
+import { useBrand } from '@/lib/brand';
 
 interface TrackProgress {
   completedSteps: number[];
@@ -61,6 +62,7 @@ const GUIDE_CATEGORY_BY_ID: Record<string, Exclude<GuideFilter, 'All'>> = {
 };
 
 export default function LearningPaths({ onBack, onNavigate, target }: ModuleProps) {
+  const brand = useBrand();
   const [progress, setProgress] = useLocalState<ProgressMap>('nova_learning_paths', {});
   const [tab, setTab] = useState<ViewTab>(() => (target === 'howto' ? 'howto' : 'paths'));
   const [catFilter, setCatFilter] = useState<CategoryFilter>('All');
@@ -207,7 +209,7 @@ export default function LearningPaths({ onBack, onNavigate, target }: ModuleProp
   const exportCertificate = (p: LearningPath, best: number, totalQ: number) => {
     const content = [
       '══════════════════════════════════════════════════',
-      'NOVA OFFLINE HUB · COURSE COMPLETION RECORD',
+      brand('NOVA OFFLINE HUB · COURSE COMPLETION RECORD'),
       '══════════════════════════════════════════════════',
       `Course: ${p.title}`,
       `Category: ${resolveCategory(p)} · Level: ${resolveLevel(p)}`,
@@ -462,7 +464,7 @@ export default function LearningPaths({ onBack, onNavigate, target }: ModuleProp
           </div>
           <div className="bento mb-3 p-3">
             <p className="micro mb-1">Put it into practice</p>
-            <p className="text-[10.5px] leading-relaxed text-[var(--muted)]">Apply this rule in NOVA’s interactive practice module, then mark this lesson complete.</p>
+            <p className="text-[10.5px] leading-relaxed text-[var(--muted)]">{brand('Apply this rule in NOVA’s interactive practice module, then mark this lesson complete.')}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <Btn small onClick={() => onNavigate(path.tool.id, path.tool.target)}><BookOpen size={12} /> {path.tool.label}</Btn>
               <Btn small variant="ghost" onClick={() => { setQuizIndex(0); setPicked(null); setScore(0); setScreen('checkpoint'); }}>Jump to quiz ({path.checkpoint.length}Q)</Btn>

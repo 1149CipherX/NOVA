@@ -6,6 +6,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import { getInterestSnapshot, type InterestTopicId } from './interestEngine';
 import { lsGet, lsSet } from './storage';
+import { brandText } from './brand';
 import { computeUsageInsights } from './usageTracker';
 import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
 
@@ -171,7 +172,7 @@ export function computeWikiSuggestions(limit = 10): WikiSuggestion[] {
   const recentSearches = lsGet<unknown[]>('nova_search_recent', []);
   for (const raw of recentSearches.slice(0, 4)) {
     if (typeof raw === 'string' && raw.trim().length >= 3) {
-      push({ topic: raw.trim(), reason: 'From App Search History', source: 'search', sub: 'Previously searched in NOVA Command Search' });
+      push({ topic: raw.trim(), reason: 'From App Search History', source: 'search', sub: brandText('Previously searched in NOVA Command Search') });
     }
   }
 

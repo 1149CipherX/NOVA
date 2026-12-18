@@ -6,6 +6,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/utils/cn';
+import { useAppTitle } from '@/lib/brand';
 import { getSettings } from '@/lib/storage';
 import {
   getActiveMascotEvent,
@@ -91,6 +92,7 @@ export function NovaMascot({
   plate = false,
   onClick,
 }: NovaMascotProps) {
+  const appTitle = useAppTitle();
   const resolved = useMemo(() => {
     if (emotion && isMascotEmotion(emotion)) {
       const norm = normalizeMascotEmotion(emotion);
@@ -110,7 +112,7 @@ export function NovaMascot({
 
   if (!force && !isMascotEnabled()) return null;
 
-  const label = alt ?? `NOVA mascot • ${resolved.meta.label} ${resolved.meta.emoji}`;
+  const label = alt ?? `${appTitle} mascot • ${resolved.meta.label} ${resolved.meta.emoji}`;
   const inner = (
     <>
       {glow && (
@@ -149,7 +151,7 @@ export function NovaMascot({
       <button
         type="button"
         onClick={onClick}
-        aria-label={`${label} — tap to view NOVA moods`}
+        aria-label={`${label} — tap to view ${appTitle} moods`}
         className={cn('nova-mascot relative inline-grid shrink-0 cursor-pointer place-items-center rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-2)]', className)}
         data-mascot-emotion={resolved.emotion}
         data-mascot-label={resolved.meta.label}
@@ -234,6 +236,7 @@ export function MascotMoodTray({
   selected: MascotEmotion | null;
   onSelect: (emotion: EmoteId | null) => void;
 }) {
+  const appTitle = useAppTitle();
   if (!isMascotEnabled()) return null;
   const active = normalizeMascotEmotion(selected ?? mood.emotion);
   const meta = getMascotEmotionMeta(active);
@@ -242,7 +245,7 @@ export function MascotMoodTray({
     <div className="rounded-xl border border-white/10 bg-white/[.03] p-2.5" data-testid="mascot-mood-tray">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-[9.5px] font-bold text-[var(--accent-2)]">
-          NOVA Expressions (25) · {selected ? `Preview: ${meta.label}` : `Live: ${mood.label}`}
+          {appTitle} Expressions (25) · {selected ? `Preview: ${meta.label}` : `Live: ${mood.label}`}
         </span>
         {selected && normalizeMascotEmotion(selected) !== mood.emotion && (
           <button

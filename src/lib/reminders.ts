@@ -1,4 +1,5 @@
 import { getSettings, lsGet, lsSet } from './storage';
+import { brandText } from './brand';
 import { uid, toast } from './utils';
 import { emitNovaEvent } from './events';
 import { detectAndroidCapabilities, getNativeBatteryInfo, subscribeNativeNetwork } from './androidBridge';
@@ -643,7 +644,7 @@ export function syncAutoBatterySaver(
     root?.setAttribute?.('data-perf', 'lite');
     if (announce && !batterySaverAnnounced) {
       batterySaverAnnounced = true;
-      toast(`NOVA Battery Saver Active (${Math.round(pct!)}%)`, {
+      toast(brandText(`NOVA Battery Saver Active (${Math.round(pct!)}%)`), {
         body: 'Animations reduced, glows paused & timers slowed automatically to save power.',
         moduleId: 'settings',
         target: 'experimental',
@@ -740,7 +741,7 @@ export function firePersonalizedInterestAlert(): ReturnType<typeof buildPersonal
   return nudge;
 }
 
-function resolveTopicPayload(topic: SmartNudgeTopic, dayIdx: number): { title: string; body: string; moduleId: string; target?: string; mascot?: string } {
+function resolveTopicPayloadRaw(topic: SmartNudgeTopic, dayIdx: number): { title: string; body: string; moduleId: string; target?: string; mascot?: string } {
   if (topic.id === 'personalized') {
     const p = buildPersonalizedNudge();
     return { title: p.title, body: p.body, moduleId: p.moduleId, target: p.target };
@@ -860,6 +861,12 @@ function resolveTopicPayload(topic: SmartNudgeTopic, dayIdx: number): { title: s
     moduleId: topic.moduleId,
     target: topic.target,
   };
+}
+
+/** Applies the editable app name to every generated smart-notification title and body. */
+function resolveTopicPayload(topic: SmartNudgeTopic, dayIdx: number): { title: string; body: string; moduleId: string; target?: string; mascot?: string } {
+  const payload = resolveTopicPayloadRaw(topic, dayIdx);
+  return { ...payload, title: brandText(payload.title), body: brandText(payload.body) };
 }
 
 export function fireSampleSmartNudge(topicId?: string): SmartNudgeTopic {
@@ -1042,7 +1049,7 @@ export async function syncNativeReminders(): Promise<BridgeKind> {
           return {
             id: Math.abs(hashCode(r.id)) % 100000,
             title: r.title,
-            body: r.body || 'Scheduled by our NOVA notification engine.',
+            body: r.body || brandText('Scheduled by our NOVA notification engine.'),
             schedule: { at: new Date(r.at), allowWhileIdle: true },
             smallIcon: 'ic_stat_icon',
             channelId: 'nova',
@@ -1078,7 +1085,7 @@ export async function syncNativeReminders(): Promise<BridgeKind> {
         const route = notificationRoute(r.moduleId ?? 'home', r.target);
         const payload = {
           title: r.title,
-          body: r.body || 'NOVA reminder',
+          body: r.body || brandText('NOVA reminder'),
           at: r.at,
           timestamp: new Date(r.at).getTime(),
           extra: { novaTarget: JSON.stringify({ module: route.module, target: route.target ?? '' }), novaModule: route.module, target: route.target ?? '', url: route.url },
@@ -1113,7 +1120,7 @@ export async function syncNativeReminders(): Promise<BridgeKind> {
         const atMs = new Date(r.at).getTime();
         const payload = {
           id,
-          key: r.id, title: r.title, body: r.body || 'NOVA reminder',
+          key: r.id, title: r.title, body: r.body || brandText('NOVA reminder'),
           atMs,
           module: route.module, novaModule: route.module,
           target: route.target ?? '', url: route.url,
@@ -1165,7 +1172,7 @@ export async function syncNativeReminders(): Promise<BridgeKind> {
         for (const r of pending) {
           const route = notificationRoute(r.moduleId ?? 'home', r.target);
           await reg.showNotification(r.title, {
-            body: r.body || 'A gentle nudge from NOVA.',
+            body: r.body || brandText('A gentle nudge from NOVA.'),
             tag: `nova-rem-${r.id}`,
             // @ts-expect-error experimental Web Notification Triggers API
             showTrigger: new window.TimestampTrigger(new Date(r.at).getTime()),
@@ -1204,7 +1211,7 @@ export function showWebOrSwNotification(title: string, body: string, tag: string
     };
     const notifId = Math.abs(hashCode(String(tag || title || 'nova'))) || 9001;
     if (w.NovaNative?.postInstantNotification) {
-      w.NovaNative.postInstantNotification(String(title || 'NOVA'), String(body || 'Tap to open.'), String(moduleId ?? 'home'), String(target ?? ''), notifId);
+      w.NovaNative.postInstantNotification(String(title || brandText('NOVA')), String(body || 'Tap to open.'), String(moduleId ?? 'home'), String(target ?? ''), notifId);
       return;
     }
     if ((!('Notification' in window) || Notification.permission !== 'granted') && w.Android?.scheduleNotification) {
@@ -1332,14 +1339,14 @@ export function buildReminderIcs(items: Reminder[]): string {
   const events = valid.map(r => {
     const start = fmtIcsUtc(r.at);
     const end = fmtIcsUtc(new Date(new Date(r.at).getTime() + 15 * 60000).toISOString());
-    const desc = `${r.body ? r.body + ' · ' : ''}Open NOVA module: ${r.moduleId ?? 'home'}${r.target ? '/' + r.target : ''}`;
+    const desc = brandText(`${r.body ? r.body + ' · ' : ''}Open NOVA module: ${r.moduleId ?? 'home'}${r.target ? '/' + r.target : ''}`);
     return [
       'BEGIN:VEVENT',
       `UID:nova-${r.id}@nova.local`,
       `DTSTAMP:${nowStamp}`,
       `DTSTART:${start}`,
       `DTEND:${end}`,
-      `SUMMARY:${escIcs(`NOVA: ${r.title}`)}`,
+      `SUMMARY:${escIcs(brandText(`NOVA: ${r.title}`))}`,
       `DESCRIPTION:${escIcs(desc)}`,
       'BEGIN:VALARM',
       'TRIGGER:-PT0M',
@@ -1352,7 +1359,7 @@ export function buildReminderIcs(items: Reminder[]): string {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//NOVA Offline Hub//Study Reminders//EN',
+    `PRODID:-//${brandText('NOVA Offline Hub')}//Study Reminders//EN`,
     'CALSCALE:GREGORIAN',
     ...events,
     'END:VCALENDAR',
@@ -1381,8 +1388,8 @@ export function buildSmartPackIcs(): string {
       `DTSTART:${start}`,
       `DTEND:${end}`,
       'RRULE:FREQ=DAILY',
-      `SUMMARY:${escIcs(`NOVA · ${topic.titles[0]}`)}`,
-      `DESCRIPTION:${escIcs(`${topic.bodies[0]} (Open NOVA module: ${topic.moduleId})`)}`,
+      `SUMMARY:${escIcs(brandText(`NOVA · ${topic.titles[0]}`))}`,
+      `DESCRIPTION:${escIcs(brandText(`${topic.bodies[0]} (Open NOVA module: ${topic.moduleId})`))}`,
       'BEGIN:VALARM',
       'TRIGGER:-PT0M',
       'ACTION:DISPLAY',
@@ -1394,7 +1401,7 @@ export function buildSmartPackIcs(): string {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//NOVA Offline Hub//Smart Daily Notifications//EN',
+    `PRODID:-//${brandText('NOVA Offline Hub')}//Smart Daily Notifications//EN`,
     'CALSCALE:GREGORIAN',
     ...events,
     'END:VCALENDAR',

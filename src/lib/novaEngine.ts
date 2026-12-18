@@ -5,6 +5,7 @@
 // challenges tuned to real personal records across NOVA modules.
 // ═════════════════════════════════════════════════════════════════════════════
 import { getSettings, lsGet, lsSet } from './storage';
+import { brandText } from './brand';
 import { getAdaptiveActiveHours } from './usageTracker';
 import { todayXp, type Streak } from './xp';
 import { dayKey, yesterdayKey } from './utils';
@@ -357,7 +358,7 @@ export function getNovaChallenges(): NovaChallenge[] {
       moduleId: 'speedcalc',
       sectionLabel: 'Speed Math',
       title: `Hit ${speedGoal}/10 on Speed Math`,
-      prompt: `NOVA Engine pace set at ${speedGoal} sharp answers in Speed Math — step in and beat your record.`,
+      prompt: brandText(`NOVA Engine pace set at ${speedGoal} sharp answers in Speed Math — step in and beat your record.`),
       goalText: `Target: ${speedGoal}/10`,
       accent: '#38bdf8',
       xpBonus: 15,
@@ -367,7 +368,7 @@ export function getNovaChallenges(): NovaChallenge[] {
       moduleId: 'typing',
       sectionLabel: 'Typing Tutor',
       title: `Beat ${typingGoal} WPM clean pace`,
-      prompt: `NOVA Engine Typing Challenge: surpass ${typingGoal} WPM with ≥ 94% accuracy.`,
+      prompt: brandText(`NOVA Engine Typing Challenge: surpass ${typingGoal} WPM with ≥ 94% accuracy.`),
       goalText: `Target: ${typingGoal} WPM`,
       accent: '#22d3ee',
       xpBonus: 15,
@@ -388,7 +389,7 @@ export function getNovaChallenges(): NovaChallenge[] {
       target: 'puzzles',
       sectionLabel: 'Chess Puzzles',
       title: `Crack Mate-in-2 #${nextPuzzle}`,
-      prompt: 'Find the forcing tactical sequence faster than NOVA’s 45-second par.',
+      prompt: brandText('Find the forcing tactical sequence faster than NOVA’s 45-second par.'),
       goalText: `Puzzle #${nextPuzzle}`,
       accent: '#f59e0b',
       xpBonus: 12,

@@ -5,6 +5,7 @@ import { buildWebSearchUrl, currentExamYear } from '@/lib/examModes';
 import { useOnlineStatus } from '@/lib/netClient';
 import { fetchWebSearchBrief, type WebSearchResult } from '@/lib/online';
 import { copyText, toast } from '@/lib/utils';
+import { useBrand } from '@/lib/brand';
 import { Btn, Chip, ErrorAlert, ModuleShell, Section, type ModuleProps } from '@/components/ui';
 
 const START_PAGES = [
@@ -43,6 +44,7 @@ function normalizeAddress(raw: string): string {
 }
 
 export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
+  const brand = useBrand();
   const online = useOnlineStatus();
   const initial = resolveInitialAddress(target);
   const [address, setAddress] = useState(initial);
@@ -131,7 +133,7 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
             <span className="inline-flex items-center gap-1.5"><Shield size={17} className="text-[var(--accent-2)]" /><Chip tone="ok">Private in-app</Chip></span>
             <Chip tone={online ? 'ok' : 'warn'}>{online ? 'Online' : 'Offline'}</Chip>
           </div>
-          <p className="text-[12px] font-bold">Search &amp; browse without leaving NOVA</p>
+          <p className="text-[12px] font-bold">{brand('Search & browse without leaving NOVA')}</p>
           <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">Type any phrase for instant in-app results, or paste a website link. Pages that block in-app display open in one tap through Android’s Custom Tab.</p>
         </div>
         <Section title="Start somewhere">
@@ -154,7 +156,7 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
           <div className="bento-hero flex flex-wrap items-center justify-between gap-2 p-3">
             <div className="min-w-0 flex-1">
               <p className="text-[11.5px] font-bold">Web Search: “{searchQuery || 'DuckDuckGo'}”</p>
-              <p className="text-[9.5px] text-[var(--muted)]">In-app search reader — results stay inside NOVA, no external tab needed</p>
+              <p className="text-[9.5px] text-[var(--muted)]">{brand('In-app search reader — results stay inside NOVA, no external tab needed')}</p>
             </div>
             <div className="flex gap-1.5">
               <Btn small variant="grad" onClick={() => void openExternalUrl(activeUrl)}><ExternalLink size={11} /> DuckDuckGo</Btn>
@@ -224,7 +226,7 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
           )}
           {!searchBusy && !searchError && searchResults && !searchResults.abstract && !searchResults.wiki.length && !searchResults.topics.length && (
             <div className="bento p-4 text-center">
-              <p className="text-[11px] text-[var(--muted)]">No instant digest matched directly — open full web search results outside NOVA’s reader:</p>
+              <p className="text-[11px] text-[var(--muted)]">No instant digest matched directly — open full web search results outside {brand('NOVA’s reader:')}</p>
               <div className="mt-2.5 flex justify-center gap-2">
                 <Btn small variant="grad" onClick={() => void openExternalUrl(activeUrl)}><ExternalLink size={12} /> Open in DuckDuckGo</Btn>
                 <Btn small variant="soft" onClick={() => void openExternalUrl(`https://www.google.com/search?q=${encodeURIComponent(searchQuery || '')}`)}><ExternalLink size={12} /> Google Search</Btn>
@@ -255,13 +257,13 @@ export default function Browser({ onBack, onNavigate, target }: ModuleProps) {
         <div className="bento mt-2 flex items-center justify-between gap-2 p-2.5">
           <div className="flex min-w-0 flex-1 items-start gap-2">
             <Shield size={13} className="mt-0.5 shrink-0 text-[var(--accent-2)]" />
-          <p className="text-[9px] leading-relaxed text-[var(--muted)]">If this site refuses to display inside NOVA, tap External / Custom Tab to open it in your phone’s browser.</p>
+          <p className="text-[9px] leading-relaxed text-[var(--muted)]">{brand('If this site refuses to display inside NOVA, tap External / Custom Tab to open it in your phone’s browser.')}</p>
           </div>
           <Btn small variant="soft" onClick={() => void openExternalUrl(activeUrl)}><ExternalLink size={11} /> Open</Btn>
         </div>
       </>}
       <Section title="Privacy note" className="mt-3">
-        <p className="bento p-3 text-[9.5px] leading-relaxed text-[var(--muted)]">The browser does not save browsing history in NOVA. Websites you open can still see your connection and any information you choose to submit. Only HTTP(S) links are accepted; address text is not uploaded by NOVA.</p>
+        <p className="bento p-3 text-[9.5px] leading-relaxed text-[var(--muted)]">{brand('The browser does not save browsing history in NOVA. Websites you open can still see your connection and any information you choose to submit. Only HTTP(S) links are accepted; address text is not uploaded by NOVA.')}</p>
       </Section>
     </ModuleShell>
   );

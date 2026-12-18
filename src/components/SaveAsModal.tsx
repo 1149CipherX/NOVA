@@ -16,6 +16,7 @@ import {
   type SaveAsRequestDetail,
 } from '@/lib/utils';
 import { lsGet, lsSet } from '@/lib/storage';
+import { useBrand } from '@/lib/brand';
 import {
   detectAndroidCapabilities,
   nativeShareText,
@@ -34,6 +35,7 @@ const isAudioOrVideo = (name: string, mime: string): 'audio' | 'video' | null =>
 
 /** Global Save-As dialog allowing users to edit filename and pick destination before saving any download. */
 export function SaveAsModal() {
+  const b = useBrand();
   const [queue, setQueue] = useState<SaveAsRequestDetail[]>([]);
   const [nameDraft, setNameDraft] = useState('');
   const [replaceOlder, setReplaceOlder] = useState(false);
@@ -226,7 +228,7 @@ export function SaveAsModal() {
     setBusy(true);
     try {
       const track = await addMediaBlobToLibrary(active.blob, finalName, mediaKind);
-      toast('Saved to NOVA Media Player', { body: `${track.name} (${fmtBytes(track.size)})`, moduleId: 'media' });
+      toast(b('Saved to NOVA Media Player'), { body: `${track.name} (${fmtBytes(track.size)})`, moduleId: 'media' });
       dismiss();
     } finally {
       setBusy(false);
@@ -249,10 +251,10 @@ export function SaveAsModal() {
       const meta = await saveSubjectFile({
         subjectId: GENERAL_VAULT_SUBJECT_ID,
         heading: finalName.replace(/\.pdf$/i, ''),
-        note: 'Stored inside NOVA PDF Vault',
+        note: b('Stored inside NOVA PDF Vault'),
         file,
       });
-      toast('Stored inside NOVA PDF Vault', {
+      toast(b('Stored inside NOVA PDF Vault'), {
         body: `${meta.heading} · ready to open in App (Doc Studio → PDF Vault)`,
         moduleId: 'docs',
       });
@@ -312,7 +314,7 @@ export function SaveAsModal() {
               <p className="text-[11px] font-semibold">Replace / overwrite older backup</p>
               <p className="text-[9px] text-[var(--muted)]">
                 {replaceOlder
-                  ? `Reuses "${finalName}" & removes old dated NOVA backups where supported.`
+                  ? b(`Reuses "${finalName}" & removes old dated NOVA backups where supported.`)
                   : 'Saves as a separate new backup file by date.'}
               </p>
             </div>
@@ -327,7 +329,7 @@ export function SaveAsModal() {
         )}
 
         <div className="space-y-1.5">
-          <p className="micro">{isPdf ? 'Choose: Open / Store inside NOVA vs Save On Device / Download' : 'Where should this be saved?'}</p>
+          <p className="micro">{isPdf ? b('Choose: Open / Store inside NOVA vs Save On Device / Download') : 'Where should this be saved?'}</p>
           {isBackupExport && pickerReady && linkedBackupName && (
             <Btn variant="grad" className="w-full" disabled={busy} onClick={() => void overwriteLinkedFile()}>
               <RefreshCw size={14} /> Overwrite Linked Backup ({linkedBackupName})
@@ -335,7 +337,7 @@ export function SaveAsModal() {
           )}
           {isPdf && (
             <div className="space-y-1.5 rounded-xl border border-[var(--accent)]/25 bg-[var(--accent)]/[.06] p-2.5">
-              <p className="micro text-[var(--accent-2)]">Inside NOVA (Offline)</p>
+              <p className="micro text-[var(--accent-2)]">{b('Inside NOVA (Offline)')}</p>
               <Btn variant="grad" className="w-full" disabled={busy} onClick={openPdfInApp}>
                 <Eye size={14} /> Open in App (In-App PDF Reader)
               </Btn>
@@ -345,7 +347,7 @@ export function SaveAsModal() {
             </div>
           )}
           <Btn variant={isPdf || (isBackupExport && pickerReady && linkedBackupName) ? 'soft' : 'grad'} className="w-full" disabled={busy} onClick={() => void saveToDownloads()}>
-            <Download size={14} /> {hasNativeFs ? 'Save On Device (Documents / NOVA)' : isBackupExport && replaceOlder ? 'Save & Overwrite Backup' : 'Save On Device / Download'}
+            <Download size={14} /> {hasNativeFs ? b('Save On Device (Documents / NOVA)') : isBackupExport && replaceOlder ? 'Save & Overwrite Backup' : 'Save On Device / Download'}
           </Btn>
           {caps.hasShare && (
             <Btn variant="soft" className="w-full" disabled={busy} onClick={() => void shareFileOut()}>
@@ -369,14 +371,14 @@ export function SaveAsModal() {
           )}
           {mediaKind && (
             <Btn variant="ghost" className="w-full" disabled={busy} onClick={() => void saveToPlayer()}>
-              <Music size={14} /> Save in NOVA Offline Player
+              <Music size={14} /> {b('Save in NOVA Offline Player')}
             </Btn>
           )}
           <p className="text-[9px] leading-relaxed text-[var(--muted)]">
             {hasNativeFs
               ? replaceOlder && isBackupExport
-                ? 'Overwrites Android Documents/NOVA backup and prunes older dated NOVA backup files.'
-                : 'Writes directly to Android Documents/NOVA using the APK bridge (and opens in System Viewer / Share Sheet).'
+                ? b('Overwrites Android Documents/NOVA backup and prunes older dated NOVA backup files.')
+                : b('Writes directly to Android Documents/NOVA using the APK bridge (and opens in System Viewer / Share Sheet).')
               : pickerReady
                 ? isBackupExport
                   ? 'Pick an existing backup file once to replace it now and link it for 1-tap future overwrites.'

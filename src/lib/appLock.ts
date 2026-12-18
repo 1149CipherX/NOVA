@@ -8,6 +8,7 @@
 // path: Capacitor / Android Keystore hardware-backed BiometricPrompt.
 // ═════════════════════════════════════════════════════════════════════════════
 import { lsGet, lsSet } from './storage';
+import { brandText } from './brand';
 
 export const APP_LOCK_SECURITY_NOTE =
   'Application access barrier only: deters casual app opening on-screen, not device-grade storage encryption. Anyone with ADB/root/WebView DevTools access can still inspect local browser storage. Always protect sensitive backups with an AES-256-GCM passphrase.';
@@ -413,7 +414,7 @@ function getNativeBiometricBridge(): NativeBiometricBridge | null {
 
 async function invokeNativeBiometric(native: NativeBiometricBridge): Promise<boolean> {
   if (native.biometric?.authenticate) return !!(await Promise.resolve(native.biometric.authenticate()));
-  if (native.authenticateBiometricEx) return !!(await Promise.resolve(native.authenticateBiometricEx('NOVA App Lock', 'Verify to unlock NOVA')));
+  if (native.authenticateBiometricEx) return !!(await Promise.resolve(native.authenticateBiometricEx(brandText('NOVA App Lock'), brandText('Verify to unlock NOVA'))));
   if (native.authenticateBiometric) return !!(await Promise.resolve(native.authenticateBiometric()));
   if (native.authenticate) return !!(await Promise.resolve(native.authenticate()));
   return false;
@@ -458,8 +459,8 @@ export async function registerBiometricCredential(
     const cred = await navigator.credentials.create({
       publicKey: {
         challenge,
-        rp: { name: 'NOVA Offline Hub' },
-        user: { id: userId, name: userName || 'student', displayName: userName || 'NOVA User' },
+        rp: { name: brandText('NOVA Offline Hub') },
+        user: { id: userId, name: userName || 'student', displayName: userName || brandText('NOVA User') },
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
         authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
         attestation: 'none',

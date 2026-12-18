@@ -27,6 +27,7 @@ import { buildSubjectChapterIndex } from '@/lib/chapterOrganizer';
 import { LANGUAGE_GRAMMAR_PACKS, SUBJECT_BASICS_GUIDE } from '@/data/subjects/basicsAndGrammarPack';
 import { Accordion, McqBank, ModuleShell, Section, Tabs, type ModuleProps } from '@/components/ui';
 import { MathText } from '@/components/MathText';
+import { useBrand } from '@/lib/brand';
 
 const FORMULA_MAP: Record<string, 'Math' | 'Physics' | 'CS'> = { cs: 'CS', physics: 'Physics', math: 'Math' };
 const SCIENCE_SUBJECT_IDS = new Set(['cs', 'physics', 'math']);
@@ -203,6 +204,7 @@ const EXAMPLES: Record<string, string[]> = {
 };
 
 export default function Subjects({ onBack, onNavigate, target }: ModuleProps) {
+  const b = useBrand();
   const initialTarget = target?.replace(/^2-/, '');
   const [streamFilter, setStreamFilter] = useState<'all' | 'science' | 'humanities'>('all');
   const [sel, setSel] = useState<string>(initialTarget && SUBJECTS.some(s => s.id === initialTarget) ? initialTarget : SUBJECTS[0].id);
@@ -442,7 +444,7 @@ export default function Subjects({ onBack, onNavigate, target }: ModuleProps) {
             <div className="bento p-3">
               <div className="mb-2 flex items-center justify-between text-[10px]"><span className="text-[var(--muted)]">Practised: {practicedOutcomes} · Confident: {masteredOutcomes}</span><span className="font-semibold">{subjectOutcomes.length ? Math.round(masteredOutcomes / subjectOutcomes.length * 100) : 0}%</span></div>
               <div className="h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${subjectOutcomes.length ? masteredOutcomes / subjectOutcomes.length * 100 : 0}%` }} /></div>
-              <p className="mt-2 text-[9px] leading-relaxed text-[var(--muted)]">Self-assessment only: mark an outcome after you can explain or demonstrate it without relying on the notes. These outcomes are NOVA study aids, not a substitute for the current FBISE syllabus or teacher-issued SLO list.</p>
+              <p className="mt-2 text-[9px] leading-relaxed text-[var(--muted)]">Self-assessment only: mark an outcome after you can explain or demonstrate it without relying on the notes. These outcomes are {b('NOVA study aids')}, not a substitute for the current FBISE syllabus or teacher-issued SLO list.</p>
             </div>
           </Section>
           {subject.units.map((unit, unitIndex) => {
@@ -495,7 +497,7 @@ export default function Subjects({ onBack, onNavigate, target }: ModuleProps) {
                 {ambiguousMcqs > 0 && <span className="rounded bg-[color-mix(in_srgb,var(--bad)_14%,transparent)] px-2 py-0.5 font-semibold text-[var(--bad)]">{ambiguousMcqs} Flagged Ambiguous</span>}
               </div>
               {unverifiedMcqs > 0 && (
-                <p className="mb-1.5 text-[9px] text-[var(--muted)]">Note: Unverified items use NOVA heuristic chapter/SLO matching and require manual confirmation against official NBF textbooks.</p>
+                <p className="mb-1.5 text-[9px] text-[var(--muted)]">Note: Unverified items use {b('NOVA heuristic chapter/SLO matching')} and require manual confirmation against official NBF textbooks.</p>
               )}
               <div className="flex items-center justify-between gap-2"><p className="text-[10px] leading-relaxed text-[var(--muted)]">Mark a chapter complete after reading its notes, attempting its verified SLO checks and revising key terms.</p><button type="button" onClick={() => setChapterProgress(current => { const next = { ...current }; chapterKeys.forEach(key => { delete next[key]; }); return next; })} className="shrink-0 rounded-lg border border-white/10 px-2.5 py-2 text-[9px] font-semibold" disabled={completedChapters === 0}>Reset</button></div>
             </div>

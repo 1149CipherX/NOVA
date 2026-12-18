@@ -9,6 +9,7 @@ import { getSettings } from '@/lib/storage';
 import { WORDLE_WORDS } from '@/data/knowledge/toolsData';
 import { addXp } from '@/lib/xp';
 import { emitMascotEvent } from '@/lib/mascotEngine';
+import { useBrand } from '@/lib/brand';
 import { dayKey, hashStr, haptic, playChime, toast } from '@/lib/utils';
 import { Btn, Chip, ModuleShell, Section, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
@@ -886,6 +887,7 @@ function Tetris({ onScore, best }: { onScore: (s: number) => void; best: number 
 }
 
 function Runner({ onScore, best }: { onScore: (s: number) => void; best: number }) {
+  const b = useBrand();
   const stateRef = useRef<RunnerState>(newRunner());
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef(0);
@@ -1253,7 +1255,7 @@ function Runner({ onScore, best }: { onScore: (s: number) => void; best: number 
         {(!running || display.over) && (
           <div className="absolute inset-0 grid place-items-center rounded-xl bg-black/75 p-4">
             <div className="text-center">
-              <p className="text-[16px] font-bold">{display.over ? `Crashed — ${display.score}` : viewMode === '2d' ? 'NOVA 2D Neon Runner' : 'NOVA 3D Tunnel Runner'}</p>
+              <p className="text-[16px] font-bold">{display.over ? `Crashed — ${display.score}` : viewMode === '2d' ? b('NOVA 2D Neon Runner') : b('NOVA 3D Tunnel Runner')}</p>
               <p className="mb-2 mt-1 text-[10px] leading-relaxed text-[var(--muted)]">
                 {viewMode === '2d' ? 'Tap/↑ Jump & Double-Jump over blocks · ↓ Slide under drones · Grab Cyan Orbs & Shields' : 'Red blocks: switch lane · Amber bars: jump ↑ · Violet drones: slide ↓'}
               </p>

@@ -4,6 +4,7 @@ import { Btn, Chip, ModuleShell, Progress, Section, Tabs, useLocalState, type Mo
 import { SUBJECTS } from '@/data/subjects/study';
 import { addXp } from '@/lib/xp';
 import { generateSmartTasksForToday } from '@/lib/studyIntelligence';
+import { useBrand } from '@/lib/brand';
 
 type Task = { id: string; title: string; subject: string; due: string; priority: 'High'|'Normal'|'Low'; done: boolean; created: string };
 type Session = { id: string; subject: string; minutes: number; date: string; note: string };
@@ -14,6 +15,7 @@ const fmt = (m: number) => `${Math.floor(m/60)}h ${m%60}m`;
 const priorityRank: Record<Task['priority'], number> = { High: 0, Normal: 1, Low: 2 };
 
 export default function Planner({ onBack }: ModuleProps) {
+  const b = useBrand();
   const [tasks, setTasks] = useLocalState<Task[]>('nova_study_tasks', []);
   const [sessions, setSessions] = useLocalState<Session[]>('nova_study_sessions', []);
   const [goal, setGoal] = useLocalState<number>('nova_study_goal_minutes', 120);
@@ -63,10 +65,10 @@ export default function Planner({ onBack }: ModuleProps) {
       <div className="mb-3 grid grid-cols-2 gap-2"><div className="bento p-3"><p className="micro">LAST 7 DAYS</p><p className="mt-1 text-xl font-black">{fmt(weekTotal)}</p></div><div className="bento p-3"><p className="micro">TOTAL LOGGED</p><p className="mt-1 text-xl font-black">{fmt(allTimeTotal)}</p></div></div>
       <Section title="Daily study time · last 7 days"><div className="bento p-3"><div className="flex h-36 items-end justify-between gap-2">{week.map(d=><div key={d.date} className="flex h-full flex-1 flex-col items-center justify-end gap-1"><span className="text-[9px] text-[var(--muted)]">{d.minutes?d.minutes+'m':''}</span><div className="w-full rounded-t-md bg-[var(--accent)]" style={{height:`${Math.max(3,d.minutes/Math.max(1,...week.map(x=>x.minutes))*88)}%`,opacity:d.minutes?1:.2}}/><span className="text-[9px] text-[var(--muted)]">{d.label}</span></div>)}</div></div></Section>
       <Section title="Subject-wise time"><div className="space-y-2">{bySubject.map(s=><div key={s.id}><div className="mb-1 flex justify-between text-[10px]"><span>{s.name}</span><b>{fmt(s.minutes)}</b></div><Progress value={s.minutes/Math.max(1,allTimeTotal)}/></div>)}{!bySubject.length&&<p className="text-[10px] text-[var(--muted)]">No study data yet. Log sessions to see subject balance.</p>}</div></Section>
-      <Section title="Study insights"><div className="bento space-y-2 p-3 text-[11px] leading-relaxed"><p><TrendingUp size={13} className="mr-1 inline text-[var(--accent-2)]"/>Your weekly total is based on sessions you log in NOVA; it is not automatic device tracking.</p><p><BookOpen size={13} className="mr-1 inline text-[var(--accent-2)]"/>Try to distribute time across subjects instead of repeatedly studying only your strongest subject.</p><p><Target size={13} className="mr-1 inline text-[var(--accent-2)]"/>Set a realistic daily target and adjust it as your exam approaches.</p></div></Section>
+      <Section title="Study insights"><div className="bento space-y-2 p-3 text-[11px] leading-relaxed"><p><TrendingUp size={13} className="mr-1 inline text-[var(--accent-2)]"/>{b('Your weekly total is based on sessions you log in NOVA; it is not automatic device tracking.')}</p><p><BookOpen size={13} className="mr-1 inline text-[var(--accent-2)]"/>Try to distribute time across subjects instead of repeatedly studying only your strongest subject.</p><p><Target size={13} className="mr-1 inline text-[var(--accent-2)]"/>Set a realistic daily target and adjust it as your exam approaches.</p></div></Section>
     </>}
     {showTask&&<div className="bento mt-3 space-y-2 p-3"><div className="flex items-center justify-between"><b className="text-[12px]">New study task</b><button onClick={()=>setShowTask(false)}><X size={16}/></button></div><input className="field" placeholder="e.g. Revise database normalization" value={title} onChange={e=>setTitle(e.target.value)}/><label className="micro">SUBJECT</label><select className="field" value={subject} onChange={e=>setSubject(e.target.value)}>{SUBJECTS.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><label className="micro">DUE DATE</label><input className="field" type="date" value={due} onChange={e=>setDue(e.target.value)}/><label className="micro">PRIORITY</label><select className="field" value={priority} onChange={e=>setPriority(e.target.value as Task['priority'])}><option>High</option><option>Normal</option><option>Low</option></select><Btn variant="grad" className="w-full" onClick={addTask} disabled={!title.trim()}>Save task</Btn></div>}
     {showLog&&<div className="bento mt-3 space-y-2 p-3"><div className="flex items-center justify-between"><b className="text-[12px]">Log a study session</b><button onClick={()=>setShowLog(false)}><X size={16}/></button></div><label className="micro">SUBJECT</label><select className="field" value={logSubject} onChange={e=>setLogSubject(e.target.value)}>{SUBJECTS.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><label className="micro">DURATION (MINUTES)</label><input className="field" type="number" min="1" max="720" value={minutes} onChange={e=>setMinutes(e.target.value)}/><input className="field" placeholder="What did you cover? (optional)" value={note} onChange={e=>setNote(e.target.value)}/><Btn variant="grad" className="w-full" onClick={logSession}>Save session</Btn></div>}
-    <p className="mt-4 text-center text-[9px] text-[var(--muted)]">Your plan and analytics stay on this device and are included in NOVA backups.</p>
+    <p className="mt-4 text-center text-[9px] text-[var(--muted)]">Your plan and analytics stay on this device and are included in {b('NOVA backups')}.</p>
   </ModuleShell>;
 }

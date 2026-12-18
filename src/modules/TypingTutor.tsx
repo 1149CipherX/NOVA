@@ -3,6 +3,7 @@ import { Keyboard, RotateCcw, Timer, Trophy, Zap } from 'lucide-react';
 import { Btn, Chip, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { addXp } from '@/lib/xp';
 import { dayKey, fmtClock, toast } from '@/lib/utils';
+import { useBrand } from '@/lib/brand';
 
 interface Lesson { id: string; name: string; group: string; text: string; note: string }
 interface Session { date: string; mode: 'lesson' | 'test'; lesson: string; wpm: number; accuracy: number; seconds: number }
@@ -50,6 +51,7 @@ const accuracyOf = (typed: string, target: string) => {
 };
 
 export default function TypingTutor({ onBack }: ModuleProps) {
+  const b = useBrand();
   const [stats, setStats] = useLocalState<TypingStats>('nova_typing_stats', EMPTY_STATS);
   const [tab, setTab] = useState<'lesson' | 'test' | 'progress'>('lesson');
   const [lessonIndex, setLessonIndex] = useState(0);
@@ -240,6 +242,6 @@ export default function TypingTutor({ onBack }: ModuleProps) {
       <Btn className="mt-2 w-full" onClick={() => { setStats(EMPTY_STATS); toast('Typing history cleared'); }}>Clear typing history</Btn>
     </div>}
 
-    <p className="mt-4 text-center text-[9px] text-[var(--muted)]">All typing data stays on this device and is included in NOVA backups.</p>
+    <p className="mt-4 text-center text-[9px] text-[var(--muted)]">All typing data stays on this device and is included in {b('NOVA backups')}.</p>
   </ModuleShell>;
 }

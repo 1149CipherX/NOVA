@@ -7,6 +7,7 @@ import { emitMascotEvent } from '@/lib/mascotEngine';
 import { levelOf } from '@/lib/xp';
 import { Accordion, Btn, useLocalState } from '@/components/ui';
 import { cn } from '@/utils/cn';
+import { useBrand } from '@/lib/brand';
 
 export interface SettingsBackupSectionProps {
   defaultOpen: boolean;
@@ -49,6 +50,7 @@ export function SettingsBackupSection({
   setBackupPreview,
   setConfirmClear,
 }: SettingsBackupSectionProps) {
+  const b = useBrand();
   const qs = storageQuotaStatus();
   const barColor = qs.level === 'critical' ? 'var(--bad)' : qs.level === 'warn' ? 'var(--warn)' : 'var(--accent-2)';
   const [replaceOlder, setReplaceOlder] = useLocalState<boolean>('nova_backup_overwrite_mode', false);
@@ -96,7 +98,7 @@ export function SettingsBackupSection({
           )}
         </div>
         <p className="mt-1 text-[9px] text-[var(--ok)]">
-          Offline app shell: bundled inside NOVA — all screens and assets open without loading an external site.
+          Offline app shell: bundled inside {b('NOVA')} — all screens and assets open without loading an external site.
         </p>
       </div>
 
@@ -383,7 +385,7 @@ export function SettingsBackupSection({
       <Btn variant="soft" className="mt-2 w-full" onClick={() => { lsSet('nova_onboarding_done', false); toast('Setup guide re-enabled on Home'); }}>
         Re-open first-time setup wizard
       </Btn>
-      <Btn variant="danger" className="mt-2 w-full" onClick={() => setConfirmClear(true)}><AlertTriangle size={13} /> Clear all NOVA data…</Btn>
+      <Btn variant="danger" className="mt-2 w-full" onClick={() => setConfirmClear(true)}><AlertTriangle size={13} /> Clear all {b('NOVA')} data…</Btn>
     </Accordion>
   );
 }

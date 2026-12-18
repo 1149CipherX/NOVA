@@ -6,6 +6,7 @@
 // All learning stays local, bounded and registered in ALL_LS_KEYS.
 // ═════════════════════════════════════════════════════════════════════════════
 import { getSettings, lsGet, lsSet, type ContentMode, type NovaSettings } from './storage';
+import { brandText } from './brand';
 import {
   isModuleAllowedInMode,
   MODULES,
@@ -20,6 +21,10 @@ import { addXp, todayXp } from './xp';
 
 export const ACTIVITY_SIGNALS_KEY = 'nova_activity_signals';
 export const EXPLORATION_KEY = 'nova_exploration';
+/** Section "New" badge registry: `{ [moduleId]: firstSeenMs }`. */
+export const NEW_BADGE_KEY = 'nova_new_badges';
+/** A section stays "New" for at most 3 days after first discovery (or until opened). */
+export const NEW_BADGE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 
 export type DayPart = 'morning' | 'afternoon' | 'evening' | 'night';
 
@@ -108,6 +113,8 @@ export interface DiscoveryCoverage {
   visitedCount: number;
   pct: number;
   unexplored: { id: string; name: string; desc: string; pillar: NovaPillarId; pillarName: string; accent: string }[];
+  /** Unexplored sections whose "New" badge is still active (first seen < 3 days ago). */
+  newIds: string[];
   byPillar: Record<NovaPillarId, { total: number; visited: number; pct: number; name: string; shortName: string; accent: string }>;
 }
 
@@ -381,6 +388,118 @@ function saveExploration(state: ExplorationState): void {
   });
 }
 
+// ── Section "New" badge registry (3-day TTL or until seen/opened) ───────────
+
+function readNewBadgeMap(): Record<string, number> {
+  const raw = lsGet<Record<string, unknown> | null>(NEW_BADGE_KEY, null);
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [id, ts] of Object.entries(raw)) {
+    const n = typeof ts === 'number' ? ts : Number(ts);
+    if (typeof id === 'string' && id && Number.isFinite(n) && n >= 0) out[id] = Math.trunc(n);
+  }
+  return out;
+}
+
+function writeNewBadgeMap(map: Record<string, number>): void {
+  lsSet(NEW_BADGE_KEY, map);
+}
+
+function visitedModuleSet(exploration: ExplorationState, usage: ReturnType<typeof getUsageHistory>): Set<string> {
+  const visited = new Set<string>();
+  for (const id of Object.keys(exploration.discovered)) visited.add(id);
+  for (const [id, st] of Object.entries(usage.modules)) {
+    if (st && ((Number(st.visits) || 0) > 0 || (Number(st.seconds) || 0) > 0)) visited.add(id);
+  }
+  return visited;
+}
+
+/**
+ * Lazily registers when each still-unexplored section was first offered to the
+ * user. Newly added modules (missing from the stored map) start their 3-day
+ * window on first sight; visited modules are removed so they never reappear.
+ */
+export function getSectionFirstSeenMap(now = new Date()): Record<string, number> {
+  const exploration = getExplorationState();
+  const usage = getUsageHistory();
+  const visited = visitedModuleSet(exploration, usage);
+  const map = readNewBadgeMap();
+  const nowMs = now.getTime();
+  let changed = false;
+  for (const m of MODULES) {
+    if (IGNORE_MODS.has(m.id)) continue;
+    if (visited.has(m.id)) {
+      if (map[m.id] !== 0) { map[m.id] = 0; changed = true; }
+      continue;
+    }
+    if (map[m.id] === undefined) {
+      map[m.id] = nowMs;
+      changed = true;
+    }
+  }
+  for (const key of Object.keys(map)) {
+    if (key !== 'settings' && !moduleById(key)) { delete map[key]; changed = true; }
+  }
+  if (changed) writeNewBadgeMap(map);
+  return map;
+}
+
+/** Marks a section as seen (opened) so its "New" badge disappears immediately and never re-arms. */
+export function markSectionSeen(moduleId: string, now = new Date()): void {
+  if (!moduleId || IGNORE_MODS.has(moduleId)) return;
+  const map = readNewBadgeMap();
+  map[moduleId] = 0;
+  // Recompute expiring unvisited sections lazily so first-sight windows stay accurate.
+  const exploration = getExplorationState();
+  const usage = getUsageHistory();
+  const visited = visitedModuleSet(exploration, usage);
+  visited.add(moduleId);
+  for (const m of MODULES) {
+    if (IGNORE_MODS.has(m.id)) continue;
+    if (visited.has(m.id)) map[m.id] = 0;
+    else if (map[m.id] === undefined) map[m.id] = now.getTime();
+  }
+  writeNewBadgeMap(map);
+}
+
+/** Returns true while a section's "New" badge is active (unvisited and first seen < 3 days ago). */
+export function isSectionNew(moduleId: string, now = new Date()): boolean {
+  if (!moduleId || IGNORE_MODS.has(moduleId)) return false;
+  const exploration = getExplorationState();
+  if (exploration.discovered[moduleId]) return false;
+  const map = getSectionFirstSeenMap(now);
+  const first = map[moduleId];
+  if (typeof first !== 'number' || first <= 0) return false;
+  const age = now.getTime() - first;
+  return age >= 0 && age < NEW_BADGE_TTL_MS;
+}
+
+/** Lists currently "New" module ids allowed in the active content mode. */
+export function getFreshSectionIds(now = new Date(), mode: ContentMode = 'all', settings?: Partial<NovaSettings>): string[] {
+  const exploration = getExplorationState();
+  const visited = visitedModuleSet(exploration, getUsageHistory());
+  const map = getSectionFirstSeenMap(now);
+  const nowMs = now.getTime();
+  return MODULES
+    .filter(m => !IGNORE_MODS.has(m.id) && !visited.has(m.id) && isModuleAllowedInMode(m.id, mode, settings))
+    .filter(m => {
+      const first = map[m.id];
+      if (typeof first !== 'number' || first <= 0) return false;
+      const age = nowMs - first;
+      return age >= 0 && age < NEW_BADGE_TTL_MS;
+    })
+    .map(m => m.id);
+}
+
+/** Test/helper: forces a first-seen timestamp for a module. */
+export function seedSectionFirstSeen(moduleId: string, firstSeenMs: number): void {
+  if (!moduleId) return;
+  const map = readNewBadgeMap();
+  if (!Number.isFinite(firstSeenMs) || firstSeenMs <= 0) delete map[moduleId];
+  else map[moduleId] = Math.trunc(firstSeenMs);
+  writeNewBadgeMap(map);
+}
+
 function allowedModules(mode: ContentMode, settings?: Partial<NovaSettings>) {
   return MODULES.filter(m => !IGNORE_MODS.has(m.id) && isModuleAllowedInMode(m.id, mode, settings));
 }
@@ -424,6 +543,16 @@ export function getExplorationCoverage(mode: ContentMode = 'all', settings?: Par
       const info = pillarInfo(pillar);
       return { id: m.id, name: m.name, desc: m.desc, pillar, pillarName: info.shortName, accent: info.accent };
     });
+  const newMap = getSectionFirstSeenMap();
+  const nowMs = Date.now();
+  const newIds = unexplored
+    .filter(u => {
+      const first = newMap[u.id];
+      if (typeof first !== 'number' || first <= 0) return false;
+      const age = nowMs - first;
+      return age >= 0 && age < NEW_BADGE_TTL_MS;
+    })
+    .map(u => u.id);
   const total = allowed.length;
   const visitedCount = visitedAllowed.length;
   return {
@@ -431,6 +560,7 @@ export function getExplorationCoverage(mode: ContentMode = 'all', settings?: Par
     visitedCount,
     pct: total > 0 ? Math.round((visitedCount / total) * 100) : 0,
     unexplored,
+    newIds,
     byPillar,
   };
 }
@@ -453,7 +583,7 @@ function computeMission(mode: ContentMode, settings: Partial<NovaSettings> | und
       pillar,
       pillarName: info.name,
       accent: info.accent,
-      reason: `Cleared ${doneMod?.name ?? doneToday.moduleId} today — every corner of NOVA counts.`,
+      reason: brandText(`Cleared ${doneMod?.name ?? doneToday.moduleId} today — every corner of NOVA counts.`),
       xp: doneToday.xp || 15,
       completed: true,
       completedAt: doneToday.completedAt,
@@ -474,7 +604,7 @@ function computeMission(mode: ContentMode, settings: Partial<NovaSettings> | und
   const daySeed = Math.floor(Date.now() / 86400000);
   const picked = candidates.length > 0
     ? candidates[(((daySeed + shift) % candidates.length) + candidates.length) % candidates.length]
-    : { id: 'home', name: 'NOVA Home', desc: 'Explore your dashboard', group: 'System' };
+    : { id: 'home', name: brandText('NOVA Home'), desc: 'Explore your dashboard', group: 'System' };
   const pillar = modulePillar(picked.id);
   const info = pillarInfo(pillar);
   const existing = exploration.missions.find(m => m.day === today && m.moduleId === picked.id);
@@ -487,7 +617,7 @@ function computeMission(mode: ContentMode, settings: Partial<NovaSettings> | und
     pillar,
     pillarName: info.name,
     accent: info.accent,
-    reason: isNew ? `New part of ${info.name} — discover it in 2 minutes.` : 'Revisit a quiet corner of NOVA and keep everything warm.',
+    reason: isNew ? `New part of ${info.name} — discover it in 2 minutes.` : brandText('Revisit a quiet corner of NOVA and keep everything warm.'),
     xp: 15,
     completed: !!existing?.completedAt,
     completedAt: existing?.completedAt,
@@ -518,7 +648,7 @@ export function completeMissionIfMatching(moduleId: string, mode?: ContentMode, 
   exploration.totalMissions += 1;
   saveExploration(exploration);
   toast(`Discovery Mission complete · +${mission.xp} XP`, {
-    body: `You explored ${mission.name} (${mission.pillarName}). Every corner of NOVA now counts.`,
+    body: brandText(`You explored ${mission.name} (${mission.pillarName}). Every corner of NOVA now counts.`),
     moduleId,
     urgency: 'soft',
     mascot: 'excited',
@@ -555,7 +685,7 @@ export function noteModuleVisitForBrain(moduleId: string, now = new Date()): boo
       exploration.milestonesEarned = [...earned].sort((a, b) => a - b);
       saveExploration(exploration);
       toast(`Explorer Milestone · ${hit} sections`, {
-        body: 'You’re unlocking more of NOVA every day (+20 XP bonus)!',
+        body: brandText('You’re unlocking more of NOVA every day (+20 XP bonus)!'),
         moduleId: 'more',
         urgency: 'soft',
         mascot: 'excited',
@@ -637,7 +767,7 @@ export function getLearnedPatterns(now = new Date()): LearnedPatterns {
   };
   const persona = totalPartScore > 0
     ? personaMap[timeOfDay]
-    : { id: 'unmapped', label: 'Getting to know you', note: 'Open NOVA a few times and your rhythm appears here.' };
+    : { id: 'unmapped', label: 'Getting to know you', note: brandText('Open NOVA a few times and your rhythm appears here.') };
 
   const batterySamples = signals.battery.length > 0
     ? signals.battery
@@ -651,7 +781,7 @@ export function getLearnedPatterns(now = new Date()): LearnedPatterns {
     : 0;
   const lowBatteryOpens = batterySamples.filter(b => b.pct <= 26 && !b.charging).length;
 
-  let batteryInsight = 'Battery signals appear after NOVA sees your first device sample.';
+  let batteryInsight = brandText('Battery signals appear after NOVA sees your first device sample.');
   if (lastBattery) {
     if (lastBattery.charging) {
       batteryInsight = `Charging at ${lastBattery.pct}% — a longer focus block fits right now.`;

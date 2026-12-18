@@ -1,4 +1,5 @@
 import { moduleById, MODULES } from '@/modules/registry';
+import { brandText } from './brand';
 import { emitNovaEvent } from './events';
 
 /**
@@ -81,7 +82,7 @@ export const LINK_LOCATIONS: NovaAppLocation[] = [
   loc('careers', undefined, 'Career Explorer', 'Interest-matched career paths', 'Study'),
   // Tools
   loc('toolbox', 'device', 'Toolbox · Device Pulse', 'Battery, network and device diagnostics', 'Tools'),
-  loc('toolbox', 'links', 'Toolbox · Deep-Link Explorer', 'Every NOVA screen and its link', 'Tools'),
+  loc('toolbox', 'links', 'Toolbox · Deep-Link Explorer', brandText('Every NOVA screen and its link'), 'Tools'),
   loc('toolbox', 'share', 'Toolbox · Share & Clipboard', 'Native share sheet and clipboard tools', 'Tools'),
   loc('toolbox', 'notify', 'Toolbox · Notification Tester', 'Send a real alert to this phone', 'Tools'),
   loc('toolbox', 'haptic', 'Toolbox · Sensors & Haptics', 'Vibration, location and keep-awake checks', 'Tools'),
@@ -263,7 +264,7 @@ export function currentLocation(fallbackModule = 'home', fallbackTarget?: string
         module: parsed.module,
         target: parsed.target,
         label: moduleById(parsed.module)?.name ?? parsed.module,
-        hint: 'NOVA screen',
+        hint: brandText('NOVA screen'),
         group: 'System',
       };
     }

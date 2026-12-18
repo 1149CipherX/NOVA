@@ -6,6 +6,7 @@
 //   - No silent background tracking, analytics, or unrequested uploads
 // ═════════════════════════════════════════════════════════════════════════════
 import { useEffect, useState } from 'react';
+import { brandText } from './brand';
 import { isPrivateHostUrl } from './net';
 
 export const MAX_TEXT_RESPONSE_BYTES = 10 * 1024 * 1024;
@@ -44,7 +45,7 @@ export const NET_PROVIDERS: Record<NetProviderId, NetProviderMeta> = {
     id: 'open-meteo',
     label: 'Open-Meteo Weather & Geocoding',
     host: 'api.open-meteo.com / geocoding-api.open-meteo.com',
-    dataSent: 'City query or temporary GPS latitude/longitude (not stored remotely by NOVA).',
+    dataSent: brandText('City query or temporary GPS latitude/longitude (not stored remotely by NOVA).'),
     purpose: 'Current weather & daily high/low forecast in World Desk.',
   },
   'rss2json-news': {
@@ -108,7 +109,7 @@ export const NET_PROVIDERS: Record<NetProviderId, NetProviderMeta> = {
     label: 'Arroxy Configured Media / Extraction Endpoint',
     host: 'User-configured extractor or direct media host',
     dataSent: 'Only the pasted URL and format preference when you tap In-App Download.',
-    purpose: 'Attempts in-app audio/video stream resolution or direct media download into NOVA.',
+    purpose: brandText('Attempts in-app audio/video stream resolution or direct media download into NOVA.'),
   },
 };
 

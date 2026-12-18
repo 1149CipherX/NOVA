@@ -6,6 +6,7 @@ import { cn } from '@/utils/cn';
 import { copyAppLink, novaLocations, openAppLink } from '@/lib/appLinks';
 import { detectAndroidCapabilities, getNativeBatteryInfo, getNativeDeviceInfo, getNativeNetworkStatus, nativeShareText, triggerNativeHaptic } from '@/lib/androidBridge';
 import { showWebOrSwNotification } from '@/lib/reminders';
+import { useBrand } from '@/lib/brand';
 
 /* ================= Utility Toolbox ================= */
 function Out({ value, label }: { value: string; label?: string }) {
@@ -39,7 +40,8 @@ function ToolPassword() {
   return <div><Slider label="Length" value={len} min={8} max={48} onChange={setLen} /><div className="my-2 flex items-center justify-between"><span className="text-[11px]">Include symbols</span><Toggle checked={symbols} onChange={setSymbols} label="Include symbols" /></div><Btn variant="grad" onClick={gen}>Regenerate</Btn><Out value={v} label={`${len} chars · crypto.getRandomValues`} /></div>;
 }
 function ToolB64() {
-  const [t, setT] = useState('NOVA ✦ offline');
+  const b = useBrand();
+  const [t, setT] = useState(() => b('NOVA ✦ offline'));
   const [mode, setMode] = useState<'enc' | 'dec'>('enc');
   let out = '';
   try { out = mode === 'enc' ? btoa(unescape(encodeURIComponent(t))) : decodeURIComponent(escape(atob(t.trim()))); } catch { out = '⚠ invalid base64 input'; }
@@ -53,7 +55,8 @@ function ToolUrl() {
   return <div><ModeTabs mode={mode} setMode={setMode} a="Encode" b="Decode" /><textarea value={t} onChange={e => setT(e.target.value)} rows={2} className="field" aria-label="URL input" /><Out value={out} /></div>;
 }
 function ToolHex() {
-  const [t, setT] = useState('NOVA');
+  const b = useBrand();
+  const [t, setT] = useState(() => b('NOVA'));
   const [mode, setMode] = useState<'enc' | 'dec'>('enc');
   let out = '';
   try {
@@ -335,6 +338,7 @@ function DeepLinkExplorer() {
 }
 
 function DevicePulse() {
+  const b = useBrand();
   const caps = detectAndroidCapabilities();
   const [battery, setBattery] = useState<{ levelPct: number; charging: boolean } | null>(null);
   const [network, setNetwork] = useState<{ connected: boolean; connectionType: string } | null>(null);
@@ -347,7 +351,7 @@ function DevicePulse() {
     return () => { alive = false; };
   }, []);
   const rows: [string, string][] = [
-    ['Runtime', caps.hasCapacitor ? 'Capacitor Android app' : caps.hasAppMint ? 'AppMint Android app' : caps.hasWebToApk ? 'WebToApk hybrid app' : caps.isAndroidWebView ? 'NOVA Android app' : 'Desktop / mobile app'],
+    ['Runtime', caps.hasCapacitor ? 'Capacitor Android app' : caps.hasAppMint ? 'AppMint Android app' : caps.hasWebToApk ? 'WebToApk hybrid app' : caps.isAndroidWebView ? b('NOVA Android app') : 'Desktop / mobile app'],
     ['Device', device?.model ? `${device.manufacturer ? `${device.manufacturer} ` : ''}${device.model}${device.osVersion ? ` · Android ${device.osVersion}` : ''}` : 'Native bridge not detected'],
     ['Battery', battery ? `${battery.levelPct}%${battery.charging ? ' · charging' : ''}` : 'Unavailable'],
     ['Network', network ? `${network.connected ? 'Online' : 'Offline'}${network.connectionType ? ` · ${network.connectionType}` : ''}` : (typeof navigator !== 'undefined' && navigator.onLine ? 'Online (browser signal)' : 'Offline')],
@@ -369,12 +373,13 @@ function DevicePulse() {
 }
 
 function ShareClipboard() {
-  const [text, setText] = useState('NOVA · every screen has a link. Open Media Player → Recaps.');
+  const b = useBrand();
+  const [text, setText] = useState(() => b('NOVA · every screen has a link. Open Media Player → Recaps.'));
   return (
     <div>
       <textarea value={text} onChange={e => setText(e.target.value)} rows={4} className="field mb-2" aria-label="Text to share" />
       <div className="flex gap-1.5">
-        <Btn small variant="grad" className="flex-1" onClick={() => { void nativeShareText({ title: 'NOVA', text }).then(r => toast(r === 'failed' ? 'Share cancelled' : 'Shared')); }}>Share</Btn>
+        <Btn small variant="grad" className="flex-1" onClick={() => { void nativeShareText({ title: b('NOVA'), text }).then(r => toast(r === 'failed' ? 'Share cancelled' : 'Shared')); }}>Share</Btn>
         <Btn small className="flex-1" onClick={() => { void copyText(text); toast('Copied'); }}><Copy size={12} /> Copy</Btn>
       </div>
       <p className="mt-2 text-[9px] leading-relaxed text-[var(--muted)]">Uses the Android share sheet when the APK exposes it, otherwise the system Web Share API and clipboard.</p>
@@ -383,7 +388,8 @@ function ShareClipboard() {
 }
 
 function NotificationTester() {
-  const [title, setTitle] = useState('NOVA test alert');
+  const b = useBrand();
+  const [title, setTitle] = useState(() => b('NOVA test alert'));
   const [body, setBody] = useState('Tap to open Media Player → Recaps.');
   return (
     <div>
@@ -392,7 +398,7 @@ function NotificationTester() {
       <div className="flex gap-1.5">
         <Btn small variant="grad" className="flex-1" onClick={async () => {
           try { if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); } catch { /* WebView */ }
-          showWebOrSwNotification(title || 'NOVA test alert', body || 'Tap to open.', 'nova-toolbox-test', 'media', 'recaps');
+          showWebOrSwNotification(title || b('NOVA test alert'), body || 'Tap to open.', 'nova-toolbox-test', 'media', 'recaps');
           toast('Test notification posted', { body: 'Tapping it opens Media Player → Recaps.' });
         }}>Send deep-linked alert</Btn>
         <Btn small className="flex-1" onClick={() => openAppLink('settings', 'reminders')}>Notification settings</Btn>
@@ -433,6 +439,7 @@ function ToolboxHub({ hub }: { hub: HubId }) {
 }
 
 export function Toolbox({ onBack, target }: ModuleProps) {
+  const b = useBrand();
   const hub = target && (HUB_IDS as string[]).includes(target) ? (target as HubId) : null;
   const [sel, setSel] = useState<string | null>(target && TOOLS.some(t => t.id === target) ? target : null);
   const [q, setQ] = useState('');
@@ -440,7 +447,7 @@ export function Toolbox({ onBack, target }: ModuleProps) {
   const tool = TOOLS.find(t => t.id === sel);
   if (hub) {
     return (
-      <ModuleShell title={HUB_META[hub].title} sub={HUB_META[hub].sub} onBack={onBack} icon={<Wrench size={17} />}>
+      <ModuleShell title={HUB_META[hub].title} sub={b(HUB_META[hub].sub)} onBack={onBack} icon={<Wrench size={17} />}>
         <ToolboxHub hub={hub} />
         <div className="mt-3 flex flex-wrap gap-1.5">
           {HUB_IDS.filter(h => h !== hub).map(h => (
@@ -464,7 +471,7 @@ export function Toolbox({ onBack, target }: ModuleProps) {
         {HUB_IDS.map(h => (
           <button key={h} type="button" onClick={() => openAppLink('toolbox', h)} className="bento bento-tile p-2.5 text-left">
             <p className="text-[10.5px] font-semibold">{HUB_META[h].title}</p>
-            <p className="text-[8px] uppercase tracking-wider text-[var(--muted)]">{HUB_META[h].sub}</p>
+            <p className="text-[8px] uppercase tracking-wider text-[var(--muted)]">{b(HUB_META[h].sub)}</p>
           </button>
         ))}
       </div>

@@ -16,11 +16,12 @@ import { checkExamLifecycleAlerts } from '@/lib/examModes';
 import { bootLiveEarth, bootWorldDesk } from '@/lib/online';
 import { hideNativeSplash, registerNativeBackButtonBridge, registerNativeLifecycleBridge, setKeepAwakeNative, setPrivacyScreenNative, syncNativeSystemBars } from '@/lib/androidBridge';
 import { markModuleVisit, recordModuleSeconds } from '@/lib/usageTracker';
-import { noteModuleVisitForBrain, recordAppOpen, recordBatterySample, recordSessionEnd } from '@/lib/activityBrain';
+import { getSectionFirstSeenMap, markSectionSeen, noteModuleVisitForBrain, recordAppOpen, recordBatterySample, recordSessionEnd } from '@/lib/activityBrain';
 import { trackModuleInterest } from '@/lib/interestEngine';
 import { emitMascotEvent } from '@/lib/mascotEngine';
 import { syncDynamicAppIcon } from '@/lib/dailyCurator';
-import { rotateLauncherIconOnLaunch } from '@/lib/launcherIcon';
+import { registerLauncherIconEvents, syncLauncherIconOnBoot } from '@/lib/launcherIcon';
+import { brandText } from '@/lib/brand';
 import { isNovaModuleTarget, onNovaEvent } from '@/lib/events';
 import { parseAppLink } from '@/lib/appLinks';
 import { PURPOSE_CHANGED_EVENT } from '@/lib/purposeVault';
@@ -111,7 +112,7 @@ class ErrorBoundary extends Component<
       <div className="anim-fade mx-3 mt-4 rounded-2xl border border-[color-mix(in_srgb,var(--bad)_40%,transparent)] bg-[color-mix(in_srgb,var(--bad)_8%,transparent)] p-5 text-center">
         <p className="text-[15px] font-bold">This {this.props.label ?? 'part'} hit a snag</p>
         <p className="mx-auto mt-1 max-w-[300px] break-words text-[10.5px] leading-relaxed text-[var(--muted)]">
-          {msg}. Your saved NOVA progress is safe — choose where to go next:
+          {msg}. Your saved {brandText('NOVA')} progress is safe — choose where to go next:
         </p>
         <div className="mt-3 flex flex-wrap justify-center gap-2">
           {this.props.onRetry && (
@@ -352,8 +353,10 @@ export default function App() {
     // Activity brain: record the app open at boot and mirror every battery sample
     // published by the reminder/event-trigger monitors (native + Battery Status API).
     try { recordAppOpen('boot'); } catch { /* activity learning optional */ }
-    // Advance the 16-emotion launcher icon once per cold app launch (native APK aliases).
-    try { rotateLauncherIconOnLaunch(); } catch { /* launcher rotation optional */ }
+    // Re-apply the stored launcher icon on boot (default: existing upright ic_nova).
+    // Launching the app NEVER rotates/cycles the icon; changes happen only on events.
+    try { syncLauncherIconOnBoot(); } catch { /* launcher sync optional */ }
+    const offLauncherEvents = registerLauncherIconEvents();
     const onBatterySample = (e: Event) => {
       const d = (e as CustomEvent).detail as { levelPct?: number | null; charging?: boolean | null } | undefined;
       if (d && typeof d.levelPct === 'number' && d.levelPct >= 0 && d.levelPct <= 100) {
@@ -365,6 +368,7 @@ export default function App() {
     window.addEventListener('nova:local-media-play', onMediaPlay);
     // Defer non-critical background startup work until after initial paint
     const deferBg = () => {
+      try { getSectionFirstSeenMap(); } catch { /* 3-day new-badge window seed optional */ }
       try { hydrateReminderEngine(); } catch { /* engine optional */ }
       try { checkExamLifecycleAlerts(true); } catch { /* optional */ }
       const cfg = getSettings();
@@ -461,6 +465,7 @@ export default function App() {
       window.removeEventListener('nova:battery', onBatterySample);
       window.removeEventListener('nova:local-media-play', onMediaPlay);
       window.removeEventListener(PURPOSE_CHANGED_EVENT, onPurposeChanged);
+      offLauncherEvents();
       offCapBack();
       offOpen();
     };
@@ -549,6 +554,7 @@ export default function App() {
     if (!routeAllowed) return;
     // Evaluate discovery mission before markModuleVisit marks the module visited in usageTracker.
     try { noteModuleVisitForBrain(route.id); } catch { /* exploration learning optional */ }
+    try { markSectionSeen(route.id); } catch { /* section "New" badge optional */ }
     try { trackModuleInterest(route.id); } catch { /* interest tracking optional */ }
     try { syncDynamicAppIcon(new Date(), route.id); } catch { /* dynamic icon sync optional */ }
     markModuleVisit(route.id);

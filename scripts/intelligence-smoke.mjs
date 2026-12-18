@@ -31,6 +31,7 @@ try {
   fs.writeFileSync(path.join(tmp, 'modules', 'registry.js'), 'exports.isModuleAllowedInMode = () => true; exports.moduleById = (id) => ({ id, name: id.toUpperCase() });');
   fs.writeFileSync(path.join(tmp, 'lib', 'androidBridge.js'), 'exports.triggerNativeHaptic = () => {};');
   fs.writeFileSync(path.join(tmp, 'utils', 'cn.js'), 'exports.cn = (...a) => a.filter(Boolean).join(" ");');
+  fs.writeFileSync(path.join(tmp, 'lib', 'brand.js'), 'exports.brandText = (s) => s; exports.getAppTitle = () => "NOVA";');
   // Transpile libs
   for (const name of ['utils', 'storage', 'srs', 'interestEngine', 'usageTracker', 'studyIntelligence']) {
     let code = fs.readFileSync(path.join(root, 'src', 'lib', `${name}.ts`), 'utf8')

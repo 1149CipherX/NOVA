@@ -7,9 +7,11 @@ import { ROUND, buildRound, sanitizeHistory, type NexusQ } from '@/lib/nexusQuiz
 import type { SrsCard } from '@/lib/srs';
 import { addXp } from '@/lib/xp';
 import { toast, uid } from '@/lib/utils';
+import { useBrand } from '@/lib/brand';
 import { cn } from '@/utils/cn';
 
 export default function NexusGauntlet({ onBack }: ModuleProps) {
+  const b = useBrand();
   const [seed, setSeed] = useState(() => Date.now() >>> 0);
   const questions = useMemo(() => buildRound(seed), [seed]);
   const [rawHistory, setHistory] = useLocalState<unknown>('nova_nexus_history', { best: 0, rounds: 0, last: 0 });
@@ -108,7 +110,7 @@ export default function NexusGauntlet({ onBack }: ModuleProps) {
   return (
     <ModuleShell
       title="Nexus Gauntlet"
-      sub={`Experimental · ${questions.length} questions across every NOVA section`}
+      sub={`Experimental · ${questions.length} questions across every ${b('NOVA')} section`}
       onBack={onBack}
       icon={<Sparkles size={17} />}
       right={<Chip tone="accent">Beta</Chip>}

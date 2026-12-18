@@ -2,6 +2,7 @@ import { createStore, get, set, del, clear, entries } from 'idb-keyval';
 import { Pause, Play, RotateCcw, SkipBack, SkipForward, X, Video, Music2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { lsGet, lsRemove, lsSet } from './storage';
+import { brandText, getAppTitle } from './brand';
 import { uid, fmtClock, toast } from './utils';
 import { dismissPostedNotifications } from './notifications';
 import {
@@ -337,7 +338,7 @@ export function getMediaRecap(period: RecapPeriod = 'week', now = Date.now()): M
 export function buildMediaRecapText(period: RecapPeriod = 'week'): string {
   const recap = getMediaRecap(period);
   const lines = [
-    `NOVA Media Recap · ${recap.label}`,
+    brandText(`NOVA Media Recap · ${recap.label}`),
     `Listening: ${fmtClock(recap.totalSeconds)} · ${recap.totalPlays} play${recap.totalPlays === 1 ? '' : 's'} · ${recap.uniqueTracks} track${recap.uniqueTracks === 1 ? '' : 's'}`,
     recap.changePct !== null ? `vs previous period: ${recap.changePct >= 0 ? '+' : ''}${recap.changePct}%` : 'First listening period with data',
   ];
@@ -400,7 +401,7 @@ export function getDefaultPngArtworkUrl(): string {
 export function createVideoFallbackPoster(title: string): string {
   const safe = (title || 'Offline Video').slice(0, 34).replace(/[<>&"']/g, ' ');
   return `data:image/svg+xml;utf8,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1024"/><stop offset="0.55" stop-color="#1b1540"/><stop offset="1" stop-color="#0b2838"/></linearGradient></defs><rect width="320" height="180" fill="url(#bg)"/><circle cx="160" cy="78" r="30" fill="#8b5cf6" fill-opacity="0.28" stroke="#22d3ee" stroke-opacity="0.7" stroke-width="2"/><polygon points="152,65 152,91 175,78" fill="#ffffff"/><text x="160" y="138" text-anchor="middle" font-size="13" font-weight="700" font-family="system-ui,sans-serif" fill="#e2e8f0">${safe}</text><text x="160" y="156" text-anchor="middle" font-size="10" font-family="system-ui,sans-serif" fill="#22d3ee">NOVA OFFLINE VIDEO</text></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1024"/><stop offset="0.55" stop-color="#1b1540"/><stop offset="1" stop-color="#0b2838"/></linearGradient></defs><rect width="320" height="180" fill="url(#bg)"/><circle cx="160" cy="78" r="30" fill="#8b5cf6" fill-opacity="0.28" stroke="#22d3ee" stroke-opacity="0.7" stroke-width="2"/><polygon points="152,65 152,91 175,78" fill="#ffffff"/><text x="160" y="138" text-anchor="middle" font-size="13" font-weight="700" font-family="system-ui,sans-serif" fill="#e2e8f0">${safe}</text><text x="160" y="156" text-anchor="middle" font-size="10" font-family="system-ui,sans-serif" fill="#22d3ee">${getAppTitle().toUpperCase()} OFFLINE VIDEO</text></svg>`,
   )}`;
 }
 
@@ -922,7 +923,7 @@ export async function addMediaBlobToLibrary(
   categoryChoice: 'auto' | TrackCategory = 'auto',
   playlistName?: string,
 ): Promise<TrackMeta> {
-  const cleanName = filename.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'NOVA Downloaded Media';
+  const cleanName = filename.replace(/[\\/:*?"<>|]+/g, ' ').trim() || brandText('NOVA Downloaded Media');
   const kind: 'audio' | 'video' = forceKind ?? (blob.type.startsWith('video/') || /\.(mp4|webm|mkv|mov)$/i.test(cleanName) ? 'video' : 'audio');
   const category: TrackCategory = categoryChoice === 'auto' ? inferTrackCategory(cleanName, kind) : categoryChoice;
   const file = new File([blob], cleanName, { type: blob.type || (kind === 'video' ? 'video/mp4' : 'audio/mpeg') });
@@ -1430,7 +1431,7 @@ function registerGlasiarMediaReceiver(): void {
 
 /** Registers MediaSession hardware/notification-shade playback controls and native bridge hooks for active audio or video. */
 export function syncMediaSessionControls(opts: NotificationMediaOptions): void {
-  const { playing, title, subtitle = 'NOVA Offline Player', kind, artworkUrl, position = 0, duration = 0, rate = 1 } = opts;
+  const { playing, title, subtitle = brandText('NOVA Offline Player'), kind, artworkUrl, position = 0, duration = 0, rate = 1 } = opts;
   activeNotificationHandlers = {
     onPlay: opts.onPlay,
     onPause: opts.onPause,
@@ -1454,7 +1455,7 @@ export function syncMediaSessionControls(opts: NotificationMediaOptions): void {
         ms.metadata = new MediaMetadata({
           title,
           artist: subtitle,
-          album: kind === 'video' ? 'NOVA Video Player' : 'NOVA Audio Player',
+          album: kind === 'video' ? brandText('NOVA Video Player') : brandText('NOVA Audio Player'),
           artwork: [
             { src: artSrc, sizes: '320x180', type: artType },
             { src: artSrc, sizes: '192x192', type: artType },
@@ -1635,7 +1636,7 @@ class MediaEngine {
     syncMediaSessionControls({
       playing: this.playing,
       title: meta.name,
-      subtitle: `${meta.playlist ? `${meta.playlist} · ` : ''}${meta.kind === 'video' ? 'Video' : 'Audio'} · NOVA Media Player`,
+      subtitle: brandText(`${meta.playlist ? `${meta.playlist} · ` : ''}${meta.kind === 'video' ? 'Video' : 'Audio'} · NOVA Media Player`),
       kind: meta.kind,
       artworkUrl: thumb,
       position: this.time,

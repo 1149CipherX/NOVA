@@ -3,6 +3,15 @@
 
 export const NOVA_SCHEMA_VERSION = 4;
 
+/** Replaces the standalone NOVA brand token in user-facing storage copy with the editable app name. */
+function brandCopy(text: string): string {
+  try {
+    const title = getStudioPrefs().appTitle?.trim();
+    if (!title || title === 'NOVA') return text;
+    return text.replace(/\bNOVA\b/g, title);
+  } catch { return text; }
+}
+
 // ── STORAGE KEY REGISTRY ─────────────────────────────────────────────────────
 // Every persistent key starts with nova_. When a new feature needs a key:
 //   1. Add it here (keeps backup/restore + the Settings storage table aware).
@@ -48,6 +57,8 @@ export const ALL_LS_KEYS = [
   'nova_activity_signals', 'nova_exploration', 'nova_streak_guard',
   // User-centered daily pillar time plan & 7/day notification budget counter
   'nova_user_plan', 'nova_notif_daily_counts', 'nova_launcher_icon_idx',
+  // Section "New" badge first-seen/seen registry (expires after 3 days or once opened)
+  'nova_new_badges',
 ] as const;
 
 export type IdbLifecycleState = 'healthy' | 'degraded' | 'blocked' | 'quota-exceeded' | 'unavailable';
@@ -447,7 +458,7 @@ export function lsSet<T>(key: string, value: T): void {
         window.dispatchEvent(new CustomEvent('nova:toast', {
           detail: {
             title: 'Device storage is full',
-            body: 'NOVA kept this change in memory & IndexedDB where active. Export a backup, then clear old media in Settings.',
+            body: brandCopy('NOVA kept this change in memory & IndexedDB where active. Export a backup, then clear old media in Settings.'),
             urgency: 'hard',
           },
         }));
@@ -1366,17 +1377,17 @@ export function importBackup(json: string): { ok: boolean; restored: number; err
   catch { return { ok: false, restored: 0, error: 'Could not parse the file as JSON.' }; }
 
   if (!parsed || typeof parsed !== 'object' || parsed.app !== 'NOVA') {
-    return { ok: false, restored: 0, error: 'Not a valid NOVA backup file.' };
+    return { ok: false, restored: 0, error: brandCopy('Not a valid NOVA backup file.') };
   }
   if (parsed.encrypted) {
     return { ok: false, restored: 0, error: 'This backup is encrypted with AES-256-GCM — enter your passphrase to decrypt and authenticate it.' };
   }
   if (!parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
-    return { ok: false, restored: 0, error: 'Not a valid NOVA backup file.' };
+    return { ok: false, restored: 0, error: brandCopy('Not a valid NOVA backup file.') };
   }
   const schema = parsed.schema ?? 4;
   if (!Number.isInteger(schema) || schema < 1 || schema > NOVA_SCHEMA_VERSION) {
-    return { ok: false, restored: 0, error: 'This backup uses an unsupported NOVA schema version.' };
+    return { ok: false, restored: 0, error: brandCopy('This backup uses an unsupported NOVA schema version.') };
   }
   if (!parsed.exportedAt || typeof parsed.integrity !== 'string' || !parsed.integrity.trim()) {
     return { ok: false, restored: 0, error: 'Integrity checksum required — backup checksum is missing.' };
@@ -1399,7 +1410,7 @@ export function importBackup(json: string): { ok: boolean; restored: number; err
   const entries = Object.entries(dataRecord);
   if (entries.length === 0) return { ok: false, restored: 0, error: 'The backup contains no data to restore.' };
   if (entries.some(([key]) => !NOVA_KEY_PATTERN.test(key))) {
-    return { ok: false, restored: 0, error: 'The backup contains an invalid or non-NOVA storage key.' };
+    return { ok: false, restored: 0, error: brandCopy('The backup contains an invalid or non-NOVA storage key.') };
   }
   if (entries.some(([key]) => BACKUP_EXCLUDED_KEYS.has(key))) {
     return { ok: false, restored: 0, error: 'Backups containing external web caches are blocked for security.' };
@@ -1442,7 +1453,7 @@ export function importBackup(json: string): { ok: boolean; restored: number; err
   try {
     for (const [key] of staged) before.set(key, memoryMode ? (mem.get(key) ?? null) : localStorage.getItem(key));
   } catch {
-    return { ok: false, restored: 0, error: 'NOVA could not inspect existing storage before restoring. No data was changed.' };
+    return { ok: false, restored: 0, error: brandCopy('NOVA could not inspect existing storage before restoring. No data was changed.') };
   }
 
   const written: string[] = [];
@@ -1678,7 +1689,7 @@ export async function inspectBackup(json: string, passphrase?: string): Promise<
   let peek: { app?: string; encrypted?: boolean; schema?: number; salt?: string; iv?: string; cipher?: string };
   try { peek = JSON.parse(json) as typeof peek; }
   catch { return { ok: false, encrypted: false, schema: 0, keyCount: 0, hasAvatar: false, error: 'Could not parse the file as JSON.' }; }
-  if (!peek || peek.app !== 'NOVA') return { ok: false, encrypted: false, schema: 0, keyCount: 0, hasAvatar: false, error: 'Not a valid NOVA backup file.' };
+  if (!peek || peek.app !== 'NOVA') return { ok: false, encrypted: false, schema: 0, keyCount: 0, hasAvatar: false, error: brandCopy('Not a valid NOVA backup file.') };
   let plainJson = json;
   if (peek.encrypted) {
     const pass = passphrase?.trim();
@@ -1707,7 +1718,7 @@ export async function inspectBackup(json: string, passphrase?: string): Promise<
   }
   const schema = parsed.schema ?? 4;
   if (!Number.isInteger(schema) || schema < 1 || schema > NOVA_SCHEMA_VERSION) {
-    return { ok: false, encrypted: !!peek.encrypted, schema, keyCount: 0, hasAvatar: false, error: 'Unsupported NOVA schema version.' };
+    return { ok: false, encrypted: !!peek.encrypted, schema, keyCount: 0, hasAvatar: false, error: brandCopy('Unsupported NOVA schema version.') };
   }
   if (!parsed.exportedAt || typeof parsed.integrity !== 'string' || parsed.integrity !== computeBackupTag(schema, parsed.exportedAt, JSON.stringify(parsed.data))) {
     return { ok: false, encrypted: !!peek.encrypted, schema, keyCount: 0, hasAvatar: false, error: 'Backup integrity checksum verification failed.' };
@@ -1800,7 +1811,7 @@ export async function importSecureBackup(json: string, passphrase?: string): Pro
   let peek: { app?: string; encrypted?: boolean; salt?: string; iv?: string; cipher?: string };
   try { peek = JSON.parse(json) as typeof peek; }
   catch { return { ok: false, restored: 0, error: 'Could not parse the file as JSON.' }; }
-  if (!peek || peek.app !== 'NOVA') return { ok: false, restored: 0, error: 'Not a valid NOVA backup file.' };
+  if (!peek || peek.app !== 'NOVA') return { ok: false, restored: 0, error: brandCopy('Not a valid NOVA backup file.') };
 
   let plainJson = json;
   if (peek.encrypted) {
@@ -2038,6 +2049,8 @@ export interface StudioPrefs {
   appTitle: string;
 }
 
+export const APP_TITLE_MAX_LEN = 5;
+
 export const DEFAULT_STUDIO_PREFS: StudioPrefs = {
   accent: '#8b5cf6',
   accent2: '#22d3ee',
@@ -2045,7 +2058,7 @@ export const DEFAULT_STUDIO_PREFS: StudioPrefs = {
   surface: '#111722',
   density: 'comfortable',
   radius: 18,
-  appTitle: 'Nova',
+  appTitle: 'NOVA',
 };
 
 const safeStudioHex = (v: unknown, fb: string): string =>
@@ -2067,7 +2080,7 @@ export function sanitizeStudioPrefs(raw: Partial<StudioPrefs> | null | undefined
     ? Math.min(30, Math.max(8, Math.round(p.radius)))
     : DEFAULT_STUDIO_PREFS.radius;
   const title = typeof p.appTitle === 'string'
-    ? p.appTitle.replace(/<[^>]*>/g, '').slice(0, 32).trim()
+    ? p.appTitle.replace(/<[^>]*>/g, '').trim().slice(0, APP_TITLE_MAX_LEN).trim()
     : '';
   return {
     accent: safeStudioHex(p.accent, DEFAULT_STUDIO_PREFS.accent),
@@ -2116,6 +2129,19 @@ export function applyStudioPrefs(prefs: StudioPrefs, themeId?: string): void {
   }
   try {
     document.title = `${clean.appTitle} ✦ - Offline study super-app`;
+    if (d.dataset) d.dataset.appTitle = clean.appTitle;
+    const brandMeta = (selector: string, attr: 'content') => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (!el) return;
+      const current = el.getAttribute(attr) ?? '';
+      if (!el.dataset.originalBrand) el.dataset.originalBrand = current;
+      el.setAttribute(attr, clean.appTitle === 'NOVA' ? el.dataset.originalBrand : el.dataset.originalBrand.replace(/\bNOVA\b/g, clean.appTitle));
+    };
+    brandMeta('meta[name="description"]', 'content');
+    brandMeta('meta[property="og:title"]', 'content');
+    brandMeta('meta[name="twitter:title"]', 'content');
+    const bootH1 = document.querySelector<HTMLHeadingElement>('#boot h1');
+    if (bootH1) bootH1.textContent = `${clean.appTitle} ✦`;
   } catch {
     /* document.title optional in restricted environments */
   }
@@ -2125,6 +2151,15 @@ export function saveStudioPrefs(patchOrFull: Partial<StudioPrefs>): StudioPrefs 
   const clean = sanitizeStudioPrefs({ ...getStudioPrefs(), ...patchOrFull });
   lsSet('nova_studio_prefs', clean);
   applySettings(getSettings());
+  try {
+    const w = window as unknown as {
+      NovaNative?: { setAppName?: (name: string) => void; setLauncherLabel?: (name: string) => void };
+      Android?: { setAppName?: (name: string) => void };
+    };
+    w.NovaNative?.setAppName?.(clean.appTitle);
+    w.NovaNative?.setLauncherLabel?.(clean.appTitle);
+    w.Android?.setAppName?.(clean.appTitle);
+  } catch { /* native label hook optional */ }
   window.dispatchEvent(new CustomEvent('nova:settings'));
   return clean;
 }

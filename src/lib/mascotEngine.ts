@@ -31,6 +31,7 @@ import e24 from '@/assets/emotes/emote-24-relaxed.webp';
 import e25 from '@/assets/emotes/emote-25-smug.webp';
 
 import { getSettings, lsGet } from './storage';
+import { brandText } from './brand';
 import { getStreak, getTotalXp, levelOf, todayXp } from './xp';
 import { previewProactiveStreakGuard, type StreakGuardianReport } from './novaEngine';
 import { dayPartFor, getActivitySignals, getLearnedPatterns, type DayPart, type LearnedPatterns } from './activityBrain';
@@ -232,7 +233,7 @@ export function getMascotLine(emotion: MascotEmotion, ctx: MascotContext = {}): 
   switch (id) {
     case 'affectionate':
       return ctx.isFirstRun
-        ? 'Hey! I’m NOVA — I’ll learn your rhythm, challenge you daily, and guard your streak.'
+        ? brandText('Hey! I’m NOVA — I’ll learn your rhythm, challenge you daily, and guard your streak.')
         : `Good to see you${who ? `, ${who}` : ''}! Ready for today’s first win?`;
     case 'love':
       return ctx.missionDone && ctx.missionName
@@ -271,7 +272,7 @@ export function getMascotLine(emotion: MascotEmotion, ctx: MascotContext = {}): 
         ? 'Streak Shield saved yesterday — now earn XP today to seal the deal!'
         : 'Push a little harder today — 2 focused minutes beats an hour of scrolling.';
     case 'smug':
-      return 'Think you can outscore my Beat-NOVA challenge today? Show me 😏';
+      return brandText('Think you can outscore my Beat-NOVA challenge today? Show me 😏');
     case 'playful':
       return 'Psst — pick a new section and race the timer for bonus XP 😉';
     case 'shy':
@@ -434,7 +435,7 @@ const SECTION_PERSONALITIES: Record<string, { emotion: EmoteId; lines: string[];
   mapvault: { emotion: 'thinking', lines: ['Drop offline pins, bearings & coordinates anywhere.'], challenge: 'Check 1 bearing' },
   links: { emotion: 'cool', lines: ['Verified official portals only — zero guesswork.'], challenge: 'Open 1 verified resource' },
   toolbox: { emotion: 'deep_thinking', lines: ['29 crisp offline tools right in your pocket.'], challenge: 'Try a new utility' },
-  customize: { emotion: 'love', lines: ['Tune NOVA’s colors, radius & custom study packs your way!'], challenge: 'Personalize 1 accent' },
+  customize: { emotion: 'love', lines: [brandText('Tune NOVA’s colors, radius & custom study packs your way!')], challenge: 'Personalize 1 accent' },
   system: { emotion: 'cool', lines: ['Focus timer, habits & your learned Activity Brain live here.'], challenge: 'Check your Activity Brain' },
   settings: { emotion: 'cool', lines: ['Encrypted backups, App Lock, 47 experiments & full control.'], challenge: 'Keep a verified backup' },
 };

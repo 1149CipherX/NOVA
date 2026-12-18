@@ -10,6 +10,7 @@ import { Btn, Slider, Toggle, useLocalState } from '@/components/ui';
 import { cn } from '@/utils/cn';
 import { toast } from '@/lib/utils';
 import { NovaMascot } from '@/components/NovaMascot';
+import { useBrand } from '@/lib/brand';
 
 const INTRO_SLIDES: { id: string; emotion: MascotEmotion; title: string; copy: string }[] = [
   {
@@ -50,6 +51,7 @@ export function OnboardingCard({
   onDone: () => void;
   onNavigate: (id: string, target?: string) => void;
 }) {
+  const b = useBrand();
   const [settings, setSettings] = useState(getSettings);
   const [name, setName] = useState(() => (settings.name === 'Student' ? '' : settings.name));
   const [bio, setBio] = useState(settings.bio || 'HSSC-II · FBISE ICS');
@@ -165,11 +167,11 @@ export function OnboardingCard({
           />
           <div>
             <p className="micro text-[var(--accent-2)]">
-              {hasExistingProfile ? 'Restore Existing Profile' : `New to NOVA · Step ${step} of 3`}
+              {hasExistingProfile ? 'Restore Existing Profile' : `${b('New to NOVA')} · Step ${step} of 3`}
             </p>
             <h2 className="text-[14px] font-bold leading-tight">
               {hasExistingProfile
-                ? 'Import your NOVA backup'
+                ? b('Import your NOVA backup')
                 : step === 1
                   ? 'Set up your profile & photo'
                   : step === 2
@@ -177,7 +179,7 @@ export function OnboardingCard({
                     : 'Interests, theme & device lock'}
             </h2>
             <p className="text-[9.5px] leading-snug text-[var(--muted)]">
-              Hi, I’m NOVA — I learn your rhythm, shift with your interests &amp; keep your streak alive.
+              {b('Hi, I’m NOVA — I learn your rhythm, shift with your interests & keep your streak alive.')}
             </p>
           </div>
         </div>
@@ -196,7 +198,7 @@ export function OnboardingCard({
         <div className="flex items-center gap-2">
           <NovaMascot emotion={slide.emotion} size={34} force glow={false} className="shrink-0" />
           <div className="min-w-0 flex-1">
-            <p className="text-[10.5px] font-bold text-[var(--accent-2)]">{slide.title}</p>
+            <p className="text-[10.5px] font-bold text-[var(--accent-2)]">{b(slide.title)}</p>
             <p className="text-[9px] leading-snug text-[var(--muted)]">{slide.copy}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -385,7 +387,7 @@ export function OnboardingCard({
                   setSettings(next);
                   saveSettings(next);
                 }}
-                aria-label="Starting NOVA mode"
+                aria-label={b('Starting NOVA mode')}
                 className="field text-[11.5px]"
               >
                 <option value="all">All (Full hub)</option>
@@ -503,11 +505,11 @@ export function OnboardingCard({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-[11px] font-bold text-[var(--accent-2)]">See quotes, facts &amp; alerts by your interests?</p>
-                <p className="text-[9px] text-[var(--muted)]">Pick starting topics now — NOVA shifts them naturally over time as you read, quiz &amp; explore.</p>
+                <p className="text-[9px] text-[var(--muted)]">{b('Pick starting topics now — NOVA shifts them naturally over time as you read, quiz & explore.')}</p>
               </div>
               <Toggle
                 checked={interestProf.enabled}
-                label="Personalize NOVA to your interests"
+                label={b('Personalize NOVA to your interests')}
                 onChange={v => setInterestProf(setInterestPersonalization(v))}
               />
             </div>

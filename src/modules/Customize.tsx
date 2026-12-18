@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { BookOpen, Plus, Search, Trash2, Download, Upload, RotateCcw, Save, Pencil, Sparkles } from 'lucide-react';
 import { ModuleShell, Section, Btn, useLocalState, type ModuleProps } from '@/components/ui';
 import { download } from '@/lib/utils';
+import { useBrand } from '@/lib/brand';
 import { computeBackupTag, DEFAULT_SETTINGS, getSettings, getStudioPrefs, lsSet, NOVA_SCHEMA_VERSION, resetStudioPrefs, sanitizeStudioPrefs, saveSettings, saveStudioPrefs, THEMES, type NovaSettings, type StudioPrefs } from '@/lib/storage';
 
 type Material = { id: string; subject: string; chapter: string; kind: string; title: string; definition: string; explanation: string; examples: string; questions: string; updatedAt: string };
@@ -10,6 +11,7 @@ const SUBJECTS = ['Computer Science', 'Mathematics', 'Physics', 'English', 'Paki
 const uid = () => `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
 export function Customize({ onBack }: ModuleProps) {
+  const brand = useBrand();
   const [tab, setTab] = useState<'appearance' | 'content' | 'backup'>('appearance');
   const [prefs, setPrefs] = useState<StudioPrefs>(getStudioPrefs);
   const [materials, setMaterials] = useLocalState<Material[]>(MATERIAL_KEY, []);
@@ -53,7 +55,7 @@ export function Customize({ onBack }: ModuleProps) {
       const raw = await file.text();
       if (/"(?:__proto__|constructor|prototype)"\s*:/.test(raw)) throw new Error('Unsafe keys rejected in Studio file');
       const p = JSON.parse(raw) as Record<string, unknown>;
-      if (!p || typeof p !== 'object' || p.app !== 'NOVA-STUDIO') throw new Error('Not a NOVA Studio backup');
+      if (!p || typeof p !== 'object' || p.app !== 'NOVA-STUDIO') throw new Error(brand('Not a NOVA Studio backup'));
       if ('materials' in p) throw new Error('Backups containing user-uploaded study materials are blocked for security');
       if (typeof p.exportedAt !== 'string' || typeof p.integrity !== 'string') throw new Error('Missing Studio integrity checksum');
       const ts = Date.parse(p.exportedAt);
@@ -95,18 +97,18 @@ export function Customize({ onBack }: ModuleProps) {
     updateSettings({ theme: 'nebula', fontScale: 100, contrast: 'normal', motion: 'full' });
     setNotice('Appearance reset.');
   };
-  return <ModuleShell title="Customization Studio" sub="Edit NOVA visually · changes save automatically" onBack={onBack} icon={<Sparkles size={18} />}>
+  return <ModuleShell title="Customization Studio" sub={brand('Edit NOVA visually · changes save automatically')} onBack={onBack} icon={<Sparkles size={18} />}>
     <div className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-white/[.04] p-1">
       {(['appearance', 'content', 'backup'] as const).map(t => <button key={t} onClick={() => setTab(t)} className={`rounded-lg py-2 text-[10px] font-bold capitalize ${tab === t ? 'grad text-white' : 'text-[var(--muted)]'}`}>{t === 'appearance' ? 'UI & Colors' : t === 'content' ? 'My Materials' : 'Backup'}</button>)}
     </div>
     {notice && <button onClick={() => setNotice('')} className="mb-3 w-full rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/10 p-2 text-left text-[10px]">{notice}　×</button>}
     {tab === 'appearance' && <>
       <Section title="LIVE APPEARANCE EDITOR"><div className="bento p-3">
-        <label className="micro">APP NAME</label><input className="field mt-1 w-full" value={prefs.appTitle} onChange={e => updatePrefs({ appTitle: e.target.value })} placeholder="Nova" />
+        <label className="micro">APP NAME (1–5 CHARS)</label><input className="field mt-1 w-full" maxLength={5} value={prefs.appTitle} onChange={e => updatePrefs({ appTitle: e.target.value })} placeholder="NOVA" />
         <div className="mt-3 grid grid-cols-2 gap-3">{([['Primary accent', 'accent'], ['Secondary accent', 'accent2'], ['Page background', 'background'], ['Card surface', 'surface']] as const).map(([label, key]) => <label key={key} className="text-[10px] text-[var(--muted)]">{label}<div className="mt-1 flex items-center gap-2"><input aria-label={label} type="color" value={prefs[key]} onChange={e => updatePrefs({ [key]: e.target.value })} className="h-9 w-12 rounded-lg border-0 bg-transparent" /><span className="text-[10px]">{prefs[key]}</span></div></label>)}</div>
         <div className="mt-3"><div className="mb-1 flex justify-between text-[10px]"><span>Corner roundness</span><b>{prefs.radius}px</b></div><input type="range" min="8" max="30" value={prefs.radius} onChange={e => updatePrefs({ radius: Number(e.target.value) })} className="w-full" /></div>
         <div className="mt-3"><p className="micro mb-1">LAYOUT DENSITY</p><div className="grid grid-cols-2 gap-2"><button onClick={() => updatePrefs({ density: 'comfortable' })} className={`bento p-2 text-[11px] ${prefs.density === 'comfortable' ? 'border-[var(--accent)]' : ''}`}>Comfortable</button><button onClick={() => updatePrefs({ density: 'compact' })} className={`bento p-2 text-[11px] ${prefs.density === 'compact' ? 'border-[var(--accent)]' : ''}`}>Compact</button></div></div>
-        <div className="mt-3 rounded-xl border border-white/10 p-3" style={{ background: prefs.surface, borderRadius: prefs.radius }}><div className="mb-2 flex items-center gap-2"><div className="h-7 w-7 rounded-lg" style={{ background: `linear-gradient(135deg,${prefs.accent},${prefs.accent2})` }} /><b className="text-sm">{prefs.appTitle || 'Nova'} preview</b></div><p className="text-[10px] text-[var(--muted)]">Your selected colors, light/dark surface and radius are previewed here.</p><button className="mt-2 rounded-lg px-3 py-2 text-[10px] font-bold text-white" style={{ background: `linear-gradient(135deg,${prefs.accent},${prefs.accent2})` }}>Sample button</button></div>
+        <div className="mt-3 rounded-xl border border-white/10 p-3" style={{ background: prefs.surface, borderRadius: prefs.radius }}><div className="mb-2 flex items-center gap-2"><div className="h-7 w-7 rounded-lg" style={{ background: `linear-gradient(135deg,${prefs.accent},${prefs.accent2})` }} /><b className="text-sm">{prefs.appTitle || 'NOVA'} preview</b></div><p className="text-[10px] text-[var(--muted)]">Your selected colors, light/dark surface and radius are previewed here.</p><button className="mt-2 rounded-lg px-3 py-2 text-[10px] font-bold text-white" style={{ background: `linear-gradient(135deg,${prefs.accent},${prefs.accent2})` }}>Sample button</button></div>
       </div></Section>
       <Section title="READABILITY & ACCESSIBILITY"><div className="bento space-y-3 p-3">
         <label className="block text-[10px]">Text size · {settings.fontScale}%<input type="range" min="80" max="130" step="5" value={settings.fontScale} onChange={e => updateSettings({ fontScale: Number(e.target.value) })} className="mt-1 w-full" /></label>
@@ -134,6 +136,6 @@ export function Customize({ onBack }: ModuleProps) {
       {filtered.length === 0 ? <div className="bento p-5 text-center"><BookOpen size={25} className="mx-auto mb-2 text-[var(--muted)]" /><p className="text-xs font-semibold">No custom material yet</p><p className="mt-1 text-[10px] text-[var(--muted)]">Add your own definitions, notes, examples and questions. Built-in textbook content stays intact.</p></div> : filtered.map(m => <article key={m.id} className="bento mb-2 p-3"><div className="flex items-start gap-2"><div className="min-w-0 flex-1"><p className="micro">{m.subject} · {m.chapter || 'General'} · {m.kind}</p><h3 className="mt-1 text-sm font-bold">{m.title}</h3>{m.definition && <p className="mt-1 text-[11px]">{m.definition}</p>}{m.explanation && <p className="mt-1 whitespace-pre-wrap text-[10px] text-[var(--muted)]">{m.explanation}</p>}{m.examples && <p className="mt-1 whitespace-pre-wrap text-[10px]">Examples: {m.examples}</p>}{m.questions && <p className="mt-1 whitespace-pre-wrap text-[10px]">Practice: {m.questions}</p>}</div><button onClick={() => setEditing(m)} aria-label="Edit material" className="p-1"><Pencil size={14} /></button><button onClick={() => setMaterials(old => old.filter(x => x.id !== m.id))} aria-label="Delete material" className="p-1 text-red-400"><Trash2 size={14} /></button></div></article>)}
       <p className="mt-2 text-center text-[9px] text-[var(--muted)]">{materials.length} custom item(s) · saved automatically on this device</p>
     </>}
-    {tab==='backup'&&<Section title="YOUR EDITS, YOUR CONTROL"><div className="bento space-y-3 p-3"><p className="text-[11px] text-[var(--muted)]">Export your colors and accessibility settings as an integrity-checked NOVA v11.50 JSON file (unencrypted checksum format; use Settings → Backup for AES-256-GCM encryption). User-uploaded learning materials and device media stay on-device and are excluded from backups for security.</p><Btn onClick={exportStudio}><Upload size={14}/> Export Studio backup</Btn><label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/10 px-3 text-[11px] font-semibold"><Download size={14}/> Import Studio backup<input type="file" accept="application/json,.json" className="hidden" onChange={e=>{const f=e.target.files?.[0];e.target.value='';void importStudio(f);}}/></label><div className="rounded-lg bg-white/[.04] p-2 text-[9px] leading-relaxed text-[var(--muted)]">Storage: browser localStorage (device/browser profile). Clearing app data or uninstalling may erase local changes. Integrity checksums detect accidental tampering or blocked user-uploaded material payloads.</div></div></Section>}
+    {tab==='backup'&&<Section title="YOUR EDITS, YOUR CONTROL"><div className="bento space-y-3 p-3"><p className="text-[11px] text-[var(--muted)]">Export your colors and accessibility settings as an integrity-checked {brand('NOVA v11.50')} JSON file (unencrypted checksum format; use Settings → Backup for AES-256-GCM encryption). User-uploaded learning materials and device media stay on-device and are excluded from backups for security.</p><Btn onClick={exportStudio}><Upload size={14}/> Export Studio backup</Btn><label className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/10 px-3 text-[11px] font-semibold"><Download size={14}/> Import Studio backup<input type="file" accept="application/json,.json" className="hidden" onChange={e=>{const f=e.target.files?.[0];e.target.value='';void importStudio(f);}}/></label><div className="rounded-lg bg-white/[.04] p-2 text-[9px] leading-relaxed text-[var(--muted)]">Storage: browser localStorage (device/browser profile). Clearing app data or uninstalling may erase local changes. Integrity checksums detect accidental tampering or blocked user-uploaded material payloads.</div></div></Section>}
   </ModuleShell>;
 }
