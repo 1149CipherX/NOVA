@@ -811,12 +811,12 @@ try {
   await page.waitForSelector('#boot', { state: 'detached', timeout: 8000 });
   await page.evaluate(() => { location.hash = 'media'; });
   await page.getByText(/Offline Songs, Movies & Other Media/i).waitFor({ timeout: 5000 });
-  await page.getByText('NOVA Music', { exact: true }).first().waitFor({ timeout: 4000 });
+  await page.getByText('Nova Music', { exact: true }).first().waitFor({ timeout: 4000 });
   await page.getByRole('button', { name: 'Open full player' }).click();
   const nowPlaying = page.getByRole('dialog', { name: 'Now playing' });
   await nowPlaying.waitFor({ timeout: 4000 });
   await nowPlaying.getByText(/Up next/i).first().waitFor({ timeout: 3000 });
-  assert.equal(await nowPlaying.locator('img[alt="NOVA Emblem Logo"]').count(), 1, 'Full player must show the neon NOVA logo artwork for audio tracks');
+  assert.equal(await nowPlaying.locator('img[alt="Nova Emblem Logo"]').count(), 1, 'Full player must show the neon Nova logo artwork for audio tracks');
   assert.equal(await nowPlaying.getByLabel('Seek in full player').count(), 1, 'Full player seek bar missing');
   assert.equal(await nowPlaying.getByLabel('Volume').count(), 1, 'Full player volume slider missing');
   assert.equal(await nowPlaying.getByLabel('Sleep timer in full player').count(), 1, 'Full player sleep timer missing');
@@ -1070,9 +1070,9 @@ try {
   const swSource = readFileSync('public/sw.js', 'utf8');
   assert.ok(swSource.includes("addEventListener('fetch'") && swSource.includes('caches.open') && swSource.includes('APP_SHELL_ASSETS'), 'sw.js must implement app-shell fetch cache handler');
   await page.evaluate(() => { location.hash = 'home'; });
-  await page.getByText('1. NOVA Core').first().waitFor({ timeout: 4000 });
-  await page.getByText('2. NOVA Academy').first().waitFor({ timeout: 4000 });
-  await page.getByText('3. NOVA Universe').first().waitFor({ timeout: 4000 });
+  await page.getByText('1. Nova Core').first().waitFor({ timeout: 4000 });
+  await page.getByText('2. Nova Academy').first().waitFor({ timeout: 4000 });
+  await page.getByText('3. Nova Universe').first().waitFor({ timeout: 4000 });
   await page.locator('[aria-label="NOVA three pillars"]').getByRole('button', { name: /1\. NOVA Core/i }).first().click();
   await page.waitForFunction(() => location.hash.includes('more/core'), null, { timeout: 4000 });
 
@@ -1137,13 +1137,13 @@ try {
   await page.getByText(/Book Flip · Page 2\/3/i).waitFor({ timeout: 3000 });
   await page.keyboard.press('Escape');
 
-  // Editable app name (defaults to NOVA, 1-5 char limit, "name <new_name>" + restart message),
+  // Editable app name (defaults to Nova, 1-5 char limit, "name <new_name>" + restart message),
   // 16-variant launcher icon picker ("icon_change"), zero startup icon rotation & 3-day/opened New badges.
   const storageSrc = readFileSync('src/lib/storage.ts', 'utf8');
   const allLsBlock = /export const ALL_LS_KEYS = \[([\s\S]*?)\] as const;/.exec(storageSrc)?.[1] ?? '';
   assert.ok(allLsBlock.includes("'nova_launcher_icon_idx'"), 'nova_launcher_icon_idx must be registered in ALL_LS_KEYS');
   assert.ok(allLsBlock.includes("'nova_new_badges'"), 'nova_new_badges must be registered in ALL_LS_KEYS');
-  assert.match(storageSrc, /appTitle:\s*'NOVA'/, 'Default app title must be NOVA');
+  assert.match(storageSrc, /appTitle:\s*'Nova'/, 'Default app title must be Nova');
   assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '11.50.0', 'package.json version must remain 11.50.0');
 
   await page.evaluate(() => { localStorage.removeItem('nova_launcher_icon_idx'); });
@@ -1167,12 +1167,12 @@ try {
     stored: localStorage.getItem('nova_launcher_icon_idx'),
     title: document.title,
     header: document.querySelector('[aria-label="NOVA app emblem and mood"]')?.textContent || '',
-    appTitle: JSON.parse(localStorage.getItem('nova_studio_prefs') || '{}').appTitle || 'NOVA',
+    appTitle: JSON.parse(localStorage.getItem('nova_studio_prefs') || '{}').appTitle || 'Nova',
   }));
   assert.deepEqual(featureBoot1.calls, [], `Routine startup must not rotate launcher icon, got ${JSON.stringify(featureBoot1.calls)}`);
-  assert.equal(featureBoot1.appTitle, 'NOVA', 'Default app title must be NOVA');
-  assert.match(featureBoot1.title, /^NOVA /, `Document title should use default app name NOVA, got "${featureBoot1.title}"`);
-  assert.ok(featureBoot1.header.includes('NOVA'), `Header should show default app name NOVA, got "${featureBoot1.header}"`);
+  assert.equal(featureBoot1.appTitle, 'Nova', 'Default app title must be Nova');
+  assert.match(featureBoot1.title, /^Nova /, `Document title should use default app name Nova, got "${featureBoot1.title}"`);
+  assert.ok(featureBoot1.header.includes('Nova'), `Header should show default app name Nova, got "${featureBoot1.header}"`);
 
   // Search bar -> "icon_change" opens 16 built-in mascot variants picker and saves choice
   await page.keyboard.press('Control+k');
@@ -1249,9 +1249,9 @@ try {
     appTitle: JSON.parse(localStorage.getItem('nova_studio_prefs') || '{}').appTitle,
     header: document.querySelector('[aria-label="NOVA app emblem and mood"]')?.textContent || '',
   }));
-  assert.equal(afterStudioNameReset.appTitle, 'NOVA', 'Studio Reset must restore the default app name NOVA');
-  assert.match(afterStudioNameReset.title, /^NOVA /, 'Studio Reset did not restore document.title default');
-  assert.ok(afterStudioNameReset.header.includes('NOVA'), 'Studio Reset did not restore the header badge');
+  assert.equal(afterStudioNameReset.appTitle, 'Nova', 'Studio Reset must restore the default app name Nova');
+  assert.match(afterStudioNameReset.title, /^Nova /, 'Studio Reset did not restore document.title default');
+  assert.ok(afterStudioNameReset.header.includes('Nova'), 'Studio Reset did not restore the header badge');
 
   // Persist custom app name & saved launcher icon #7 across reload WITHOUT rotating launcher icon
   await studioEditor.getByRole('textbox', { name: 'Studio app name' }).fill('ORBIT');
@@ -1275,7 +1275,7 @@ try {
   assert.match(featureBoot2.title, /^ORBIT /, 'Persisted app name did not update document.title after reload');
   assert.ok(featureBoot2.header.includes('ORBIT'), 'Persisted app name not reflected in the header after reload');
 
-  // Reset back to default NOVA through Purpose Studio after reload
+  // Reset back to default Nova through Purpose Studio after reload
   await page.keyboard.press('Control+k');
   await page.getByRole('textbox', { name: 'Search NOVA' }).fill('SamiNova1149');
   const studioDialog2 = page.getByRole('dialog', { name: 'Dedicated Purpose Studio' });
@@ -1285,7 +1285,7 @@ try {
   await studioEditor2.waitFor({ timeout: 3000 });
   await studioEditor2.getByRole('button', { name: /^Reset$/i }).click();
   await page.waitForTimeout(200);
-  assert.match(await page.evaluate(() => document.title), /^NOVA /, 'Reset after reload did not restore default NOVA title');
+  assert.match(await page.evaluate(() => document.title), /^Nova /, 'Reset after reload did not restore default Nova title');
   await studioDialog2.getByRole('button', { name: 'Close dialog' }).click();
   await page.waitForTimeout(150);
 

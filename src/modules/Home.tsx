@@ -175,7 +175,7 @@ export default function Home({ onNavigate }: ModuleProps) {
       return null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, total, last, showOnboarding, missionShift, brainTick, nudgePrefsTick]);
+  }, [settings, total, last, showOnboarding, missionShift, brainTick, nudgePrefsTick, b]);
 
   const curatorData = useMemo(() => {
     try {
@@ -451,7 +451,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                     {showMoodTray ? 'Hide moods' : '25 moods'}
                   </button>
                 </div>
-                <p className="mt-1 text-[12px] font-bold leading-snug">{mood.line}</p>
+                <p className="mt-1 text-[12px] font-bold leading-snug">{b(mood.line)}</p>
                 <p className="mt-1 text-[9.5px] leading-snug text-[var(--muted)]">{guard.message}</p>
               </div>
             </div>
@@ -990,8 +990,8 @@ export default function Home({ onNavigate }: ModuleProps) {
             <button key={q.id} onClick={() => onNavigate(q.id)} style={{ animationDelay: `${i * 40}ms` }}
               className="bento bento-tile anim-rise flex flex-col items-center gap-1.5 py-3">
               <q.icon size={19} className="text-[var(--accent-2)]" />
-              <span className="text-[10px] font-semibold">{q.label}</span>
-              {q.note && <span className="text-[8px] uppercase tracking-wider text-[var(--muted)]">{q.note}</span>}
+              <span className="text-[10px] font-semibold">{b(q.label)}</span>
+              {q.note && <span className="text-[8px] uppercase tracking-wider text-[var(--muted)]">{b(q.note)}</span>}
             </button>
           ))}
         </div>

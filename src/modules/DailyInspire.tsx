@@ -74,8 +74,8 @@ export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?:
   }, [today, setDays]);
   const streak = inspireStreak(days, today);
 
-  const savedFacts = useMemo(() => FACTS.filter(f => saved.includes(f.id)), [saved]);
-  const savedQuotes = useMemo(() => QUOTES.filter(q => saved.includes(q.id)), [saved]);
+  const savedFacts = useMemo(() => FACTS.filter(f => saved.includes(f.id)), [saved, FACTS]);
+  const savedQuotes = useMemo(() => QUOTES.filter(q => saved.includes(q.id)), [saved, QUOTES]);
   const interestSnap = useMemo(
     () => getInterestSnapshot([...savedQuotes.map(q => q.theme), ...savedFacts.map(f => f.topic)]),
     [savedQuotes, savedFacts, interestTick], // eslint-disable-line react-hooks/exhaustive-deps

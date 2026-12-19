@@ -507,8 +507,8 @@ function allowedModules(mode: ContentMode, settings?: Partial<NovaSettings>) {
 function pillarInfo(id: NovaPillarId): { name: string; shortName: string; accent: string } {
   const spec = NOVA_PILLARS.find(p => p.id === id);
   return {
-    name: spec?.name ?? id,
-    shortName: spec?.shortName ?? id,
+    name: brandText(spec?.name ?? id),
+    shortName: brandText(spec?.shortName ?? id),
     accent: spec?.accent ?? '#8b5cf6',
   };
 }
@@ -531,8 +531,8 @@ export function getExplorationCoverage(mode: ContentMode = 'all', settings?: Par
       total,
       visited: v,
       pct: total > 0 ? Math.round((v / total) * 100) : 0,
-      name: p.name,
-      shortName: p.shortName,
+      name: brandText(p.name),
+      shortName: brandText(p.shortName),
       accent: p.accent,
     };
   }
@@ -541,7 +541,7 @@ export function getExplorationCoverage(mode: ContentMode = 'all', settings?: Par
     .map(m => {
       const pillar = modulePillar(m.id);
       const info = pillarInfo(pillar);
-      return { id: m.id, name: m.name, desc: m.desc, pillar, pillarName: info.shortName, accent: info.accent };
+      return { id: m.id, name: brandText(m.name), desc: brandText(m.desc), pillar, pillarName: info.shortName, accent: info.accent };
     });
   const newMap = getSectionFirstSeenMap();
   const nowMs = Date.now();
@@ -578,8 +578,8 @@ function computeMission(mode: ContentMode, settings: Partial<NovaSettings> | und
     return {
       day: today,
       moduleId: doneToday.moduleId,
-      name: doneMod?.name ?? doneToday.moduleId,
-      desc: doneMod?.desc ?? 'Today’s completed discovery',
+      name: doneMod ? brandText(doneMod.name) : doneToday.moduleId,
+      desc: brandText(doneMod?.desc ?? 'Today’s completed discovery'),
       pillar,
       pillarName: info.name,
       accent: info.accent,
@@ -612,12 +612,12 @@ function computeMission(mode: ContentMode, settings: Partial<NovaSettings> | und
   return {
     day: today,
     moduleId: picked.id,
-    name: picked.name,
-    desc: picked.desc,
+    name: brandText(picked.name),
+    desc: brandText(picked.desc),
     pillar,
     pillarName: info.name,
     accent: info.accent,
-    reason: isNew ? `New part of ${info.name} — discover it in 2 minutes.` : brandText('Revisit a quiet corner of NOVA and keep everything warm.'),
+    reason: brandText(isNew ? `New part of ${info.name} — discover it in 2 minutes.` : 'Revisit a quiet corner of NOVA and keep everything warm.'),
     xp: 15,
     completed: !!existing?.completedAt,
     completedAt: existing?.completedAt,

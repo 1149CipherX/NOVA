@@ -146,9 +146,9 @@ storage.saveSettings({ ...storage.getSettings(), contentMode: 'study', focusMode
 if (storage.getSettings().contentMode !== 'study' || storage.getSettings().focusMode !== true) throw new Error('study contentMode did not persist');
 storage.saveSettings({ ...storage.getSettings(), contentMode: 'entertainment' });
 
-// Centralized StudioPrefs checks (accent, surface, radius clamping, density, editable 1-5 char default "NOVA" app name)
-if (storage.DEFAULT_STUDIO_PREFS.appTitle !== 'NOVA') throw new Error('DEFAULT_STUDIO_PREFS.appTitle must be NOVA');
-if (storage.getStudioPrefs().appTitle !== 'NOVA') throw new Error('Fresh getStudioPrefs().appTitle must be NOVA');
+// Centralized StudioPrefs checks (accent, surface, radius clamping, density, editable 1-5 char default "Nova" app name)
+if (storage.DEFAULT_STUDIO_PREFS.appTitle !== 'Nova') throw new Error('DEFAULT_STUDIO_PREFS.appTitle must be Nova');
+if (storage.getStudioPrefs().appTitle !== 'Nova') throw new Error('Fresh getStudioPrefs().appTitle must be Nova');
 const savedStudio = storage.saveStudioPrefs({ accent: '#10b981', radius: 99, density: 'compact', appTitle: 'SAMI' });
 if (savedStudio.radius !== 30 || savedStudio.density !== 'compact' || savedStudio.accent !== '#10b981') {
   throw new Error('StudioPrefs sanitization or persistence failed');
@@ -158,13 +158,13 @@ if (!String(context.document.title).startsWith('SAMI ')) throw new Error('saveSt
 const cappedStudio = storage.saveStudioPrefs({ appTitle: 'TOOOBIG' });
 if (cappedStudio.appTitle.length > 5) throw new Error('appTitle exceeded 1-5 char limit');
 storage.resetStudioPrefs();
-if (storage.getStudioPrefs().radius !== 18 || storage.getStudioPrefs().density !== 'comfortable' || storage.getStudioPrefs().appTitle !== 'NOVA') {
+if (storage.getStudioPrefs().radius !== 18 || storage.getStudioPrefs().density !== 'comfortable' || storage.getStudioPrefs().appTitle !== 'Nova') {
   throw new Error('resetStudioPrefs did not restore defaults');
 }
-if (!String(context.document.title).startsWith('NOVA ')) throw new Error('resetStudioPrefs did not restore document.title default NOVA');
-if (storage.getStudioPrefs().appTitle === '') throw new Error('Blank app name was not sanitized back to default NOVA');
+if (!String(context.document.title).startsWith('Nova ')) throw new Error('resetStudioPrefs did not restore document.title default Nova');
+if (storage.getStudioPrefs().appTitle === '') throw new Error('Blank app name was not sanitized back to default Nova');
 const blankStudio = storage.saveStudioPrefs({ appTitle: '   ' });
-if (blankStudio.appTitle !== 'NOVA') throw new Error('Blank app name was not sanitized back to default NOVA');
+if (blankStudio.appTitle !== 'Nova') throw new Error('Blank app name was not sanitized back to default Nova');
 
 // Light & Dark theme preset sync checks (10 dark + 7 light themes)
 const attrs = {};

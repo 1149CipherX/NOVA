@@ -435,7 +435,7 @@ const SECTION_PERSONALITIES: Record<string, { emotion: EmoteId; lines: string[];
   mapvault: { emotion: 'thinking', lines: ['Drop offline pins, bearings & coordinates anywhere.'], challenge: 'Check 1 bearing' },
   links: { emotion: 'cool', lines: ['Verified official portals only — zero guesswork.'], challenge: 'Open 1 verified resource' },
   toolbox: { emotion: 'deep_thinking', lines: ['29 crisp offline tools right in your pocket.'], challenge: 'Try a new utility' },
-  customize: { emotion: 'love', lines: [brandText('Tune NOVA’s colors, radius & custom study packs your way!')], challenge: 'Personalize 1 accent' },
+  customize: { emotion: 'love', lines: ['Tune NOVA’s colors, radius & custom study packs your way!'], challenge: 'Personalize 1 accent' },
   system: { emotion: 'cool', lines: ['Focus timer, habits & your learned Activity Brain live here.'], challenge: 'Check your Activity Brain' },
   settings: { emotion: 'cool', lines: ['Encrypted backups, App Lock, 47 experiments & full control.'], challenge: 'Keep a verified backup' },
 };

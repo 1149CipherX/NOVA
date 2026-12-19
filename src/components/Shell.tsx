@@ -280,7 +280,7 @@ export function Shell({
                 onClick={() => {
                   if (logoMeta && !settings.purposeLock) {
                     toast(`${logoMeta.emoji} ${appTitle} is ${logoMeta.label}`, {
-                      body: liveMascotEv?.line ?? logoMood?.line ?? brandText(logoMeta.defaultLine),
+                      body: brandText(liveMascotEv?.line ?? logoMood?.line ?? logoMeta.defaultLine),
                       moduleId: 'system',
                       target: 'activity',
                       mascot: logoEmotion,

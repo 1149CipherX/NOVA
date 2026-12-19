@@ -189,7 +189,7 @@ export default function FactsQuotes({ onBack, target }: ModuleProps) {
       .map((item, idx) => ({ item, score: scoreItemRelevance(item.text, item.theme, interestSnap), idx }))
       .sort((a, b) => b.score - a.score || a.idx - b.idx)
       .map(x => ({ item: x.item, matched: x.score >= 3 }));
-  }, [theme, needle, personalizedActive, interestSnap]);
+  }, [theme, needle, personalizedActive, interestSnap, QUOTES]);
 
   const facts = useMemo(() => {
     const list = FACTS.filter(f => (topic === 'All' || f.topic === topic) && (!needle || (f.text + ' ' + f.topic).toLowerCase().includes(needle)));
@@ -198,7 +198,7 @@ export default function FactsQuotes({ onBack, target }: ModuleProps) {
       .map((item, idx) => ({ item, score: scoreItemRelevance(item.text, item.topic, interestSnap), idx }))
       .sort((a, b) => b.score - a.score || a.idx - b.idx)
       .map(x => ({ item: x.item, matched: x.score >= 3 }));
-  }, [topic, needle, personalizedActive, interestSnap]);
+  }, [topic, needle, personalizedActive, interestSnap, FACTS]);
 
   const surprise = () => {
     if (tab === 'facts') setSpot({ kind: 'f', id: FACTS[Math.floor(Math.random() * FACTS.length)].id });

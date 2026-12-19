@@ -2146,7 +2146,7 @@ export const DEFAULT_STUDIO_PREFS: StudioPrefs = {
   surface: '#111722',
   density: 'comfortable',
   radius: 18,
-  appTitle: 'NOVA',
+  appTitle: 'Nova',
 };
 
 const safeStudioHex = (v: unknown, fb: string): string =>

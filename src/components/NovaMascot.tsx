@@ -6,7 +6,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/utils/cn';
-import { useAppTitle } from '@/lib/brand';
+import { brandText, useAppTitle } from '@/lib/brand';
 import { getSettings } from '@/lib/storage';
 import {
   getActiveMascotEvent,
@@ -192,6 +192,7 @@ export function MascotMoodChip({ mood, className }: { mood: MascotMood; classNam
 /** Compact face banner rendered inside every section (`ModuleShell`) to give the whole app a living personality. */
 export function SectionMascotStrip({ moduleId, compact = false }: { moduleId: string; compact?: boolean }) {
   const liveEvent = useLiveMascotEvent();
+  const appTitle = useAppTitle();
   const base = useMemo(() => getSectionPersonality(moduleId), [moduleId]);
   if (!isMascotEnabled()) return null;
   const shownEmotion = (liveEvent && (!liveEvent.source || liveEvent.source === moduleId))
@@ -220,7 +221,7 @@ export function SectionMascotStrip({ moduleId, compact = false }: { moduleId: st
             {base.challenge}
           </span>
         </div>
-        <p className="truncate text-[10px] font-medium text-[var(--ink)]">{line}</p>
+        <p className="truncate text-[10px] font-medium text-[var(--ink)]">{brandText(line, appTitle)}</p>
       </div>
     </div>
   );
@@ -279,7 +280,7 @@ export function MascotMoodTray({
         })}
       </div>
       <p className="mt-1.5 text-[9.5px] leading-snug text-[var(--muted)]">
-        <b style={{ color: meta.accent }}>{meta.emoji} {meta.label}:</b> {line}
+        <b style={{ color: meta.accent }}>{meta.emoji} {meta.label}:</b> {brandText(line, appTitle)}
       </p>
     </div>
   );

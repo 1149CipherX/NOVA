@@ -1742,7 +1742,7 @@ export function buildSmartPackIcs(): string {
       `DTEND:${end}`,
       'RRULE:FREQ=DAILY',
       `SUMMARY:${escIcs(brandText(`NOVA · ${slot.title}`))}`,
-      `DESCRIPTION:${escIcs(`${slot.body} (Open NOVA module: ${slot.moduleId})`)}`,
+      `DESCRIPTION:${escIcs(brandText(`${slot.body} (Open NOVA module: ${slot.moduleId})`))}`,
       'BEGIN:VALARM',
       'TRIGGER:-PT0M',
       'ACTION:DISPLAY',

@@ -41,7 +41,7 @@ export function NovaLoadingScreen({
   const [stepIdx, setStepIdx] = useState(0);
   const [prefs, setPrefs] = useState<StudioPrefs>(() => getStudioPrefs());
   const { src: logoUrl } = useDailyLogo();
-  const displayTitle = title ?? `${prefs.appTitle || 'NOVA'} ✦ Syncing`;
+  const displayTitle = title ?? `${prefs.appTitle || 'Nova'} ✦ Syncing`;
 
   useEffect(() => {
     const sync = () => setPrefs(getStudioPrefs());

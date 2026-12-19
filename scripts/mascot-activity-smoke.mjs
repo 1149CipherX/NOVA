@@ -265,7 +265,7 @@ try {
   assert.equal(api.getDailyLogoVariant(logoDay1), 'chrome', 'Day 1 logo must switch automatically to Chrome');
 
   // 10. Verify NOVA default app name + 1-5 char limit, brandText scoping, 18-variant launcher icon (2 logos + 16 mascots) & 3-day/opened New badges
-  assert.equal(api.DEFAULT_STUDIO_PREFS.appTitle, 'NOVA', 'App name must default to NOVA');
+  assert.equal(api.DEFAULT_STUDIO_PREFS.appTitle, 'Nova', 'App name must default to Nova');
   assert.equal(api.APP_TITLE_MAX_LEN, 5);
   assert.equal(api.sanitizeStudioPrefs({ appTitle: 'ABCDEFG' }).appTitle, 'ABCDE', 'appTitle must clamp to 5 chars');
   assert.equal(api.brandText('NOVA Core · nova notes', 'SAMI'), 'SAMI Core · nova notes', 'brandText must replace standalone NOVA only');
@@ -299,7 +299,7 @@ try {
   const tAfter3Days = new Date(t0.getTime() + api.NEW_BADGE_TTL_MS + 60_000);
   assert.equal(api.isSectionNew('lingua', tAfter3Days), false, 'New badge must expire after 3 days');
 
-  console.log(`Mascot & Personality smoke passed (25 stickers ordered, section personalities, Chess/live events, evolving interests, battery sprint, Repair Token rescue, calculated curator, situational icon, <=7/day notif cap, 1-5 char NOVA rename, 16-mascot icon picker & 3-day New badges verified).`);
+  console.log(`Mascot & Personality smoke passed (25 stickers ordered, section personalities, Chess/live events, evolving interests, battery sprint, Repair Token rescue, calculated curator, situational icon, <=7/day notif cap, 1-5 char Nova rename, 16-mascot icon picker & 3-day New badges verified).`);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

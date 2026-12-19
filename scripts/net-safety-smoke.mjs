@@ -10,10 +10,12 @@ const require = createRequire(import.meta.url);
 
 try {
   fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ type: 'commonjs' }));
-  for (const name of ['net', 'netClient']) {
+  for (const name of ['net', 'netClient', 'brand']) {
     const code = fs.readFileSync(path.join(root, 'src', 'lib', `${name}.ts`), 'utf8')
       .replace("from './net'", "from './net.js'")
-      .replace("import { useEffect, useState } from 'react';", 'const useEffect = () => {}; const useState = (v) => [typeof v === "function" ? v() : v, () => {}];');
+      .replace("from './brand'", "from './brand.js'")
+      .replace(/import \{[^}]*\} from 'react';/, 'const useEffect = () => {}; const useState = (v) => [typeof v === "function" ? v() : v, () => {}]; const useCallback = (fn) => fn;')
+      .replace("import { DEFAULT_STUDIO_PREFS, getStudioPrefs } from '@/lib/storage';", "const DEFAULT_STUDIO_PREFS = { appTitle: 'Nova' }; const getStudioPrefs = () => ({ appTitle: 'Nova' });");
     const out = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
     fs.writeFileSync(path.join(tmp, `${name}.js`), out.outputText);
   }

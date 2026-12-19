@@ -1,7 +1,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 // NOVA ✦ · EDITABLE BRAND NAME (`src/lib/brand.ts`)
-// `nova_studio_prefs.appTitle` (default "NOVA") replaces every standalone NOVA
-// brand mention across in-app copy — headers, footers, pillars, onboarding,
+// `nova_studio_prefs.appTitle` (visible default "Nova") replaces every standalone
+// NOVA brand token across in-app copy — headers, footers, pillars, onboarding,
 // mascot lines, About, lock screen and footers — without touching user notes,
 // code samples, imported study material or stored identifiers.
 // ═════════════════════════════════════════════════════════════════════════════
@@ -12,7 +12,7 @@ import { DEFAULT_STUDIO_PREFS, getStudioPrefs } from '@/lib/storage';
 export const BRAND_TOKEN = 'NOVA';
 const BRAND_PATTERN = /\bNOVA\b/g;
 
-/** Returns the current sanitized app title (falls back to "NOVA"). */
+/** Returns the current sanitized app title (falls back to "Nova"). */
 export function getAppTitle(): string {
   try {
     const clean = getStudioPrefs().appTitle?.trim();

@@ -111,7 +111,7 @@ export function SettingsNotificationsSection({
           <option value="soft">Soft nudge</option><option value="hard">Important</option><option value="emotional">Gentle & kind</option>
         </select>
         <select value={remModule} onChange={e => setRemModule(e.target.value)} className="field col-span-2" aria-label="Opens module">
-          {MODULES.map(m => <option key={m.id} value={m.id}>Opens: {m.name}</option>)}
+          {MODULES.map(m => <option key={m.id} value={m.id}>Opens: {b(m.name)}</option>)}
         </select>
       </div>
       <div className="mb-2 flex gap-2">
@@ -252,13 +252,13 @@ export function SettingsNotificationsSection({
             return (
               <div key={topic.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/[.06] bg-white/[.02] px-2 py-1.5">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[10.5px] font-semibold">{topic.label}</p>
-                  <p className="truncate text-[8.5px] text-[var(--muted)]">{topic.bodies[0]}</p>
+                  <p className="truncate text-[10.5px] font-semibold">{b(topic.label)}</p>
+                  <p className="truncate text-[8.5px] text-[var(--muted)]">{b(topic.bodies[0])}</p>
                 </div>
                 <input
                   type="time"
                   value={pref.time}
-                  aria-label={`${topic.label} time`}
+                  aria-label={`${b(topic.label)} time`}
                   onChange={e => {
                     const next = { ...nudgePrefs, [topic.id]: { ...pref, time: e.target.value || topic.defaultTime } };
                     setNudgePrefs(next);
@@ -268,7 +268,7 @@ export function SettingsNotificationsSection({
                 />
                 <Toggle
                   checked={pref.enabled}
-                  label={`Toggle ${topic.label}`}
+                  label={`Toggle ${b(topic.label)}`}
                   onChange={v => {
                     if (v && 'Notification' in window && Notification.permission === 'default') void Promise.resolve(Notification.requestPermission()).catch(() => undefined);
                     const next = { ...nudgePrefs, [topic.id]: { ...pref, enabled: v } };

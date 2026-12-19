@@ -43,13 +43,13 @@ export function ActivityHub() {
   useLocalState('nova_exploration', {});
   useLocalState('nova_streak_guard', {});
   const usage = computeUsageInsights('all');
-  const retention = useMemo(() => getRetentionSnapshot('all'), [brainTick, usage.totalVisits, savedIds.length]);
-  const exploration = useMemo(() => getExplorationState(), [brainTick]);
+  const retention = useMemo(() => getRetentionSnapshot('all'), [brainTick, usage.totalVisits, savedIds.length, brand]);
+  const exploration = useMemo(() => getExplorationState(), [brainTick, brand]);
   const streakGuard = useMemo(() => getStreakGuardState(), [brainTick]);
   const mascotMood = useMemo(() => {
     try { return getMascotMood(); } catch { return null; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brainTick]);
+  }, [brainTick, brand]);
   const interestSnap = getInterestSnapshot([
     ...QUOTES.filter(q => savedIds.includes(q.id)).map(q => q.theme),
     ...FACTS.filter(f => savedIds.includes(f.id)).map(f => f.topic),
@@ -127,7 +127,7 @@ export function ActivityHub() {
                         {showMoodTray ? 'Hide moods' : '25 moods'}
                       </button>
                     </div>
-                    <p className="mt-0.5 text-[10.5px] font-semibold leading-snug">{mascotMood.line}</p>
+                    <p className="mt-0.5 text-[10.5px] font-semibold leading-snug">{brand(mascotMood.line)}</p>
                   </div>
                 </div>
                 {showMoodTray && (
@@ -235,7 +235,7 @@ export function ActivityHub() {
                 {Object.values(coverage.byPillar).map(p => (
                   <div key={p.name} className="min-w-0">
                     <div className="flex items-center justify-between text-[9px]">
-                      <span className="truncate font-semibold" style={{ color: p.accent }}>{p.shortName}</span>
+                      <span className="truncate font-semibold" style={{ color: p.accent }}>{brand(p.shortName)}</span>
                       <span className="text-[var(--muted)] tabular">{p.visited}/{p.total}</span>
                     </div>
                     <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-white/10">
@@ -247,15 +247,15 @@ export function ActivityHub() {
               <div className="mt-2 rounded-xl border border-white/10 bg-white/[.03] p-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1 text-[10px] font-bold text-[var(--accent-2)]"><Sparkles size={11} /> Today’s Discovery Mission · +{mission.xp} XP</span>
-                  {missionDoneToday ? <Chip tone="ok">Completed</Chip> : <Chip>{mission.pillarName}</Chip>}
+                  {missionDoneToday ? <Chip tone="ok">Completed</Chip> : <Chip>{brand(mission.pillarName)}</Chip>}
                 </div>
                 {missionDoneToday ? (
-                  <p className="mt-1 text-[10px] text-[var(--muted)]">Cleared <b className="text-[var(--ink)]">{mission.name}</b> — {mission.reason}</p>
+                  <p className="mt-1 text-[10px] text-[var(--muted)]">Cleared <b className="text-[var(--ink)]">{brand(mission.name)}</b> — {brand(mission.reason)}</p>
                 ) : (
                   <>
-                    <p className="mt-1 text-[11px] font-bold">{mission.name}</p>
-                    <p className="text-[9.5px] leading-snug text-[var(--muted)]">{mission.reason}</p>
-                    <Btn small variant="grad" className="mt-1.5" onClick={() => openAppLink(mission.moduleId)}>Open {mission.name}</Btn>
+                    <p className="mt-1 text-[11px] font-bold">{brand(mission.name)}</p>
+                    <p className="text-[9.5px] leading-snug text-[var(--muted)]">{brand(mission.reason)}</p>
+                    <Btn small variant="grad" className="mt-1.5" onClick={() => openAppLink(mission.moduleId)}>Open {brand(mission.name)}</Btn>
                   </>
                 )}
                 <p className="mt-1.5 text-[9px] text-[var(--muted)]">Lifetime missions cleared: <b className="text-[var(--ink)]">{exploration.totalMissions}</b> · active days: <b className="text-[var(--ink)]">{exploration.completedDays.length}</b></p>
@@ -272,7 +272,7 @@ export function ActivityHub() {
                         className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[8.5px] font-semibold"
                         style={{ borderColor: `${u.accent}55`, color: u.accent }}
                       >
-                        {u.name}
+                        {brand(u.name)}
                       </button>
                     ))}
                   </div>

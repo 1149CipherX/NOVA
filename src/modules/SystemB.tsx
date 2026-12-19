@@ -690,7 +690,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                         >
                           <span className="flex min-w-0 items-center gap-2">
                             <m.icon size={14} className="shrink-0 text-[var(--accent-2)]" />
-                            <span className="truncate text-[11px] font-semibold">{m.name}</span>
+                            <span className="truncate text-[11px] font-semibold">{b(m.name)}</span>
                           </span>
                           <Chip tone={on ? 'ok' : 'warn'}>{on ? 'Included' : 'Hidden'}</Chip>
                         </button>
