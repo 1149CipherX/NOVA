@@ -39,6 +39,7 @@ function loadAppLockHarness({ hasWebCrypto, bioMock, webAuthnMock }) {
     AuthenticatorAssertionResponse: webAuthnMock?.AuthenticatorAssertionResponse ?? function () {},
     require(id) {
       if (id === './storage') return storageMod.exports;
+      if (id === './brand') return { brandText: s => s };
       throw new Error(`Unexpected import ${id}`);
     },
   });
@@ -132,7 +133,7 @@ function loadAppLockHarness({ hasWebCrypto, bioMock, webAuthnMock }) {
     document: { documentElement: { setAttribute() {}, style: { setProperty() {} } } },
     crypto: {}, TextEncoder, TextDecoder, Uint8Array, Uint32Array, DataView, ArrayBuffer,
     btoa, atob, console, Date, JSON, Map, Set, Object, String, Number, Array, Math, Promise,
-    require(id) { if (id === './storage') return sMod.exports; throw new Error(id); },
+    require(id) { if (id === './storage') return sMod.exports; if (id === './brand') return { brandText: s => s }; throw new Error(id); },
   });
   vm.runInContext(`(function(exports, require, module){${compile(storageSrc)}})`, ctx)(sMod.exports, ctx.require, sMod);
   vm.runInContext(`(function(exports, require, module){${compile(src)}})`, ctx)(lMod.exports, ctx.require, lMod);

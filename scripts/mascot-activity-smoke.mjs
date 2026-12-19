@@ -65,6 +65,7 @@ try {
     export * from ${JSON.stringify(path.join(root, 'src/lib/dailyCurator.ts'))};
     export * from ${JSON.stringify(path.join(root, 'src/lib/reminders.ts'))};
     export * from ${JSON.stringify(path.join(root, 'src/lib/launcherIcon.ts'))};
+    export * from ${JSON.stringify(path.join(root, 'src/lib/dailyLogo.ts'))};
     export * from ${JSON.stringify(path.join(root, 'src/lib/brand.ts'))};
     export * from ${JSON.stringify(path.join(root, 'src/lib/storage.ts'))};
     export * from ${JSON.stringify(path.join(root, 'src/lib/utils.ts'))};
@@ -228,32 +229,42 @@ try {
   const iconNight = api.getSituationalAppIcon(nightCurator, 'home');
   assert.notEqual(iconChess.id, iconNight.id, 'Expected distinct situational icons for chess vs night home');
 
-  // Strict <= 7/day Notification Cap even with all smart nudge topics armed
+  // Strict <= 7/day Notification Cap AND >= 20 min stagger even when multiple topics collide
   const allTopics = {};
-  for (const t of api.SMART_NUDGE_TOPICS) allTopics[t.id] = true;
-  const currentPrefs = api.getSmartNudgePrefs();
-  api.saveSmartNudgePrefs({
-    ...currentPrefs,
-    enabled: true,
-    briefing: true,
-    eveningWrap: true,
-    nightReflect: true,
-    topics: allTopics,
-  });
+  for (const t of api.SMART_NUDGE_TOPICS) allTopics[t.id] = { enabled: true, time: '14:00' };
+  api.saveSmartNudgePrefs(allTopics);
   const slots = api.buildUpcomingSmartSlots(2);
   const countsByDay = new Map();
+  let prevAtMs = 0;
   for (const slot of slots) {
-    const k = String(slot.fireAtMs ? new Date(slot.fireAtMs).toISOString().slice(0, 10) : slot.tag || 'day');
-    // Group by calendar date of trigger
-    const dateKey = new Date(slot.atMs ?? slot.fireAtMs ?? Date.now()).toISOString().slice(0, 10);
+    const at = Number(slot.atMs ?? slot.fireAtMs ?? 0);
+    if (prevAtMs > 0 && new Date(prevAtMs).toDateString() === new Date(at).toDateString()) {
+      assert.ok(at - prevAtMs >= api.SMART_MIN_GAP_MIN * 60000, `Smart notifications must be staggered >= ${api.SMART_MIN_GAP_MIN}m apart`);
+    }
+    prevAtMs = at;
+    const dateKey = new Date(at || Date.now()).toISOString().slice(0, 10);
     countsByDay.set(dateKey, (countsByDay.get(dateKey) || 0) + 1);
   }
   for (const [dk, cnt] of countsByDay.entries()) {
     assert.ok(cnt <= 7, `Notification slots exceeded 7/day cap on ${dk}: got ${cnt}`);
   }
   assert.ok(api.getDailyNotificationBudgetStatus().cap <= 7, 'Notification budget cap must never exceed 7/day');
+  // Verify battery auto event triggers stagger instead of shooting at once
+  api.saveEventTriggers([
+    { id: 'ev-a', kind: 'battery_drop', label: 'A', enabled: true, threshold: 30, title: 'Low A', body: 'Body A', moduleId: 'settings' },
+    { id: 'ev-b', kind: 'battery_drop', label: 'B', enabled: true, threshold: 28, title: 'Low B', body: 'Body B', moduleId: 'settings' },
+  ]);
+  const evFired = api.evaluateBatteryLevel(25, false, false);
+  assert.ok(evFired.length <= 1, `Automatic battery events must not shoot multiple alerts at once (fired ${evFired.length})`);
 
-  // 10. Verify NOVA default app name + 1-5 char limit, brandText scoping, 16-variant launcher icon & 3-day/opened New badges
+  // Daily logo alternating check (Crystal day 0 -> Chrome day 1)
+  const logoDay0 = new Date(2026, 11, 19, 10, 0, 0);
+  const logoDay1 = new Date(2026, 11, 20, 10, 0, 0);
+  api.lsRemove(api.LOGO_ORIGIN_KEY);
+  assert.equal(api.getDailyLogoVariant(logoDay0), 'crystal', 'Day 0 logo must default to Crystal');
+  assert.equal(api.getDailyLogoVariant(logoDay1), 'chrome', 'Day 1 logo must switch automatically to Chrome');
+
+  // 10. Verify NOVA default app name + 1-5 char limit, brandText scoping, 18-variant launcher icon (2 logos + 16 mascots) & 3-day/opened New badges
   assert.equal(api.DEFAULT_STUDIO_PREFS.appTitle, 'NOVA', 'App name must default to NOVA');
   assert.equal(api.APP_TITLE_MAX_LEN, 5);
   assert.equal(api.sanitizeStudioPrefs({ appTitle: 'ABCDEFG' }).appTitle, 'ABCDE', 'appTitle must clamp to 5 chars');
@@ -261,15 +272,19 @@ try {
 
   const nativeCalls = [];
   globalThis.window.NovaNative = { setLauncherIcon: idx => nativeCalls.push(idx) };
-  assert.equal(api.LAUNCHER_ICON_VARIANTS.length, 16, 'Expected 16 built-in mascot variants');
+  assert.equal(api.LAUNCHER_ICON_VARIANTS.length, 18, 'Expected 2 brand logos + 16 mascot variants');
   api.lsSet(api.LAUNCHER_ICON_KEY, 0);
+  api.lsSet(api.LAUNCHER_ICON_DAY_KEY, api.dayKeyFromIndex(api.localDayIndex(new Date())));
   assert.equal(api.syncLauncherIconOnBoot(), 0);
-  assert.deepEqual(nativeCalls, [], 'Startup sync with unset icon must not invoke setLauncherIcon(0) wrap');
+  assert.deepEqual(nativeCalls, [], 'Startup sync with Crystal logo (0) must not invoke native wrap');
   api.setLauncherIconFromEvent(7);
   assert.equal(api.getActiveLauncherIconIdx(), 7);
   assert.deepEqual(nativeCalls, [7]);
   assert.equal(api.syncLauncherIconOnBoot(), 7, 'Startup sync must preserve chosen icon without rotating');
   assert.deepEqual(nativeCalls, [7, 7]);
+  api.setLauncherIconFromEvent(17);
+  assert.equal(api.getActiveLauncherIconIdx(), 17);
+  assert.deepEqual(nativeCalls, [7, 7], 'Chrome emblem (17) must not wrap onto native 1..16 emoji alias');
 
   const t0 = new Date('2026-12-18T10:00:00Z');
   api.resetActivitySignals();

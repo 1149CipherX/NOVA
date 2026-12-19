@@ -1,13 +1,16 @@
-// ═════════════════════════════════════════════════════════════════════════════
-// NOVA ✦ · EVENT-DRIVEN LAUNCHER ICON (`src/lib/launcherIcon.ts`)
-// The launcher icon is the app's existing upright NOVA icon (`ic_nova`, alias
-// index 0 = MainActivityNova). It NEVER rotates on launch or on navigation.
-// Only real in-app events (mascot achievements / mood milestones or an explicit
-// `nova:launcher-icon` event) may switch to one of the 16 upright emotion
-// aliases (`ic_nova_emo_1..16`), and boot simply re-applies the stored choice.
-// ═════════════════════════════════════════════════════════════════════════════
+// NOVA ✦ — EVENT-DRIVEN + DAILY LAUNCHER ICON (`src/lib/launcherIcon.ts`)
+// Index map (matches the native APK activity aliases):
+//   0      = default Neon Crystal Emblem (`@mipmap/ic_nova`, MainActivityNova)
+//   1..16  = 16 upright mascot emotion icons (`@mipmap/ic_nova_emo_1..16`)
+//   17     = Futuristic Chrome Star (`@mipmap/ic_nova_chrome`, MainActivityChrome)
+// The launcher never cycles on every restart. The two brand emblems alternate
+// automatically once per local calendar day; mascot/emoji icons only switch on
+// real in-app events (`nova:mascot-event` milestones / `nova:launcher-icon`).
 import { getNovaNativeBridge } from '@/lib/androidBridge';
 import { lsGet, lsSet } from '@/lib/storage';
+import { dayKeyFromIndex, getDailyLogoVariant, localDayIndex } from '@/lib/dailyLogo';
+import crystalLogo from '@/assets/nova-crystal.webp';
+import chromeLogo from '@/assets/nova-chrome.webp';
 import emo01 from '@/assets/launcher/emo-01.webp';
 import emo02 from '@/assets/launcher/emo-02.webp';
 import emo03 from '@/assets/launcher/emo-03.webp';
@@ -27,17 +30,21 @@ import emo16 from '@/assets/launcher/emo-16.webp';
 
 export const LAUNCHER_EMOJI_COUNT = 16;
 export const LAUNCHER_ICON_KEY = 'nova_launcher_icon_idx';
+export const LAUNCHER_ICON_DAY_KEY = 'nova_launcher_icon_day';
 export const ICON_CHANGE_TRIGGER_CODE = 'icon_change';
-/** 0 = unset/manifest default (`MainActivityEmo1` enabled in APK). */
+/** 0 = default Neon Crystal Emblem (`ic_nova`). */
 export const LAUNCHER_BASE_INDEX = 0;
+/** 17 = Futuristic Chrome Star (`ic_nova_chrome`). */
+export const LAUNCHER_CHROME_INDEX = 17;
 
 export interface LauncherIconVariant {
   index: number;
   label: string;
   src: string;
+  brand?: boolean;
 }
 
-export const LAUNCHER_ICON_VARIANTS: readonly LauncherIconVariant[] = [
+const EMOJI_VARIANTS: LauncherIconVariant[] = [
   { index: 1, label: 'Happy', src: emo01 },
   { index: 2, label: 'Cool', src: emo02 },
   { index: 3, label: 'Playful', src: emo03 },
@@ -54,6 +61,12 @@ export const LAUNCHER_ICON_VARIANTS: readonly LauncherIconVariant[] = [
   { index: 14, label: 'Smug', src: emo14 },
   { index: 15, label: 'Worried', src: emo15 },
   { index: 16, label: 'Welcome', src: emo16 },
+];
+
+export const LAUNCHER_ICON_VARIANTS: readonly LauncherIconVariant[] = [
+  { index: LAUNCHER_BASE_INDEX, label: 'Crystal', src: crystalLogo, brand: true },
+  ...EMOJI_VARIANTS,
+  { index: LAUNCHER_CHROME_INDEX, label: 'Chrome', src: chromeLogo, brand: true },
 ];
 
 /** Mascot emotions → upright 16-icon emotion sheet indices (1-based). */
@@ -93,14 +106,16 @@ export const LAUNCHER_EMOTION_ICON_MAP: Record<string, number> = {
   welcome: 16,
 };
 
-/** Returns 0 (base ic_nova) when unset/invalid, otherwise 0..16. */
+/** Returns 0..17; unknown values fall back to the crystal emblem (0). */
 export function normalizeLauncherIconIdx(raw: unknown): number {
   const n = typeof raw === 'number' ? raw : Number(raw);
-  if (!Number.isFinite(n) || n < 1) return LAUNCHER_BASE_INDEX;
-  return ((Math.trunc(n) - 1) % LAUNCHER_EMOJI_COUNT) + 1;
+  if (!Number.isFinite(n)) return LAUNCHER_BASE_INDEX;
+  const idx = Math.trunc(n);
+  if (idx === LAUNCHER_BASE_INDEX || idx === LAUNCHER_CHROME_INDEX) return idx;
+  if (idx >= 1 && idx <= LAUNCHER_EMOJI_COUNT) return idx;
+  return LAUNCHER_BASE_INDEX;
 }
 
-/** Maps a mascot emotion id to a 1..16 launcher icon; unknown emotions keep the base icon. */
 export function launcherIconIndexForEmotion(emotion: unknown): number {
   if (typeof emotion !== 'string' || !emotion) return LAUNCHER_BASE_INDEX;
   const key = emotion.trim().toLowerCase();
@@ -118,42 +133,79 @@ function readStoredIdx(): number {
 
 function applyNative(idx: number): void {
   try {
-    // 0 = base `ic_nova` alias; 1..16 = upright emotion aliases.
-    getNovaNativeBridge()?.setLauncherIcon?.(idx);
+    const clean = normalizeLauncherIconIdx(idx);
+    if (clean >= 1 && clean <= LAUNCHER_EMOJI_COUNT) {
+      getNovaNativeBridge()?.setLauncherIcon?.(clean);
+    }
   } catch {
     /* web preview / bridge absent */
   }
 }
 
-/** Current persisted launcher icon index (0 = existing NOVA icon). */
+/** Current persisted launcher icon index (0 = Crystal default, 17 = Chrome). */
 export function getActiveLauncherIconIdx(): number {
   return readStoredIdx();
 }
 
-/**
- * Boot-time sync: re-applies a previously chosen 1..16 launcher icon without rotating
- * or cycling. Note: when stored idx is 0 (unset manifest default MainActivityEmo1),
- * we do NOT call native `setLauncherIcon(0)` because `NovaLauncherHelper` wraps 0 -> 16.
- */
-export function syncLauncherIconOnBoot(): number {
-  const idx = readStoredIdx();
-  if (idx >= 1) {
-    applyNative(idx);
-  }
-  return idx;
+/** Daily emblem index: day 0 = Crystal, day 1 = Chrome, alternating. */
+export function getDailyLauncherIndex(now = new Date()): number {
+  return getDailyLogoVariant(now) === 'chrome' ? LAUNCHER_CHROME_INDEX : LAUNCHER_BASE_INDEX;
+}
+
+function isEmblemIndex(idx: number): boolean {
+  return idx === LAUNCHER_BASE_INDEX || idx === LAUNCHER_CHROME_INDEX;
 }
 
 /**
- * Event-driven launcher icon change. Pass 1..16 for a built-in mascot variant, or 0
- * to reset back to the default variant (#1 MainActivityEmo1). No-op when unchanged.
+ * Boot sync: re-applies the stored icon without cycling. Emblem picks advance
+ * at most once per local calendar day (automatic daily Crystal ↔ Chrome switch);
+ * an explicit emblem pick made today is respected until the next day. Mascot
+ * emoji picks (1..16) stay put until an explicit event changes them.
+ */
+export function syncLauncherIconOnBoot(now = new Date()): number {
+  const today = dayKeyFromIndex(localDayIndex(now));
+  let rawStored: unknown = null;
+  try { rawStored = lsGet<unknown>(LAUNCHER_ICON_KEY, null); } catch { /* ignore */ }
+  const hasStored = rawStored !== null && rawStored !== undefined && rawStored !== '';
+  let stored = readStoredIdx();
+  let lastDay: string | null = null;
+  try { lastDay = lsGet<string | null>(LAUNCHER_ICON_DAY_KEY, null); } catch { /* ignore */ }
+  let shouldApply = hasStored;
+  if (isEmblemIndex(stored)) {
+    if (!hasStored) {
+      // Fresh install: Crystal is already the manifest default (MainActivityNova),
+      // so no native call is needed on day 0. Record the daily baseline instead.
+      stored = getDailyLauncherIndex(now);
+      shouldApply = stored !== LAUNCHER_BASE_INDEX;
+      try {
+        lsSet(LAUNCHER_ICON_KEY, stored);
+        lsSet(LAUNCHER_ICON_DAY_KEY, today);
+      } catch { /* storage blocked */ }
+    } else if (lastDay !== today) {
+      // Automatic daily Crystal <-> Chrome emblem switch (once per calendar day).
+      stored = getDailyLauncherIndex(now);
+      shouldApply = true;
+      try {
+        lsSet(LAUNCHER_ICON_KEY, stored);
+        lsSet(LAUNCHER_ICON_DAY_KEY, today);
+      } catch { /* storage blocked — still apply natively */ }
+    }
+  }
+  if (shouldApply) applyNative(stored);
+  return stored;
+}
+
+/**
+ * Event-driven launcher icon change. Accepts 0 (Crystal), 1..16 (mascots) or
+ * 17 (Chrome). No-op when the requested icon is already active.
  */
 export function setLauncherIconFromEvent(index: number): number {
-  const normalized = normalizeLauncherIconIdx(index);
-  const next = normalized === LAUNCHER_BASE_INDEX ? 1 : normalized;
+  const next = normalizeLauncherIconIdx(index);
   const current = readStoredIdx();
   if (next === current) return next;
   try {
     lsSet(LAUNCHER_ICON_KEY, next);
+    lsSet(LAUNCHER_ICON_DAY_KEY, dayKeyFromIndex(localDayIndex()));
   } catch {
     /* storage blocked — still apply natively */
   }
@@ -161,9 +213,9 @@ export function setLauncherIconFromEvent(index: number): number {
   return next;
 }
 
-/** Restores the default built-in mascot launcher icon (#1 MainActivityEmo1). */
+/** Restores the default Neon Crystal Emblem launcher icon (#0). */
 export function resetLauncherIconToDefault(): number {
-  return setLauncherIconFromEvent(1);
+  return setLauncherIconFromEvent(LAUNCHER_BASE_INDEX);
 }
 
 /**
@@ -181,12 +233,14 @@ export function registerLauncherIconEvents(): () => void {
     const milestone = detail.milestone === true || isMilestoneMascotSource(detail);
     if (!milestone) return;
     const idx = launcherIconIndexForEmotion(detail.emotion);
-    if (idx > LAUNCHER_BASE_INDEX) setLauncherIconFromEvent(idx);
+    if (idx >= 1 && idx <= LAUNCHER_EMOJI_COUNT) setLauncherIconFromEvent(idx);
   };
   const onExplicit = (e: Event) => {
-    const detail = (e as CustomEvent<{ index?: number; emotion?: string }>).detail;
+    const detail = (e as CustomEvent<{ index?: number; emotion?: string; variant?: string }>).detail;
     if (!detail) return;
     if (typeof detail.index === 'number') setLauncherIconFromEvent(detail.index);
+    else if (detail.variant === 'chrome') setLauncherIconFromEvent(LAUNCHER_CHROME_INDEX);
+    else if (detail.variant === 'crystal') setLauncherIconFromEvent(LAUNCHER_BASE_INDEX);
     else if (detail.emotion) setLauncherIconFromEvent(launcherIconIndexForEmotion(detail.emotion));
   };
   window.addEventListener('nova:mascot-event', onMascot);

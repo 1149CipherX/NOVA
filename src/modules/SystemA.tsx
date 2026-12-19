@@ -1352,6 +1352,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
 
 /* ================= Future Path ================= */
 export function FuturePath({ onBack }: ModuleProps) {
+  const brand = useBrand();
   const [checked, setChecked] = useLocalState<number[]>('nova_aid_checklist', []);
   return (
     <ModuleShell title="Future Path" sub="After HSSC-II: universities, tests, aid" onBack={onBack} icon={<GraduationCap size={17} />}>
@@ -1384,7 +1385,7 @@ export function FuturePath({ onBack }: ModuleProps) {
               role="checkbox" aria-checked={checked.includes(i)}
               className="bento bento-tile flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-left">
               <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded border text-[10px]', checked.includes(i) ? 'grad border-transparent text-white' : 'border-white/20')}>{checked.includes(i) ? '✓' : ''}</span>
-              <span className={cn('text-[11px]', checked.includes(i) && 'line-through opacity-60')}>{c}</span>
+              <span className={cn('text-[11px]', checked.includes(i) && 'line-through opacity-60')}>{brand(c)}</span>
             </button>
           ))}
         </div>

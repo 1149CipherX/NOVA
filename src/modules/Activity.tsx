@@ -108,15 +108,15 @@ export function ActivityHub() {
           <div className="bento space-y-2.5 p-3" data-testid="activity-brain-panel">
             {mascotMood && (
               <>
-                <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[.03] p-2">
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-white/10 bg-white/[.03] p-2.5 text-center">
                   <NovaMascot
                     emotion={previewEmotion ?? mascotMood.emotion}
-                    size={52}
-                    className="shrink-0"
+                    size={58}
+                    className="mx-auto shrink-0"
                     onClick={() => setShowMoodTray(s => !s)}
                   />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="w-full min-w-0">
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
                       <span className="text-[10px] font-bold text-[var(--accent-2)]">{mascotMood.salutation}</span>
                       <MascotMoodChip mood={mascotMood} />
                       <button

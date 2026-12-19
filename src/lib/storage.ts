@@ -49,14 +49,14 @@ export const ALL_LS_KEYS = [
   'nova_typing_stats', 'nova_skills_progress', 'nova_gk_known', 'nova_gk_stats', 'nova_worldmap_stats',
   'nova_last_backup_at', 'nova_last_backup_filename', 'nova_backup_overwrite_mode', 'nova_backup_include_media', 'nova_faith_lang',
   'nova_subject_files', 'nova_earth_custom', 'nova_idb_failed_writes',
-  'nova_arroxy_endpoint', 'nova_nudge_prefs', 'nova_nudge_last', 'nova_native_armed',
+  'nova_arroxy_endpoint', 'nova_nudge_prefs', 'nova_nudge_last', 'nova_nudge_gate', 'nova_native_armed',
   'nova_usage_history', 'nova_event_triggers', 'nova_media_positions', 'nova_media_last_track', 'nova_media_stats', 'nova_media_liked',
   'nova_interest_profile', 'nova_streak_shield', 'nova_nexus_history', 'nova_live_earth_cache',
   'nova_media_placeholders',
   // Activity brain (open/session/battery rhythm), exploration coverage/missions & streak guardian state
   'nova_activity_signals', 'nova_exploration', 'nova_streak_guard',
   // User-centered daily pillar time plan & 7/day notification budget counter
-  'nova_user_plan', 'nova_notif_daily_counts', 'nova_launcher_icon_idx',
+  'nova_user_plan', 'nova_notif_daily_counts', 'nova_launcher_icon_idx', 'nova_launcher_icon_day', 'nova_logo_origin_day',
   // Section "New" badge first-seen/seen registry (expires after 3 days or once opened)
   'nova_new_badges',
 ] as const;
@@ -564,6 +564,7 @@ export const BACKUP_EXCLUDED_KEYS = new Set<string>([
   'nova_pending_route',
   'nova_native_armed',
   'nova_notif_daily_counts',
+  'nova_nudge_gate',
   'nova_prerestore_meta',
   'nova_idb_failed_writes',
 ]);
@@ -1051,6 +1052,78 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     }
   }
 
+  if ('nova_nudge_prefs' in data && data.nova_nudge_prefs != null) {
+    const np = data.nova_nudge_prefs;
+    if (!isPlainObj(np)) return 'Invalid smart notification preferences.';
+    const entries = Object.entries(np);
+    if (entries.length > 64) return 'Too many smart notification preference entries.';
+    for (const [id, pref] of entries) {
+      if (!/^[a-z0-9-]{1,48}$/.test(id)) return 'Invalid smart notification topic id.';
+      if (!isPlainObj(pref) || typeof pref.enabled !== 'boolean') return `Invalid smart notification preference for ${id}.`;
+      if (typeof pref.time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(pref.time)) return `Invalid smart notification time for ${id}.`;
+    }
+  }
+
+  if ('nova_nudge_last' in data && data.nova_nudge_last != null) {
+    const nl = data.nova_nudge_last;
+    if (!isPlainObj(nl)) return 'Invalid smart notification history.';
+    const entries = Object.entries(nl);
+    if (entries.length > 64) return 'Too many smart notification history entries.';
+    for (const [id, day] of entries) {
+      if (!/^[a-z0-9-]{1,48}$/.test(id)) return 'Invalid smart notification history topic.';
+      if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return 'Invalid smart notification history date.';
+    }
+  }
+
+  if ('nova_event_triggers' in data && data.nova_event_triggers != null) {
+    const rules = data.nova_event_triggers;
+    if (!Array.isArray(rules) || rules.length > 32) return 'Invalid event notification rules list.';
+    const kinds = new Set(['battery_drop', 'battery_charge', 'storage_high', 'net_online']);
+    for (const rule of rules) {
+      if (!isPlainObj(rule)) return 'Invalid event notification rule.';
+      if (typeof rule.id !== 'string' || !rule.id || rule.id.length > 64) return 'Invalid event notification rule id.';
+      if (rule.kind !== undefined && (typeof rule.kind !== 'string' || !kinds.has(rule.kind))) {
+        return 'Invalid event notification rule kind.';
+      }
+      if (typeof rule.enabled !== 'boolean') return 'Invalid event notification rule enabled flag.';
+      if (rule.threshold !== undefined && (typeof rule.threshold !== 'number' || !Number.isFinite(rule.threshold) || rule.threshold < 0 || rule.threshold > 100)) {
+        return 'Invalid event notification threshold.';
+      }
+      if ((rule.title !== undefined && (typeof rule.title !== 'string' || rule.title.length > 160))
+        || (rule.body !== undefined && (typeof rule.body !== 'string' || rule.body.length > 400))) {
+        return 'Invalid event notification copy.';
+      }
+      if (rule.moduleId !== undefined && (typeof rule.moduleId !== 'string' || rule.moduleId.length > 48)) {
+        return 'Invalid event notification target module.';
+      }
+    }
+  }
+
+  if ('nova_new_badges' in data && data.nova_new_badges != null) {
+    const badges = data.nova_new_badges;
+    if (!isPlainObj(badges)) return 'Invalid section badge registry.';
+    const entries = Object.entries(badges);
+    if (entries.length > 256) return 'Too many section badge entries.';
+    for (const [id, ts] of entries) {
+      if (!/^[a-z0-9_-]{1,48}$/i.test(id)) return 'Invalid section badge id.';
+      if (typeof ts !== 'number' || !Number.isFinite(ts) || ts < 0) return 'Invalid section badge timestamp.';
+    }
+  }
+
+  const dayRegex = /^\d{4}-\d{2}-\d{2}$/;
+  for (const key of ['nova_launcher_icon_day', 'nova_logo_origin_day'] as const) {
+    if (key in data && data[key] != null) {
+      if (typeof data[key] !== 'string' || !dayRegex.test(String(data[key]))) return `Invalid ${key} date.`;
+    }
+  }
+  if ('nova_launcher_icon_idx' in data && data.nova_launcher_icon_idx != null) {
+    const idx = data.nova_launcher_icon_idx;
+    if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 0 || idx > 17) return 'Invalid launcher icon index.';
+  }
+  if ('nova_nudge_gate' in data && data.nova_nudge_gate != null && !isPlainObj(data.nova_nudge_gate)) {
+    return 'Invalid notification delivery gate.';
+  }
+
   return null;
 }
 
@@ -1090,6 +1163,10 @@ export interface BackupQuantitative {
   skippedMediaClips?: number;
   customPuzzles?: number;
   remindersCount?: number;
+  smartAlertsOn?: number;
+  launcherIconIdx?: number;
+  appTitle?: string;
+  dailyPlanMinutes?: number;
   stickyNotes?: number;
   vfsFiles?: number;
   linguaLanguages?: number;
@@ -1196,6 +1273,14 @@ export function collectQuantitative(
     ...(mediaBackup?.skippedMediaClips ? { skippedMediaClips: mediaBackup.skippedMediaClips } : {}),
     customPuzzles: arrLen('nova_chess_custom_puzzles'),
     remindersCount: arrLen('nova_reminders'),
+    smartAlertsOn: isPlainObj(data.nova_nudge_prefs)
+      ? Object.values(data.nova_nudge_prefs).filter(v => isPlainObj(v) && v.enabled === true).length
+      : undefined,
+    launcherIconIdx: typeof data.nova_launcher_icon_idx === 'number' ? data.nova_launcher_icon_idx : undefined,
+    appTitle: typeof studioObj.appTitle === 'string' ? studioObj.appTitle : undefined,
+    dailyPlanMinutes: isPlainObj(data.nova_user_plan) && typeof data.nova_user_plan.totalMinutes === 'number'
+      ? data.nova_user_plan.totalMinutes
+      : undefined,
     stickyNotes: arrLen('nova_stickies'),
     vfsFiles: Object.keys(vfsObj).length,
     linguaLanguages: Object.keys(linguaObj).length,
@@ -1895,6 +1980,9 @@ export async function importSecureBackup(json: string, passphrase?: string): Pro
   window.dispatchEvent(new CustomEvent('nova:settings'));
   window.dispatchEvent(new CustomEvent('nova:reminder'));
   window.dispatchEvent(new CustomEvent('nova:interests'));
+  if ('nova_launcher_icon_idx' in (res.quantitative ?? {}) || lsGet('nova_launcher_icon_idx', null) !== null) {
+    window.dispatchEvent(new CustomEvent('nova:launcher-icon', { detail: { index: lsGet('nova_launcher_icon_idx', 0) } }));
+  }
   return { ok: res.ok, restored: res.restored, error: res.error, ownerName: res.ownerName, avatarRestored, audioRestored, audioFailed, missingLifeAudio, filesRestored, filesFailed, missingSubjectFiles, mediaClipsRestored, mediaThumbsRestored, mediaFailed, quantitative: res.quantitative, preRestoreSaved, snapshotWarning };
 }
 

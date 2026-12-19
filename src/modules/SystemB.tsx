@@ -11,7 +11,7 @@ import { removeAvatar, useAvatarUrl } from '@/lib/profile';
 import { APP_LOCK_SECURITY_NOTE, biometricSupported, disableAppLock, getAppLock, isWebCryptoSubtleAvailable, LOCK_QUESTIONS, registerBiometricCredential, saveAppLock, updateAppLockOptions, type AppLockKind } from '@/lib/appLock';
 import { detectAndroidCapabilities, getNativeBatteryInfo, getNativeDeviceInfo, getNativeNetworkStatus, openExternalUrl } from '@/lib/androidBridge';
 import { PatternPad } from '@/components/AppLockGate';
-import emblemUrl from '@/assets/nova-emblem.webp';
+import { useDailyLogo } from '@/lib/dailyLogo';
 import { NovaLoadingScreen } from '@/components/LoadingScreen';
 import { USEFUL_LINKS, VERIFIED_LINKS } from '@/data/knowledge/knowledge';
 import { MODULES, resolvedModeSet } from './registry';
@@ -310,6 +310,7 @@ export function UsefulLinks({ onBack }: ModuleProps) {
 type SettingsCategory = 'all' | 'theme' | 'modes' | 'security' | 'labs' | 'reminders' | 'backup' | 'about';
 
 export function SettingsModule({ onBack, target }: ModuleProps) {
+  const { src: emblemUrl } = useDailyLogo();
   const b = useBrand();
   const [settings, setSettingsState] = useState<NovaSettings>(getSettings);
   const [category, setCategory] = useState<SettingsCategory>(() => {
@@ -544,14 +545,14 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                       <button
                         type="button"
                         onClick={() => update({ theme: 'nebula' })}
-                        className={cn('rounded-lg border px-2 py-1 text-[9px] font-bold', curTheme?.mode !== 'light' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-white/10 text-[var(--muted)]')}
+                        className={cn('min-h-9 rounded-lg border px-2.5 py-1 text-[10px] font-bold', curTheme?.mode !== 'light' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-white/10 text-[var(--muted)]')}
                       >
                         Dark ({darkThemes.length})
                       </button>
                       <button
                         type="button"
                         onClick={() => update({ theme: 'daylight' })}
-                        className={cn('rounded-lg border px-2 py-1 text-[9px] font-bold', curTheme?.mode === 'light' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-white/10 text-[var(--muted)]')}
+                        className={cn('min-h-9 rounded-lg border px-2.5 py-1 text-[10px] font-bold', curTheme?.mode === 'light' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-white/10 text-[var(--muted)]')}
                       >
                         Light ({lightThemes.length})
                       </button>
@@ -563,11 +564,11 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                       const active = settings.theme === t.id;
                       return (
                         <button key={t.id} onClick={() => update({ theme: t.id })} aria-label={`${t.name} theme`}
-                          className={cn('relative flex min-h-[50px] flex-col items-center justify-end gap-1 rounded-xl border-2 p-1.5 transition-transform active:scale-95', active ? 'border-[var(--accent)] shadow-md' : 'border-white/10')}
+                          className={cn('relative flex min-h-[54px] flex-col items-center justify-end gap-1 rounded-xl border-2 p-1.5 transition-transform active:scale-95', active ? 'nova-confirm-pulse border-[var(--accent)] shadow-md' : 'border-white/10')}
                           style={{ background: `linear-gradient(135deg, ${t.bg}, ${t.a}33)` }}>
-                          {active && <Check size={9} className="absolute right-1 top-1 text-[var(--accent-2)]" />}
+                          {active && <Check size={10} className="absolute right-1 top-1 text-[var(--accent-2)]" />}
                           <span className="h-3.5 w-3.5 rounded-full" style={{ background: `linear-gradient(135deg, ${t.a}, ${t.b})` }} />
-                          <span className="w-full truncate text-center text-[7.5px] font-bold text-[#e8ebf4]">{t.name}</span>
+                          <span className="w-full truncate text-center text-[8.5px] font-bold text-[#e8ebf4]">{t.name}</span>
                         </button>
                       );
                     })}
@@ -578,11 +579,11 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                       const active = settings.theme === t.id;
                       return (
                         <button key={t.id} onClick={() => update({ theme: t.id })} aria-label={`${t.name} theme`}
-                          className={cn('relative flex min-h-[50px] flex-col items-center justify-end gap-1 rounded-xl border-2 p-1.5 transition-transform active:scale-95', active ? 'border-[var(--accent)] shadow-md' : 'border-white/15')}
+                          className={cn('relative flex min-h-[54px] flex-col items-center justify-end gap-1 rounded-xl border-2 p-1.5 transition-transform active:scale-95', active ? 'nova-confirm-pulse border-[var(--accent)] shadow-md' : 'border-white/15')}
                           style={{ background: `linear-gradient(135deg, ${t.surface}, ${t.a}22)` }}>
-                          {active && <Check size={9} className="absolute right-1 top-1 text-[var(--accent)]" />}
+                          {active && <Check size={10} className="absolute right-1 top-1 text-[var(--accent)]" />}
                           <span className="h-3.5 w-3.5 rounded-full" style={{ background: `linear-gradient(135deg, ${t.a}, ${t.b})` }} />
-                          <span className="w-full truncate text-center text-[7.5px] font-bold text-[#0f172a]">{t.name}</span>
+                          <span className="w-full truncate text-center text-[8.5px] font-bold text-[#0f172a]">{t.name}</span>
                         </button>
                       );
                     })}

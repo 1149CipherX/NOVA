@@ -3,14 +3,14 @@ import {
   ArrowLeft, ArrowRight, BarChart2, BookOpen, Bookmark, Check, CheckCircle2, ChevronRight, Code2, Crown,
   Download, Flame, HeartPulse, Lightbulb, RotateCcw, Search, ShieldCheck, Sigma, Sparkles, Star, Timer, Zap,
 } from 'lucide-react';
-import { LEARNING_PATHS, type CourseCategory, type LearningPath } from '@/data/knowledge/learningPaths';
-import { HOW_TO_GUIDES, type HowToGuide } from '@/data/knowledge/howToGuides';
+import { LEARNING_PATHS as RAW_LEARNING_PATHS, type CourseCategory, type LearningPath } from '@/data/knowledge/learningPaths';
+import { HOW_TO_GUIDES as RAW_HOW_TO_GUIDES, type HowToGuide } from '@/data/knowledge/howToGuides';
 import { computeSmartStudyPrescription } from '@/lib/studyIntelligence';
 import { addXp } from '@/lib/xp';
 import { download, playChime, toast } from '@/lib/utils';
 import { Btn, Chip, ModuleShell, Progress, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
-import { useBrand } from '@/lib/brand';
+import { brandDeep, useBrand } from '@/lib/brand';
 
 interface TrackProgress {
   completedSteps: number[];
@@ -63,6 +63,9 @@ const GUIDE_CATEGORY_BY_ID: Record<string, Exclude<GuideFilter, 'All'>> = {
 
 export default function LearningPaths({ onBack, onNavigate, target }: ModuleProps) {
   const brand = useBrand();
+  // Course bodies/examples and How-To details are branded at render.
+  const LEARNING_PATHS = useMemo(() => RAW_LEARNING_PATHS.map(item => brandDeep(item)), [brand]);
+  const HOW_TO_GUIDES = useMemo(() => RAW_HOW_TO_GUIDES.map(item => brandDeep(item)), [brand]);
   const [progress, setProgress] = useLocalState<ProgressMap>('nova_learning_paths', {});
   const [tab, setTab] = useState<ViewTab>(() => (target === 'howto' ? 'howto' : 'paths'));
   const [catFilter, setCatFilter] = useState<CategoryFilter>('All');

@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, Atom, BookOpen, CalendarClock, Camera, CheckCirc
 import { useEffect, useRef, useState } from 'react';
 import { applySettings, getSettings, importSecureBackup, inspectBackup, lsSet, readBackupFileSafe, saveSettings, THEMES, type BackupInspection, type ContentMode } from '@/lib/storage';
 import { DEFAULT_USER_PLAN, FUN_FOCUS_OPTIONS, LEARNING_FOCUS_OPTIONS, saveUserDailyPlan, type FunFocusId, type LearningFocusId, type UserDailyPlan } from '@/lib/dailyCurator';
+import { enableProactiveRetentionAlerts } from '@/lib/reminders';
 import { SUBJECTS } from '@/data/subjects/study';
 import { getInterestProfile, INTEREST_TOPICS, setInterestPersonalization, setStartingInterests, toggleSeededInterest, type InterestTopicId } from '@/lib/interestEngine';
 import { emitMascotEvent, type MascotEmotion } from '@/lib/mascotEngine';
@@ -139,6 +140,7 @@ export function OnboardingCard({
       examDate: /^\d{4}-\d{2}-\d{2}$/.test(examDate) ? examDate : '2027-05-15',
     });
     saveUserDailyPlan({ ...planDraft, totalMinutes: goalMin });
+    enableProactiveRetentionAlerts();
     // Derive starting interest seeds from explicit picks + Learning preferences so interests start accurate & evolve cleanly.
     const autoTopics = new Set<InterestTopicId>(interestProf.seeded);
     if (planDraft.learningFocus.includes('coding')) autoTopics.add('computing');
@@ -157,40 +159,38 @@ export function OnboardingCard({
 
   return (
     <section ref={cardRef} aria-label="First-time setup wizard" className="bento-hero anim-rise mb-3 scroll-mt-40 p-3.5">
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <NovaMascot
-            emotion={hasExistingProfile ? (importInfo?.ok ? 'amazed' : 'thinking') : step === 1 ? 'affectionate' : step === 2 ? 'deep_thinking' : 'cool'}
-            size={46}
-            force
-            className="shrink-0"
-          />
-          <div>
-            <p className="micro text-[var(--accent-2)]">
-              {hasExistingProfile ? 'Restore Existing Profile' : `${b('New to NOVA')} · Step ${step} of 3`}
-            </p>
-            <h2 className="text-[14px] font-bold leading-tight">
-              {hasExistingProfile
-                ? b('Import your NOVA backup')
-                : step === 1
-                  ? 'Set up your profile & photo'
-                  : step === 2
-                    ? 'Important dates & study goal'
-                    : 'Interests, theme & device lock'}
-            </h2>
-            <p className="text-[9.5px] leading-snug text-[var(--muted)]">
-              {b('Hi, I’m NOVA — I learn your rhythm, shift with your interests & keep your streak alive.')}
-            </p>
-          </div>
-        </div>
+      <div className="relative mb-2.5 flex flex-col items-center text-center">
         <button
           type="button"
           onClick={() => { lsSet('nova_onboarding_done', true); onDone(); }}
           aria-label="Skip setup wizard"
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-white/10 text-[var(--muted)]"
+          className="absolute right-0 top-0 grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-white/10 text-[var(--muted)]"
         >
           <X size={16} />
         </button>
+        <NovaMascot
+          emotion={hasExistingProfile ? (importInfo?.ok ? 'amazed' : 'thinking') : step === 1 ? 'affectionate' : step === 2 ? 'deep_thinking' : 'cool'}
+          size={58}
+          force
+          className="mx-auto mb-1.5 shrink-0"
+        />
+        <div className="w-full px-8">
+          <p className="micro text-[var(--accent-2)]">
+            {hasExistingProfile ? 'Restore Existing Profile' : `${b('New to NOVA')} · Step ${step} of 3`}
+          </p>
+          <h2 className="text-[14px] font-bold leading-tight">
+            {hasExistingProfile
+              ? b('Import your NOVA backup')
+              : step === 1
+                ? 'Set up your profile & photo'
+                : step === 2
+                  ? 'Important dates & study goal'
+                  : 'Interests, theme & device lock'}
+          </h2>
+          <p className="text-[9.5px] leading-snug text-[var(--muted)]">
+            {b('Hi, I’m NOVA — I learn your rhythm, shift with your interests & keep your streak alive.')}
+          </p>
+        </div>
       </div>
 
       {/* Introduction Slides carousel */}
@@ -199,7 +199,7 @@ export function OnboardingCard({
           <NovaMascot emotion={slide.emotion} size={34} force glow={false} className="shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="text-[10.5px] font-bold text-[var(--accent-2)]">{b(slide.title)}</p>
-            <p className="text-[9px] leading-snug text-[var(--muted)]">{slide.copy}</p>
+            <p className="text-[9px] leading-snug text-[var(--muted)]">{b(slide.copy)}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button

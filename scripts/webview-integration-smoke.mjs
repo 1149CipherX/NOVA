@@ -1133,7 +1133,7 @@ try {
   await page.getByText(/Atomic Habits/i).first().click();
   await page.getByRole('button', { name: 'Book Flip', exact: true }).click();
   await page.getByText(/Book Flip · Page 1\/3/i).waitFor({ timeout: 3000 });
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: /Next page/i }).click();
   await page.getByText(/Book Flip · Page 2\/3/i).waitFor({ timeout: 3000 });
   await page.keyboard.press('Escape');
 
@@ -1179,7 +1179,7 @@ try {
   await page.getByRole('textbox', { name: 'Search NOVA' }).fill('icon_change');
   const iconDialog = page.locator('[data-testid="icon-picker-modal"]');
   await iconDialog.waitFor({ timeout: 4000 });
-  assert.equal(await iconDialog.locator('button[data-testid^="launcher-icon-option-"]').count(), 16, 'Expected all 16 mascot launcher icon variants in picker');
+  assert.equal(await iconDialog.locator('button[data-testid^="launcher-icon-option-"]').count(), 18, 'Expected 2 brand logos + 16 mascot variants in icon picker');
   await iconDialog.locator('[data-testid="launcher-icon-option-7"]').click();
   await page.waitForTimeout(200);
   const afterIconPick = await page.evaluate(() => ({

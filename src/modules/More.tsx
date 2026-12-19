@@ -90,7 +90,7 @@ export default function More({ onBack, onNavigate, target }: ModuleProps) {
             <button key={m.id} onClick={() => onNavigate(m.id)} className="bento bento-tile flex min-h-[68px] items-center gap-2.5 p-3 text-left">
               <m.icon size={18} className="shrink-0 text-[var(--accent-2)]" />
               <span className="min-w-0 flex-1">
-                <span className="block text-[11px] font-semibold leading-tight">{m.name}</span>
+                <span className="block text-[11px] font-semibold leading-tight">{brandText(m.name)}</span>
                 <span className="mt-0.5 block line-clamp-2 text-[9px] leading-snug text-[var(--muted)]">{brandText(m.desc)}</span>
               </span>
             </button>
@@ -159,7 +159,7 @@ export default function More({ onBack, onNavigate, target }: ModuleProps) {
                   <button key={m.id} onClick={() => onNavigate(m.id)} className="bento bento-tile flex min-h-[68px] items-center gap-2.5 p-3 text-left">
                     <m.icon size={18} className="shrink-0 text-[var(--accent-2)]" />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[11px] font-semibold leading-tight">{m.name}</span>
+                      <span className="block text-[11px] font-semibold leading-tight">{brandText(m.name)}</span>
                       <span className="mt-0.5 block line-clamp-2 text-[9px] leading-snug text-[var(--muted)]">{brandText(m.desc)}</span>
                     </span>
                   </button>
@@ -210,7 +210,7 @@ export default function More({ onBack, onNavigate, target }: ModuleProps) {
                   <button key={m.id} onClick={() => onNavigate(m.id)} className="bento bento-tile flex min-h-[68px] items-center gap-2.5 p-3 text-left">
                     <m.icon size={18} className="shrink-0 text-[var(--accent-2)]" />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[11px] font-semibold leading-tight">{m.name}</span>
+                      <span className="block text-[11px] font-semibold leading-tight">{brandText(m.name)}</span>
                       <span className="mt-0.5 block line-clamp-2 text-[9px] leading-snug text-[var(--muted)]">{brandText(m.desc)}</span>
                     </span>
                   </button>
@@ -261,7 +261,7 @@ export default function More({ onBack, onNavigate, target }: ModuleProps) {
                   <button key={m.id} onClick={() => onNavigate(m.id)} className="bento bento-tile flex min-h-[68px] items-center gap-2.5 p-3 text-left">
                     <m.icon size={18} className="shrink-0 text-[var(--accent-2)]" />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[11px] font-semibold leading-tight">{m.name}</span>
+                      <span className="block text-[11px] font-semibold leading-tight">{brandText(m.name)}</span>
                       <span className="mt-0.5 block line-clamp-2 text-[9px] leading-snug text-[var(--muted)]">{brandText(m.desc)}</span>
                     </span>
                   </button>
@@ -335,7 +335,7 @@ export default function More({ onBack, onNavigate, target }: ModuleProps) {
                 <button key={m.id} onClick={() => onNavigate(m.id)} className="bento bento-tile flex min-h-[68px] items-center gap-2.5 p-3 text-left">
                   <span className={`nova-cat-badge grid h-9 w-9 shrink-0 place-items-center rounded-xl border ${badge}`}><m.icon size={17} /></span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[11px] font-semibold leading-tight">{m.name}</span>
+                    <span className="block text-[11px] font-semibold leading-tight">{brandText(m.name)}</span>
                     <span className="mt-0.5 flex items-start gap-1">
                       {isNew && <span className="mt-px shrink-0 rounded-full bg-[var(--accent)]/20 px-1.5 py-0.5 text-[7.5px] font-bold leading-none text-[var(--accent-2)]">New</span>}
                       <span className="line-clamp-2 text-[9px] leading-snug text-[var(--muted)]">{brandText(m.desc)}</span>

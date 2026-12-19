@@ -130,9 +130,9 @@ export function computeWikiSuggestions(limit = 10): WikiSuggestion[] {
   const savedQuotes = QUOTES.filter(q => savedIds.includes(q.id));
   const savedFacts = FACTS.filter(f => savedIds.includes(f.id));
   for (const q of savedQuotes.slice(0, 2)) {
-    const author = q.by.split(',')[0].trim();
+    const author = brandText(q.by.split(',')[0].trim());
     if (author && !/unknown|proverb/i.test(author)) {
-      push({ topic: author, reason: `From Saved Quote (${q.theme})`, source: 'saved', sub: q.text.slice(0, 68) });
+      push({ topic: author, reason: `From Saved Quote (${q.theme})`, source: 'saved', sub: brandText(q.text.slice(0, 68)) });
     }
   }
   for (const f of savedFacts.slice(0, 2)) {

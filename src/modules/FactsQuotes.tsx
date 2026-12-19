@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Bookmark, BookmarkCheck, Copy, Layers, Lightbulb, Quote as QuoteIcon, Search, Shuffle, Sparkles } from 'lucide-react';
-import { FACTS, QUOTES, SAVED_KEY, cleanAuthor, type Fact, type FactTopic, type Quote, type QuoteTheme } from '@/data/knowledge/dailyInspire';
+import { FACTS as RAW_FACTS, QUOTES as RAW_QUOTES, SAVED_KEY, cleanAuthor, type Fact, type FactTopic, type Quote, type QuoteTheme } from '@/data/knowledge/dailyInspire';
 import { Btn, Chip, Empty, ModuleShell, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn, copyText, toast } from '@/lib/utils';
 import { factToReview, quoteToReview } from '@/lib/inspireReview';
 import { getInterestSnapshot, scoreItemRelevance, trackInterestSignal } from '@/lib/interestEngine';
+import { brandDeep, useBrand } from '@/lib/brand';
 
 type Tab = 'quotes' | 'facts' | 'saved' | 'guess';
 const resolveTab = (t?: string): Tab => (t === 'facts' || t === 'saved' || t === 'guess' ? t : 'quotes');
@@ -73,7 +74,7 @@ function FactRow({ f, saved, onToggle, matched }: { f: Fact; saved: boolean; onT
 interface Q { quote: Quote; options: string[]; answer: string }
 
 function buildRound(): Q[] {
-  const pool = QUOTES.map(q => ({ q, a: cleanAuthor(q) })).filter((x): x is { q: Quote; a: string } => x.a !== null);
+  const pool = RAW_QUOTES.map(q => ({ q, a: cleanAuthor(q) })).filter((x): x is { q: Quote; a: string } => x.a !== null);
   const authors = [...new Set(pool.map(x => x.a))];
   const shuffle = <T,>(arr: T[]) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   // One question per distinct author so a round never repeats an answer.
@@ -86,6 +87,7 @@ function buildRound(): Q[] {
 }
 
 function Guess() {
+  const b = useBrand();
   const [best, setBest] = useLocalState<number>('nova_inspire_guess_best', 0);
   const [round, setRound] = useState<Q[]>(() => buildRound());
   const [i, setI] = useState(0);
@@ -126,7 +128,7 @@ function Guess() {
         <span className="text-[10px] font-bold uppercase tracking-[.12em] text-[var(--accent-2)]">Who said it? · {i + 1}/{round.length}</span>
         <Chip tone="muted">Score {score}</Chip>
       </div>
-      <p className="mb-3 text-[13.5px] font-medium leading-snug">“{cur.quote.text}”</p>
+      <p className="mb-3 text-[13.5px] font-medium leading-snug">“{b(cur.quote.text)}”</p>
       <div className="space-y-1.5">
         {cur.options.map(opt => {
           const right = opt === cur.answer;
@@ -134,14 +136,14 @@ function Guess() {
           return (
             <button key={opt} onClick={() => choose(opt)} disabled={!!picked}
               className={cn('bento bento-tile min-h-11 w-full border px-3 text-left text-[12px] font-semibold', state)}>
-              {opt}
+              {b(opt)}
             </button>
           );
         })}
       </div>
       {picked && (
         <div className="mt-3 flex items-center justify-between gap-2">
-          <p className="text-[11px] text-[var(--muted)]">{picked === cur.answer ? 'Correct.' : `It was ${cur.answer}.`} Attributions on quotes can be disputed.</p>
+          <p className="text-[11px] text-[var(--muted)]">{picked === cur.answer ? 'Correct.' : `It was ${b(cur.answer)}.`} Attributions on quotes can be disputed.</p>
           <Btn small variant="grad" onClick={next}>{i + 1 >= round.length ? 'Results' : 'Next'}</Btn>
         </div>
       )}
@@ -151,6 +153,10 @@ function Guess() {
 
 // ── Module ──────────────────────────────────────────────────────────────────
 export default function FactsQuotes({ onBack, target }: ModuleProps) {
+  const b = useBrand();
+  // Brand quote/fact banks at render (author labels like “NOVA Study Maxims”).
+  const QUOTES = useMemo(() => RAW_QUOTES.map(q => brandDeep(q)), [b]);
+  const FACTS = useMemo(() => RAW_FACTS.map(f => brandDeep(f)), [b]);
   const [tab, setTab] = useState<Tab>(() => resolveTab(target));
   const [theme, setTheme] = useState<QuoteTheme | 'All'>('All');
   const [topic, setTopic] = useState<FactTopic | 'All'>('All');

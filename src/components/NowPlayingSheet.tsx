@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import logoUrl from '@/assets/nova-logo.webp';
+import { useDailyLogo } from '@/lib/dailyLogo';
 import {
   createVideoFallbackPoster, engine, getTrackStat, getUpNextTracks, isTrackLiked,
   resolveTrackCategory, toggleLikedTrack, useMediaState, useTrackThumb, type TrackMeta,
@@ -74,6 +74,7 @@ function ToolPill({ active, children, ...rest }: { active?: boolean; children: R
  * Portalled to <body> and covers the whole viewport, including video playback.
  */
 export function NowPlayingSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { src: logoUrl } = useDailyLogo();
   const b = useBrand();
   const s = useMediaState();
   const thumb = useTrackThumb(s.track);

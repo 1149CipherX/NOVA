@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BookOpen, Globe2, Newspaper, Palette, Sparkles, Sun, X } from 'lucide-react';
 import { getStudioPrefs, type StudioPrefs } from '@/lib/storage';
 import { brandText } from '@/lib/brand';
-import logoUrl from '@/assets/nova-logo.webp';
+import { useDailyLogo } from '@/lib/dailyLogo';
 import { cn } from '@/utils/cn';
 
 export interface LoadingStep {
@@ -40,7 +40,8 @@ export function NovaLoadingScreen({
 }) {
   const [stepIdx, setStepIdx] = useState(0);
   const [prefs, setPrefs] = useState<StudioPrefs>(() => getStudioPrefs());
-  const displayTitle = title ?? `${prefs.appTitle || 'Nova'} ✦ Syncing`;
+  const { src: logoUrl } = useDailyLogo();
+  const displayTitle = title ?? `${prefs.appTitle || 'NOVA'} ✦ Syncing`;
 
   useEffect(() => {
     const sync = () => setPrefs(getStudioPrefs());

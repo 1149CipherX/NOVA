@@ -3,7 +3,7 @@ import { Atom, BarChart3, BellRing, BookOpen, CalendarPlus, Code2, Globe, MoonSt
 import { getSettings, lsGet, type ExamSeasonMode } from '@/lib/storage';
 import { detectAndroidCapabilities } from '@/lib/androidBridge';
 import { activateExamSeasonMode, EXAM_PHASE_LIST, sendStudyUpdateToOthers, type StudyNoticeRecipient } from '@/lib/examModes';
-import { addBatteryEventTrigger, addReminder, buildReminderIcs, buildSmartPackIcs, detectBridge, firePersonalizedInterestAlert, fireSampleSmartNudge, getDailyNotificationBudgetStatus, getEventTriggers, getReminders, removeEventTrigger, removeReminder, saveEventTriggers, saveSmartNudgePrefs, setAllSmartNudges, simulateBatteryEvent, SMART_NUDGE_TOPICS, snoozeReminder, supportsNotificationTrigger, syncNativeReminders, type BatteryTelemetry, type BridgeKind, type EventTriggerRule, type Reminder, type SmartNudgePref } from '@/lib/reminders';
+import { addReminder, addBatteryEventTrigger, buildReminderIcs, buildSmartPackIcs, detectBridge, firePersonalizedInterestAlert, fireSampleSmartNudge, getDailyNotificationBudgetStatus, getEventTriggers, getReminders, getUpcomingNotificationPreview, removeEventTrigger, removeReminder, saveEventTriggers, saveSmartNudgePrefs, setAllSmartNudges, simulateBatteryEvent, SMART_NUDGE_TOPICS, snoozeReminder, supportsNotificationTrigger, syncNativeReminders, type BatteryTelemetry, type BridgeKind, type EventTriggerRule, type Reminder, type SmartNudgePref } from '@/lib/reminders';
 import { getUserDailyPlan, saveUserDailyPlan } from '@/lib/dailyCurator';
 import { getInterestSnapshot, INTEREST_TOPICS, resetInterestProfile, setInterestPersonalization, setInterestSource, toggleMutedTopic, toggleSeededInterest, type InterestSources, type InterestTopicId } from '@/lib/interestEngine';
 import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
@@ -193,7 +193,7 @@ export function SettingsNotificationsSection({
         <div className="mb-1.5 flex items-center justify-between gap-2">
           <div>
             <p className="text-[11px] font-bold text-[var(--accent-2)]">Smart Daily Notifications (Max 7/Day · Quiet Guarantee)</p>
-            <p className="text-[9px] text-[var(--muted)]">Calculated &amp; capped at ≤{getDailyNotificationBudgetStatus().cap}/day ({getDailyNotificationBudgetStatus().sentToday}/{getDailyNotificationBudgetStatus().cap} used today) — prioritizes streak, study &amp; your peak windows.</p>
+            <p className="text-[9px] text-[var(--muted)]">One prompt at a time, spaced ≥20 min apart and capped at ≤{getDailyNotificationBudgetStatus().cap}/day ({getDailyNotificationBudgetStatus().sentToday}/{getDailyNotificationBudgetStatus().cap} used today). Each stays near your chosen time; missed prompts expire quietly instead of firing together, and streak or absence days switch to a gentler plan.</p>
           </div>
           <Chip tone={Object.values(nudgePrefs).some(p => p.enabled) ? 'ok' : 'muted'}>
             {Object.values(nudgePrefs).filter(p => p.enabled).length}/{SMART_NUDGE_TOPICS.length} on
@@ -227,6 +227,25 @@ export function SettingsNotificationsSection({
             {[3, 5, 6, 7].map(n => <option key={n} value={n}>Cap: {n}/day</option>)}
           </select>
         </div>
+        {(() => {
+          const preview = getUpcomingNotificationPreview(2).slice(0, 4);
+          if (!preview.length) return null;
+          return (
+            <div className="mb-2 rounded-lg border border-white/10 bg-white/[.02] p-2">
+              <p className="micro mb-1 text-[var(--accent-2)]">Next spaced queue (never shoots at once)</p>
+              <div className="space-y-1">
+                {preview.map(item => (
+                  <div key={item.id} className="flex items-center justify-between gap-2 text-[9px]">
+                    <span className="truncate font-semibold text-[var(--ink)]">{item.title}</span>
+                    <span className="shrink-0 whitespace-nowrap tabular text-[var(--muted)]">
+                      {new Date(item.atMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {item.reason}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
         <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
           {SMART_NUDGE_TOPICS.map(topic => {
             const pref = nudgePrefs[topic.id] ?? { enabled: false, time: topic.defaultTime };

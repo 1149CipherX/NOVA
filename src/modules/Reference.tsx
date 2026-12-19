@@ -1,7 +1,8 @@
 import { ShieldCheck, Scale, Brain, Flame, Check, FlaskConical, Lock, Link2, Terminal, Eye, AlertTriangle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { CYBER, PECA, PSYCH, VIRTUES, VICES, LEGAL_MYTHS, ETHIC_SCENARIOS, ISLAM_LAW } from '@/data/knowledge/knowledge';
-import { CYBER_AUDIT_CHECKS, CYBER_EMERGENCY_PLAYBOOKS, HUMAN_DECODE_SCENARIOS, HUMAN_READING_GUIDES } from '@/data/knowledge/moduleEmpowerPack';
+import { CYBER as RAW_CYBER, PECA as RAW_PECA, PSYCH as RAW_PSYCH, VIRTUES as RAW_VIRTUES, VICES as RAW_VICES, LEGAL_MYTHS as RAW_LEGAL_MYTHS, ETHIC_SCENARIOS as RAW_ETHIC_SCENARIOS, ISLAM_LAW as RAW_ISLAM_LAW } from '@/data/knowledge/knowledge';
+import { CYBER_AUDIT_CHECKS as RAW_CYBER_AUDIT_CHECKS, CYBER_EMERGENCY_PLAYBOOKS as RAW_CYBER_EMERGENCY_PLAYBOOKS, HUMAN_DECODE_SCENARIOS as RAW_HUMAN_DECODE_SCENARIOS, HUMAN_READING_GUIDES as RAW_HUMAN_READING_GUIDES } from '@/data/knowledge/moduleEmpowerPack';
+import { brandDeep, useBrand } from '@/lib/brand';
 import { addXp } from '@/lib/xp';
 import { dayKey, hashStr, seededShuffle, sha256Hex, yesterdayKey, haptic, toast } from '@/lib/utils';
 import { Accordion, Btn, Chip, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
@@ -10,6 +11,9 @@ import { cn } from '@/utils/cn';
 import { QuizRound, makeMcq } from './Boosters';
 
 function CyberSimulatorLab() {
+  const b = useBrand();
+  const CYBER_AUDIT_CHECKS = useMemo(() => brandDeep(RAW_CYBER_AUDIT_CHECKS), [b]);
+  const CYBER_EMERGENCY_PLAYBOOKS = useMemo(() => brandDeep(RAW_CYBER_EMERGENCY_PLAYBOOKS), [b]);
   const [tool, setTool] = useState<'sqli' | 'xss' | 'pass' | 'url' | 'audit' | 'playbook'>('sqli');
   const [sqliUser, setSqliUser] = useState("' OR '1'='1' --");
   const [xssInput, setXssInput] = useState('<img src=x onerror=alert("XSS")>');
@@ -212,6 +216,9 @@ function CyberSimulatorLab() {
 
 /* ================= Cyber Hub ================= */
 export function CyberHub({ onBack, target }: ModuleProps) {
+  const b = useBrand();
+  const CYBER = useMemo(() => brandDeep(RAW_CYBER), [b]);
+  const PECA = useMemo(() => brandDeep(RAW_PECA), [b]);
   const [tab, setTab] = useState<'daily' | 'lab' | 'techniques' | 'peca' | 'quiz'>(target === 'techniques' || target === 'peca' || target === 'quiz' || target === 'lab' ? target : 'daily');
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
@@ -311,6 +318,12 @@ export function CyberHub({ onBack, target }: ModuleProps) {
 
 /* ================= Ethics & Legal ================= */
 export function EthicsLegal({ onBack }: ModuleProps) {
+  const b = useBrand();
+  const VIRTUES = useMemo(() => brandDeep(RAW_VIRTUES), [b]);
+  const VICES = useMemo(() => brandDeep(RAW_VICES), [b]);
+  const LEGAL_MYTHS = useMemo(() => brandDeep(RAW_LEGAL_MYTHS), [b]);
+  const ETHIC_SCENARIOS = useMemo(() => brandDeep(RAW_ETHIC_SCENARIOS), [b]);
+  const ISLAM_LAW = useMemo(() => brandDeep(RAW_ISLAM_LAW), [b]);
   const [tab, setTab] = useState<'virtues' | 'myths' | 'scenarios' | 'islamlaw' | 'quiz'>('virtues');
   const [done, setDone] = useLocalState<number[]>('nova_ethics_done', []);
   const [answers, setAnswers] = useState<Record<number, number>>({});
@@ -382,6 +395,10 @@ export function EthicsLegal({ onBack }: ModuleProps) {
 
 /* ================= Psychology Lab ================= */
 export function PsychLab({ onBack }: ModuleProps) {
+  const b = useBrand();
+  const PSYCH = useMemo(() => brandDeep(RAW_PSYCH), [b]);
+  const HUMAN_DECODE_SCENARIOS = useMemo(() => brandDeep(RAW_HUMAN_DECODE_SCENARIOS), [b]);
+  const HUMAN_READING_GUIDES = useMemo(() => brandDeep(RAW_HUMAN_READING_GUIDES), [b]);
   const [cat, setCat] = useState('All');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null);

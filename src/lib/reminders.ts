@@ -545,31 +545,153 @@ function smartTopicPriority(topic: SmartNudgeTopic, plan: ReturnType<typeof getU
   return prio;
 }
 
-function fireEventTrigger(rule: EventTriggerRule, actualLabel?: string): void {
-  const title = actualLabel || rule.title;
+/** Minimum gap between any two automated nudges (or a user reminder and a nudge). */
+export const SMART_MIN_GAP_MIN = 20;
+/** A normal topic slot missed by more than this is skipped instead of firing late in a burst. */
+export const SMART_BURST_GRACE_MIN = 45;
+/** Context-critical slots (streak at risk / gentle re-entry) may catch up for up to 4h. */
+export const SMART_CONTEXT_GRACE_MIN = 240;
+/** Ephemeral delivery gate so reopening the app never dumps overdue nudges at once. */
+export const SMART_GATE_KEY = 'nova_nudge_gate';
+
+export interface SmartDeliveryContext {
+  absenceDays: number;
+  risk: string;
+  streakAtRisk: boolean;
+  effectiveCap: number;
+  gentleMode: boolean;
+}
+
+/**
+ * Reads the learner's current rhythm so notifications adapt to absence and
+ * streak context instead of firing every enabled topic regardless.
+ */
+export function getSmartDeliveryContext(now = new Date()): SmartDeliveryContext {
+  const plan = getUserDailyPlan();
+  const baseCap = Math.max(1, Math.min(MAX_DAILY_NOTIFICATIONS, plan.dailyNotifCap || MAX_DAILY_NOTIFICATIONS));
+  let absenceDays = 0;
+  let risk = 'none';
+  try {
+    const patterns = getLearnedPatterns(now);
+    absenceDays = Math.max(0, patterns.daysSinceLastActive || 0);
+    risk = patterns.risk || 'none';
+  } catch { /* activity brain optional */ }
+  let streakAtRisk = false;
+  try {
+    const guard = previewProactiveStreakGuard();
+    streakAtRisk = guard.status === 'protect-today' || guard.status === 'broken';
+  } catch { /* streak guardian optional */ }
+  // Absence context: lower the daily ceiling and favour gentle re-entry prompts
+  // (streak / personalized / challenge) over a stack of unrelated topic nudges.
+  const gentleMode = absenceDays >= 2 || risk === 'critical' || risk === 'lapsed';
+  const effectiveCap = absenceDays >= 3 || risk === 'lapsed'
+    ? Math.min(baseCap, 2)
+    : absenceDays === 2 || risk === 'critical'
+      ? Math.min(baseCap, 3)
+      : baseCap;
+  return { absenceDays, risk, streakAtRisk, effectiveCap, gentleMode };
+}
+
+function isContextTopic(topicId: string, ctx: SmartDeliveryContext): boolean {
+  if (topicId === 'streak-guard' || topicId === 'personalized') return true;
+  if (topicId === 'challenge' && (ctx.streakAtRisk || ctx.gentleMode)) return true;
+  return false;
+}
+
+function smartTopicPriorityWithContext(topic: SmartNudgeTopic, plan: ReturnType<typeof getUserDailyPlan>, ctx: SmartDeliveryContext): number {
+  let prio = smartTopicPriority(topic, plan);
+  if (topic.id === 'streak-guard' && ctx.streakAtRisk) prio += 40;
+  else if (ctx.gentleMode && isContextTopic(topic.id, ctx)) prio += 25;
+  return prio;
+}
+
+function canFireAutomatedGate(nowMs = Date.now()): { allowed: boolean; nextFreeMs: number } {
+  const todayKey = localDayKey(new Date(nowMs));
+  const gate = readSmartGate();
+  const gapMs = SMART_MIN_GAP_MIN * 60000;
+  if (gate.day === todayKey && gate.lastAt > 0) {
+    const elapsed = nowMs - gate.lastAt;
+    if (elapsed >= 0 && elapsed < gapMs) {
+      return { allowed: false, nextFreeMs: gate.lastAt + gapMs };
+    }
+  }
+  return { allowed: true, nextFreeMs: nowMs };
+}
+
+function recordSmartGate(topicId: string, nowMs = Date.now()): void {
+  lsSet(SMART_GATE_KEY, {
+    lastAt: nowMs,
+    lastTopicId: topicId,
+    day: localDayKey(new Date(nowMs)),
+  });
+}
+
+function scheduleStaggeredEventFollowUp(rule: EventTriggerRule, actualLabel?: string, minAtMs = Date.now() + SMART_MIN_GAP_MIN * 60000): void {
+  if (getDailyNotificationBudgetStatus().remaining <= 0) return;
+  const list = getReminders();
+  const title = brandText(actualLabel || rule.title);
+  // Avoid queuing duplicate unfired reminders for the same event rule.
+  const duplicate = list.some(r => !r.fired && r.title === title && r.moduleId === rule.moduleId);
+  if (duplicate) return;
+  let slotMs = Math.max(Date.now() + SMART_MIN_GAP_MIN * 60000, minAtMs);
+  const gapMs = SMART_MIN_GAP_MIN * 60000;
+  const occupied = list
+    .filter(r => !r.fired)
+    .map(r => new Date(r.at).getTime())
+    .filter(t => Number.isFinite(t))
+    .sort((a, b) => a - b);
+  for (const occ of occupied) {
+    if (Math.abs(occ - slotMs) < gapMs) slotMs = occ + gapMs;
+  }
+  addReminder({
+    title,
+    body: brandText(rule.body),
+    at: new Date(slotMs).toISOString(),
+    moduleId: rule.moduleId,
+    target: rule.target,
+    urgency: rule.kind === 'battery_drop' ? 'hard' : 'soft',
+  });
+}
+
+function fireEventTrigger(rule: EventTriggerRule, actualLabel?: string, manualTest = false): boolean {
+  const title = brandText(actualLabel || rule.title);
+  const body = brandText(rule.body);
   const mascot = rule.kind === 'battery_drop' ? 'surprised' : rule.kind === 'battery_charge' ? 'excited' : 'happy';
-  toast(title, { body: rule.body, moduleId: rule.moduleId, target: rule.target, urgency: 'hard', mascot });
+  const nowMs = Date.now();
+  const gateCheck = canFireAutomatedGate(nowMs);
+  if (!manualTest && !gateCheck.allowed) {
+    scheduleStaggeredEventFollowUp(rule, title, gateCheck.nextFreeMs);
+    return false;
+  }
+  toast(title, { body, moduleId: rule.moduleId, target: rule.target, urgency: 'hard', mascot });
   if (getDailyNotificationBudgetStatus().remaining > 0) {
     recordAutomatedNotifSent();
-    showWebOrSwNotification(title, rule.body, `nova-ev-${rule.id}`, rule.moduleId, rule.target);
+    recordSmartGate(rule.id, nowMs);
+    showWebOrSwNotification(title, body, `nova-ev-${rule.id}`, rule.moduleId, rule.target);
   }
   try {
     window.dispatchEvent(new CustomEvent('nova:event-trigger', { detail: { rule, title } }));
   } catch { /* ignore */ }
+  return true;
 }
 
 /** Evaluates all enabled battery drop/charge triggers with hysteresis against a percentage (0-100). */
 export function evaluateBatteryLevel(pct: number, charging: boolean, ignoreHysteresis = false): EventTriggerRule[] {
   const fired: EventTriggerRule[] = [];
   const rules = getEventTriggers();
+  let firedImmediatelyInPass = false;
   for (const r of rules) {
     if (!r.enabled || typeof r.threshold !== 'number') continue;
     if (r.kind === 'battery_drop') {
       if (!charging && pct <= r.threshold) {
         if (ignoreHysteresis || !armedTriggers.has(r.id)) {
           armedTriggers.add(r.id);
-          fired.push(r);
-          fireEventTrigger(r, `Battery at ${Math.round(pct)}%`);
+          if (firedImmediatelyInPass && !ignoreHysteresis) {
+            scheduleStaggeredEventFollowUp(r, `Battery at ${Math.round(pct)}%`);
+          } else if (fireEventTrigger(r, `Battery at ${Math.round(pct)}%`, ignoreHysteresis)) {
+            firedImmediatelyInPass = true;
+            fired.push(r);
+          }
         }
       } else if (charging || pct > r.threshold + 4) {
         armedTriggers.delete(r.id);
@@ -578,8 +700,12 @@ export function evaluateBatteryLevel(pct: number, charging: boolean, ignoreHyste
       if (charging && pct >= r.threshold) {
         if (ignoreHysteresis || !armedTriggers.has(r.id)) {
           armedTriggers.add(r.id);
-          fired.push(r);
-          fireEventTrigger(r, `Battery at ${Math.round(pct)}% (charging)`);
+          if (firedImmediatelyInPass && !ignoreHysteresis) {
+            scheduleStaggeredEventFollowUp(r, `Battery at ${Math.round(pct)}% (charging)`);
+          } else if (fireEventTrigger(r, `Battery at ${Math.round(pct)}% (charging)`, ignoreHysteresis)) {
+            firedImmediatelyInPass = true;
+            fired.push(r);
+          }
         }
       } else if (!charging || pct < r.threshold - 4) {
         armedTriggers.delete(r.id);
@@ -717,15 +843,30 @@ export function setAllSmartNudges(enabled: boolean): Record<string, SmartNudgePr
   return next;
 }
 
-/** Turns on Streak Guard + Daily Discovery alerts tuned to the user's learned open rhythm. */
+/**
+ * Turns on Streak Guard + Daily Discovery alerts + pillar-matched user selections
+ * staggered neatly across the user's day without bursts.
+ */
 export function enableProactiveRetentionAlerts(): Record<string, SmartNudgePref> {
   const cur = getSmartNudgePrefs();
   const learned = getOptimalReturnTime();
+  const plan = getUserDailyPlan();
   const next: Record<string, SmartNudgePref> = {
     ...cur,
     'streak-guard': { enabled: true, time: cur['streak-guard']?.time ?? learned.hhmm },
     'discovery-mission': { enabled: true, time: cur['discovery-mission']?.time ?? '16:00' },
+    personalized: { enabled: true, time: cur.personalized?.time ?? '11:00' },
   };
+  if (plan.studyPct >= 30) {
+    next.exam = { enabled: true, time: cur.exam?.time ?? '17:15' };
+    next.srs = { enabled: true, time: cur.srs?.time ?? '19:30' };
+  }
+  if (plan.learningFocus.includes('coding')) {
+    next.python = { enabled: true, time: cur.python?.time ?? '16:30' };
+  }
+  if (plan.learningFocus.includes('languages')) {
+    next.lingua = { enabled: true, time: cur.lingua?.time ?? '19:00' };
+  }
   saveSmartNudgePrefs(next);
   return next;
 }
@@ -736,6 +877,7 @@ export function firePersonalizedInterestAlert(): ReturnType<typeof buildPersonal
   toast(nudge.title, { body: nudge.body, moduleId: nudge.moduleId, target: nudge.target, urgency: 'soft' });
   if (getDailyNotificationBudgetStatus().remaining > 0) {
     recordAutomatedNotifSent();
+    recordSmartGate('personalized');
     showWebOrSwNotification(nudge.title, nudge.body, 'nova-interest-nudge', nudge.moduleId, nudge.target);
   }
   return nudge;
@@ -886,7 +1028,7 @@ export function fireSampleSmartNudge(topicId?: string): SmartNudgeTopic {
   return topic;
 }
 
-export function buildUpcomingSmartSlots(daysAhead = 4): {
+interface PlannedSmartSlot {
   topicId: string;
   tag: string;
   capId: number;
@@ -895,28 +1037,57 @@ export function buildUpcomingSmartSlots(daysAhead = 4): {
   atMs: number;
   moduleId: string;
   target?: string;
-}[] {
+}
+
+/**
+ * Single source of truth for smart notification timing: respects the user's
+ * selected times, applies streak/absence context, caps the day, and spaces
+ * every slot so two alerts never fire together (and never on top of a user reminder).
+ */
+function planSmartSlotsForDays(
+  baseDate: Date,
+  daysAhead: number,
+  nowMs: number,
+  opts?: { pendingReminderTimes?: number[]; todayKey?: string; todayRemaining?: number },
+): PlannedSmartSlot[] {
   const prefs = getSmartNudgePrefs();
   const plan = getUserDailyPlan();
-  const capPerDay = Math.max(1, Math.min(MAX_DAILY_NOTIFICATIONS, plan.dailyNotifCap || MAX_DAILY_NOTIFICATIONS));
-  const now = new Date();
-  const todayStr = localDayKey(now);
-  const budget = getDailyNotificationBudgetStatus(now);
-  const rawSlots: { topicId: string; tag: string; capId: number; title: string; body: string; atMs: number; moduleId: string; target?: string; dayStr: string; prio: number }[] = [];
+  const ctx = getSmartDeliveryContext(new Date(nowMs));
+  const requestedCap = Math.max(1, Math.min(MAX_DAILY_NOTIFICATIONS, plan.dailyNotifCap || MAX_DAILY_NOTIFICATIONS));
+  const dayCap = Math.max(1, Math.min(requestedCap, ctx.effectiveCap));
+  const todayStr = opts?.todayKey;
+  const gapMs = SMART_MIN_GAP_MIN * 60000;
+  const fixedByDay = new Map<string, number[]>();
+  for (const t of opts?.pendingReminderTimes ?? []) {
+    if (!Number.isFinite(t)) continue;
+    const key = localDayKey(new Date(t));
+    const list = fixedByDay.get(key) ?? [];
+    list.push(t);
+    fixedByDay.set(key, list);
+  }
+  const result: PlannedSmartSlot[] = [];
   for (let d = 0; d < daysAhead; d++) {
+    const dayDate = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + d);
+    const dayStr = localDayKey(dayDate);
+    const dayEnd = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), 23, 59, 0, 0).getTime();
+    const allowBase = dayCap;
+    const allow = dayStr === todayStr
+      ? Math.min(allowBase, Math.max(0, opts?.todayRemaining ?? allowBase))
+      : allowBase;
+    if (allow <= 0) continue;
+    const raw: (PlannedSmartSlot & { dayStr: string; prio: number })[] = [];
     for (let idx = 0; idx < SMART_NUDGE_TOPICS.length; idx++) {
       const topic = SMART_NUDGE_TOPICS[idx];
       const p = prefs[topic.id];
       if (!p?.enabled) continue;
       const effTime = resolveAdaptiveTopicTime(p.time || topic.defaultTime, topic.defaultTime, idx);
       const [hh, mm] = effTime.split(':').map(Number);
-      const fireDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, hh || 9, mm || 0, 0, 0);
-      if (fireDate.getTime() <= Date.now() + 10000) continue;
+      const fireDate = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), hh || 9, mm || 0, 0, 0);
+      if (fireDate.getTime() <= nowMs + 10000) continue;
       const dayIndex = Math.floor(fireDate.getTime() / 86400000);
       const resolved = resolveTopicPayload(topic, dayIndex);
-      const dayStr = localDayKey(fireDate);
       const tag = `nova-smart-${topic.id}-${dayStr.replace(/-/g, '')}`;
-      rawSlots.push({
+      raw.push({
         topicId: topic.id,
         tag,
         capId: 200000 + (Math.abs(hashCode(tag)) % 700000),
@@ -926,34 +1097,118 @@ export function buildUpcomingSmartSlots(daysAhead = 4): {
         moduleId: resolved.moduleId,
         target: resolved.target,
         dayStr,
-        prio: smartTopicPriority(topic, plan),
+        prio: smartTopicPriorityWithContext(topic, plan, ctx),
+      });
+    }
+    // Enforce <= 7 notifications/day, keeping highest-value user-centered alerts first.
+    let chosen = raw
+      .sort((a, b) => b.prio - a.prio || a.atMs - b.atMs)
+      .slice(0, allow);
+    if (ctx.gentleMode) {
+      // Gentle re-entry: keep context prompts and at most one extra topic.
+      const contextChosen = chosen.filter(s => isContextTopic(s.topicId, ctx));
+      const others = chosen.filter(s => !isContextTopic(s.topicId, ctx));
+      chosen = [...contextChosen, ...others.slice(0, contextChosen.length ? 1 : 2)];
+    }
+    chosen.sort((a, b) => a.atMs - b.atMs);
+    const occupied = [...(fixedByDay.get(dayStr) ?? [])].sort((a, b) => a - b);
+    for (const s of chosen) {
+      let at = s.atMs;
+      for (const occ of occupied) {
+        if (Math.abs(occ - at) < gapMs) {
+          at = occ + gapMs;
+        }
+      }
+      if (at > dayEnd || at <= nowMs + 10000) continue;
+      occupied.push(at);
+      occupied.sort((a, b) => a - b);
+      result.push({
+        topicId: s.topicId,
+        tag: s.tag,
+        capId: s.capId,
+        title: s.title,
+        body: s.body,
+        atMs: at,
+        moduleId: s.moduleId,
+        target: s.target,
       });
     }
   }
-  // Enforce <= 7 notifications per calendar day, keeping highest-value user-centered alerts first.
-  const byDay = new Map<string, typeof rawSlots>();
-  for (const s of rawSlots) {
-    const list = byDay.get(s.dayStr) ?? [];
-    list.push(s);
-    byDay.set(s.dayStr, list);
-  }
-  const capped: { topicId: string; tag: string; capId: number; title: string; body: string; atMs: number; moduleId: string; target?: string }[] = [];
-  for (const [dayStr, list] of byDay.entries()) {
-    const allow = dayStr === todayStr ? budget.remaining : capPerDay;
-    if (allow <= 0) continue;
-    const chosen = list
-      .sort((a, b) => b.prio - a.prio || a.atMs - b.atMs)
-      .slice(0, allow);
-    for (const { dayStr: _d, prio: _p, ...rest } of chosen) capped.push(rest);
-  }
-  return capped.sort((a, b) => a.atMs - b.atMs);
+  return result.sort((a, b) => a.atMs - b.atMs);
+}
+
+export function buildUpcomingSmartSlots(daysAhead = 4): (PlannedSmartSlot & { dayStr?: string })[] {
+  const now = new Date();
+  const budget = getDailyNotificationBudgetStatus(now);
+  const pendingReminderTimes = getReminders()
+    .filter(r => !r.fired)
+    .map(r => new Date(r.at).getTime())
+    .filter(t => Number.isFinite(t) && t > now.getTime());
+  return planSmartSlotsForDays(
+    new Date(now.getFullYear(), now.getMonth(), now.getDate()),
+    daysAhead,
+    now.getTime(),
+    { pendingReminderTimes, todayKey: localDayKey(now), todayRemaining: budget.remaining },
+  );
+}
+
+export interface NotificationScheduleItem {
+  id: string;
+  atMs: number;
+  title: string;
+  kind: 'reminder' | 'streak' | 'absence' | 'selected';
+  reason: string;
+  moduleId: string;
+}
+
+/** Unified, chronologically staggered preview of reminders + smart nudges. */
+export function getUpcomingNotificationPreview(daysAhead = 2): NotificationScheduleItem[] {
+  const now = new Date();
+  const ctx = getSmartDeliveryContext(now);
+  const pending = getReminders()
+    .filter(r => !r.fired && new Date(r.at).getTime() > now.getTime())
+    .map(r => ({
+      id: r.id,
+      atMs: new Date(r.at).getTime(),
+      title: r.title,
+      kind: 'reminder' as const,
+      reason: 'User reminder',
+      moduleId: r.moduleId ?? 'home',
+    }));
+  const smart = buildUpcomingSmartSlots(daysAhead).map(s => ({
+    id: s.tag,
+    atMs: s.atMs,
+    title: s.title,
+    kind: (s.topicId === 'streak-guard'
+      ? 'streak'
+      : ctx.gentleMode
+        ? 'absence'
+        : 'selected') as NotificationScheduleItem['kind'],
+    reason: s.topicId === 'streak-guard'
+      ? (ctx.streakAtRisk ? 'Streak protection' : 'Streak rhythm')
+      : ctx.gentleMode
+        ? 'Absence gentle re-entry'
+        : 'Your selected schedule',
+    moduleId: s.moduleId,
+  }));
+  return [...pending, ...smart].sort((a, b) => a.atMs - b.atMs);
 }
 
 let exactTimerId: number | null = null;
 function scheduleNextExactTimer(): void {
-  if (typeof window === 'undefined') return;
+  const setT = typeof window !== 'undefined' && typeof window.setTimeout === 'function'
+    ? window.setTimeout.bind(window)
+    : typeof setTimeout === 'function'
+      ? setTimeout
+      : null;
+  const clearT = typeof window !== 'undefined' && typeof window.clearTimeout === 'function'
+    ? window.clearTimeout.bind(window)
+    : typeof clearTimeout === 'function'
+      ? clearTimeout
+      : null;
+  if (!setT || !clearT) return;
   if (exactTimerId !== null) {
-    window.clearTimeout(exactTimerId);
+    clearT(exactTimerId);
     exactTimerId = null;
   }
   const now = Date.now();
@@ -965,10 +1220,15 @@ function scheduleNextExactTimer(): void {
   }
   if (!Number.isFinite(earliest)) return;
   const delay = Math.max(250, Math.min(earliest - now, 2_147_000_000));
-  exactTimerId = window.setTimeout(() => {
+  const timer = setT(() => {
     exactTimerId = null;
     checkDue();
   }, delay);
+  // Safe in Node test harnesses (prevents hanging the event loop); no-op on numeric browser timer IDs.
+  if (timer && typeof (timer as { unref?: () => void }).unref === 'function') {
+    (timer as { unref: () => void }).unref();
+  }
+  exactTimerId = timer as unknown as number;
 }
 
 export function addReminder(r: Omit<Reminder, 'id'>): Reminder {
@@ -1039,18 +1299,30 @@ function localDayKey(d: Date): string {
 /** Push all pending reminders + enabled smart nudges to whichever native / closed-app trigger bridge exists. */
 export async function syncNativeReminders(): Promise<BridgeKind> {
   const kind = detectBridge();
-  const pending = getReminders().filter(r => !r.fired && new Date(r.at).getTime() > Date.now());
+  const pending = getReminders()
+    .filter(r => !r.fired && new Date(r.at).getTime() > Date.now())
+    .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+  // Ensure back-to-back pending reminders stay at least 2 min apart so Android alarms never shoot together.
+  let prevNativePendingAt = 0;
+  const spacedPending = pending.map(r => {
+    const rawMs = new Date(r.at).getTime();
+    const atMs = prevNativePendingAt > 0 && rawMs - prevNativePendingAt < 120_000
+      ? prevNativePendingAt + 120_000
+      : rawMs;
+    prevNativePendingAt = atMs;
+    return { r, atMs };
+  });
   const smartSlots = buildUpcomingSmartSlots(4);
   try {
     if (kind === 'capacitor') {
       const notifications = [
-        ...pending.map(r => {
+        ...spacedPending.map(({ r, atMs }) => {
           const route = notificationRoute(r.moduleId ?? 'home', r.target);
           return {
             id: Math.abs(hashCode(r.id)) % 100000,
             title: r.title,
             body: r.body || brandText('Scheduled by our NOVA notification engine.'),
-            schedule: { at: new Date(r.at), allowWhileIdle: true },
+            schedule: { at: new Date(atMs), allowWhileIdle: true },
             smallIcon: 'ic_stat_icon',
             channelId: 'nova',
             extra: {
@@ -1114,10 +1386,9 @@ export async function syncNativeReminders(): Promise<BridgeKind> {
       const prev = readNativeArmed();
       const nextIds = new Set<number>();
       const nextReminders: Record<string, number> = {};
-      for (const r of pending) {
+      for (const { r, atMs } of spacedPending) {
         const route = notificationRoute(r.moduleId ?? 'home', r.target);
         const id = Math.abs(hashCode(r.id)) % 100000;
-        const atMs = new Date(r.at).getTime();
         const payload = {
           id,
           key: r.id, title: r.title, body: r.body || brandText('NOVA reminder'),
@@ -1247,6 +1518,7 @@ export function showWebOrSwNotification(title: string, body: string, tag: string
 /** Fires an immediate in-app toast + web/SW/native notification for study/exam lifecycle events. */
 export function firePhaseNotification(title: string, body: string, tag: string, moduleId = 'examprep', target?: string): void {
   rememberPendingRoute(moduleId, target);
+  recordSmartGate(tag);
   toast(title, { body, moduleId, target, urgency: 'hard' });
   showWebOrSwNotification(title, body, tag, moduleId, target);
 }
@@ -1266,38 +1538,98 @@ function escalate(r: Reminder): { title: string; body: string } {
   return { title: r.title, body: 'Still here when you need it. One small step is enough today.' };
 }
 
-function checkSmartNudgesDue() {
+interface SmartDeliveryGate {
+  lastAt: number;
+  lastTopicId?: string;
+  day?: string;
+}
+
+function readSmartGate(): SmartDeliveryGate {
+  const raw = lsGet<Partial<SmartDeliveryGate> | null>(SMART_GATE_KEY, null);
+  const lastAt = typeof raw?.lastAt === 'number' && Number.isFinite(raw.lastAt) ? raw.lastAt : 0;
+  return {
+    lastAt,
+    lastTopicId: typeof raw?.lastTopicId === 'string' ? raw.lastTopicId : undefined,
+    day: typeof raw?.day === 'string' ? raw.day : undefined,
+  };
+}
+
+/**
+ * In-app smart nudge delivery: one alert at a time, spaced by SMART_MIN_GAP_MIN,
+ * never immediately after a user reminder, with missed slots expired instead of
+ * dumped together when the learner returns after an absence.
+ */
+export function checkSmartNudgesDue(now = new Date(), opts?: { reminderJustFired?: boolean }): number {
+  const todayKey = localDayKey(now);
+  const gate = readSmartGate();
+  if (opts?.reminderJustFired) {
+    lsSet(SMART_GATE_KEY, { lastAt: now.getTime(), lastTopicId: 'reminder', day: todayKey });
+    return 0;
+  }
+  const gapMs = SMART_MIN_GAP_MIN * 60000;
+  if (gate.day === todayKey && gate.lastAt > 0) {
+    const since = now.getTime() - gate.lastAt;
+    if (since >= 0 && since < gapMs) return 0;
+  }
+  // Do not step on an explicit user reminder scheduled in the next few minutes.
+  const reminderSoon = getReminders().some(r => {
+    if (r.fired) return false;
+    const t = new Date(r.at).getTime();
+    return Number.isFinite(t) && t >= now.getTime() && t <= now.getTime() + gapMs;
+  });
+  if (reminderSoon) return 0;
+
+  const ctx = getSmartDeliveryContext(now);
+  const budget = getDailyNotificationBudgetStatus(now);
+  const effectiveCap = Math.max(1, Math.min(budget.cap, ctx.effectiveCap));
+  if (budget.remaining <= 0 || budget.sentToday >= effectiveCap) return 0;
+
   const prefs = getSmartNudgePrefs();
   const plan = getUserDailyPlan();
-  const now = new Date();
-  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const lastSent = lsGet<Record<string, string>>('nova_nudge_last', {});
-  const ordered = SMART_NUDGE_TOPICS
-    .map((topic, idx) => ({ topic, idx, prio: smartTopicPriority(topic, plan) }))
-    .sort((a, b) => b.prio - a.prio);
-  let firedCount = 0;
-  for (const { topic, idx } of ordered) {
-    if (getDailyNotificationBudgetStatus(now).remaining <= 0) break;
+  let lastSentChanged = false;
+  const due: { topic: SmartNudgeTopic; prio: number; dueAt: number }[] = [];
+  for (let idx = 0; idx < SMART_NUDGE_TOPICS.length; idx++) {
+    const topic = SMART_NUDGE_TOPICS[idx];
     const p = prefs[topic.id];
-    if (!p?.enabled || lastSent[topic.id] === todayKey) continue;
-    const effTime = resolveAdaptiveTopicTime(p.time || topic.defaultTime, topic.defaultTime, idx);
+    const autoContextEligible =
+      (topic.id === 'streak-guard' && (ctx.streakAtRisk || ctx.gentleMode)) ||
+      (topic.id === 'personalized' && ctx.gentleMode);
+    if ((!p?.enabled && !autoContextEligible) || lastSent[topic.id] === todayKey) continue;
+    const effTime = resolveAdaptiveTopicTime(p?.time || topic.defaultTime, topic.defaultTime, idx);
     const [hh, mm] = effTime.split(':').map(Number);
     const dueAt = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh || 9, mm || 0, 0, 0).getTime();
-    if (now.getTime() >= dueAt) {
+    if (now.getTime() < dueAt) continue;
+    const overdueMin = (now.getTime() - dueAt) / 60000;
+    const contextCritical = topic.id === 'streak-guard'
+      || topic.id === 'personalized'
+      || (topic.id === 'challenge' && (ctx.streakAtRisk || ctx.gentleMode));
+    const graceMin = contextCritical ? SMART_CONTEXT_GRACE_MIN : SMART_BURST_GRACE_MIN;
+    if (overdueMin > graceMin) {
+      // Slot was missed (app closed / device idle / learner absent) — expire quietly.
       lastSent[topic.id] = todayKey;
-      // Avoid burst-spamming on reopen if multiple windows elapsed while device was off.
-      if (firedCount < 1) {
-        const dayIdx = Math.floor(now.getTime() / 86400000);
-        const resolved = resolveTopicPayload(topic, dayIdx);
-        rememberPendingRoute(resolved.moduleId, resolved.target);
-        recordAutomatedNotifSent(now);
-        toast(resolved.title, { body: resolved.body, moduleId: resolved.moduleId, target: resolved.target, urgency: 'soft', mascot: resolved.mascot });
-        showWebOrSwNotification(resolved.title, resolved.body, `nova-nudge-${topic.id}-${todayKey}`, resolved.moduleId, resolved.target);
-      }
-      firedCount++;
+      lastSentChanged = true;
+      continue;
     }
+    due.push({ topic, prio: smartTopicPriorityWithContext(topic, plan, ctx), dueAt });
   }
-  if (firedCount > 0) lsSet('nova_nudge_last', lastSent);
+  if (!due.length) {
+    if (lastSentChanged) lsSet('nova_nudge_last', lastSent);
+    return 0;
+  }
+  due.sort((a, b) => b.prio - a.prio || a.dueAt - b.dueAt);
+  const chosen = due[0].topic;
+  lastSent[chosen.id] = todayKey;
+  const dayIdx = Math.floor(now.getTime() / 86400000);
+  const resolved = resolveTopicPayload(chosen, dayIdx);
+  rememberPendingRoute(resolved.moduleId, resolved.target);
+  recordAutomatedNotifSent(now);
+  toast(resolved.title, { body: resolved.body, moduleId: resolved.moduleId, target: resolved.target, urgency: 'soft', mascot: resolved.mascot });
+  showWebOrSwNotification(resolved.title, resolved.body, `nova-nudge-${chosen.id}-${todayKey}`, resolved.moduleId, resolved.target);
+  lsSet('nova_nudge_last', lastSent);
+  lsSet(SMART_GATE_KEY, { lastAt: now.getTime(), lastTopicId: chosen.id, day: todayKey });
+  try { window.dispatchEvent(new CustomEvent('nova:nudge', { detail: { topicId: chosen.id, title: resolved.title } })); } catch { /* ignore */ }
+  return 1;
 }
 
 function checkDue() {
@@ -1307,20 +1639,30 @@ function checkDue() {
   const androidOwnsDelivery = detectBridge() === 'android';
   let changed = false;
   let armedChanged = false;
-  for (const r of list) {
-    if (!r.fired && new Date(r.at).getTime() <= now) {
-      // If the APK alarm queue already owns this reminder, the native receiver posted
-      // (or is posting) the system notification — keep the in-app toast without a duplicate.
-      const nativelyArmed = androidOwnsDelivery && armed.reminders[r.id] !== undefined;
-      fire(r, nativelyArmed);
-      r.fired = true;
+  let reminderFired = false;
+  const dueReminders = list.filter(r => !r.fired && new Date(r.at).getTime() <= now);
+  let deferred = 0;
+  for (const r of dueReminders) {
+    // Explicit reminders fire promptly, but a backlog accumulated while the app
+    // was closed is staggered instead of dumping several notifications at once.
+    if (reminderFired) {
+      deferred++;
+      r.at = new Date(now + deferred * 2 * 60000).toISOString();
       changed = true;
-      if (armed.reminders[r.id] !== undefined) { delete armed.reminders[r.id]; armedChanged = true; }
+      continue;
     }
+    // If the APK alarm queue already owns this reminder, the native receiver posted
+    // (or is posting) the system notification — keep the in-app toast without a duplicate.
+    const nativelyArmed = androidOwnsDelivery && armed.reminders[r.id] !== undefined;
+    fire(r, nativelyArmed);
+    r.fired = true;
+    changed = true;
+    reminderFired = true;
+    if (armed.reminders[r.id] !== undefined) { delete armed.reminders[r.id]; armedChanged = true; }
   }
   if (changed) saveReminders(list);
   if (armedChanged) lsSet(NATIVE_ARMED_KEY, armed);
-  checkSmartNudgesDue();
+  checkSmartNudgesDue(new Date(now), { reminderJustFired: reminderFired });
   scheduleNextExactTimer();
 }
 
@@ -1367,33 +1709,44 @@ export function buildReminderIcs(items: Reminder[]): string {
   ].join('\r\n');
 }
 
-/** Generates a recurring daily RFC 5545 .ics alarm pack for enabled Smart Notification topics. */
+/**
+ * Generates a recurring daily RFC 5545 .ics alarm pack for enabled Smart Notification topics.
+ * Uses the same capped, spaced daily plan as in-app/native delivery, so exported calendar
+ * alarms never collide, never exceed the 7/day budget, and stay clear of user reminders.
+ */
 export function buildSmartPackIcs(): string {
-  const prefs = getSmartNudgePrefs();
   const now = new Date();
   const nowStamp = fmtIcsUtc(now.toISOString());
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const pendingReminderTimes = getReminders()
+    .filter(r => !r.fired)
+    .map(r => new Date(r.at).getTime())
+    .filter(t => Number.isFinite(t) && t >= tomorrow.getTime());
+  const slots = planSmartSlotsForDays(tomorrow, 1, tomorrow.getTime() - 1, { pendingReminderTimes });
+  const topicById = new Map(SMART_NUDGE_TOPICS.map(t => [t.id, t]));
   const events: string[] = [];
-  for (const topic of SMART_NUDGE_TOPICS) {
-    const p = prefs[topic.id];
-    if (!p?.enabled) continue;
-    const [hh, mm] = (p.time || topic.defaultTime).split(':').map(Number);
-    const startDt = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh || 9, mm || 0, 0, 0);
-    if (startDt.getTime() <= now.getTime()) startDt.setDate(startDt.getDate() + 1);
-    const start = fmtIcsUtc(startDt.toISOString());
-    const end = fmtIcsUtc(new Date(startDt.getTime() + 10 * 60000).toISOString());
+  const seenStarts = new Set<string>();
+  for (const slot of slots) {
+    const topic = topicById.get(slot.topicId);
+    if (!topic) continue;
+    const start = fmtIcsUtc(new Date(slot.atMs).toISOString());
+    if (!start || seenStarts.has(start)) continue;
+    seenStarts.add(start);
+    const hhmm = `${String(new Date(slot.atMs).getHours()).padStart(2, '0')}${String(new Date(slot.atMs).getMinutes()).padStart(2, '0')}`;
+    const end = fmtIcsUtc(new Date(slot.atMs + 10 * 60000).toISOString());
     events.push([
       'BEGIN:VEVENT',
-      `UID:nova-smart-${topic.id}@nova.local`,
+      `UID:nova-smart-${topic.id}-${hhmm}@nova.local`,
       `DTSTAMP:${nowStamp}`,
       `DTSTART:${start}`,
       `DTEND:${end}`,
       'RRULE:FREQ=DAILY',
-      `SUMMARY:${escIcs(brandText(`NOVA · ${topic.titles[0]}`))}`,
-      `DESCRIPTION:${escIcs(brandText(`${topic.bodies[0]} (Open NOVA module: ${topic.moduleId})`))}`,
+      `SUMMARY:${escIcs(brandText(`NOVA · ${slot.title}`))}`,
+      `DESCRIPTION:${escIcs(`${slot.body} (Open NOVA module: ${slot.moduleId})`)}`,
       'BEGIN:VALARM',
       'TRIGGER:-PT0M',
       'ACTION:DISPLAY',
-      `DESCRIPTION:${escIcs(topic.titles[0])}`,
+      `DESCRIPTION:${escIcs(slot.title)}`,
       'END:VALARM',
       'END:VEVENT',
     ].join('\r\n'));
@@ -1478,8 +1831,11 @@ async function attachEventTriggerMonitors(): Promise<void> {
 
   // 2. Connectivity (Capacitor Network + browser online event) & storage threshold listeners
   const onBackOnline = () => {
+    let firedNet = false;
     for (const r of getEventTriggers()) {
-      if (r.enabled && r.kind === 'net_online') fireEventTrigger(r);
+      if (!r.enabled || r.kind !== 'net_online') continue;
+      if (firedNet) scheduleStaggeredEventFollowUp(r);
+      else firedNet = fireEventTrigger(r, undefined, false);
     }
   };
   window.addEventListener('online', onBackOnline);
@@ -1498,10 +1854,12 @@ async function attachEventTriggerMonitors(): Promise<void> {
         if (k?.startsWith('nova_')) totalChars += (localStorage.getItem(k)?.length ?? 0) + k.length;
       }
       const pct = Math.round(((totalChars * 2) / (5 * 1024 * 1024)) * 100);
+      let firedStorage = false;
       for (const r of storageRules) {
         if (pct >= (r.threshold ?? 80) && !armedTriggers.has(r.id)) {
           armedTriggers.add(r.id);
-          fireEventTrigger(r, `Storage ${pct}% full`);
+          if (firedStorage) scheduleStaggeredEventFollowUp(r, `Storage ${pct}% full`);
+          else firedStorage = fireEventTrigger(r, `Storage ${pct}% full`, false);
         } else if (pct < (r.threshold ?? 80) - 5) {
           armedTriggers.delete(r.id);
         }

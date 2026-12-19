@@ -141,7 +141,7 @@ export function PurposeVaultModal({
               <Chip tone="ok">Editable</Chip>
             </div>
             <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
-              Change the name replacing “NOVA” in-app (1–5 characters, default “NOVA”). Please restart after saving.
+              Change the name shown in-app (1–5 characters). Please restart after saving.
             </p>
             <label className="block">
               <span className="mb-1 block text-[9.5px] font-semibold text-[var(--muted)]">New app name (1–5 chars)</span>
@@ -157,7 +157,7 @@ export function PurposeVaultModal({
                   }
                 }}
                 maxLength={5}
-                placeholder="NOVA"
+                placeholder={currentAppName}
                 aria-label="Studio app name"
                 autoComplete="off"
               />

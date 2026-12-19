@@ -136,7 +136,7 @@ export default function Achievements({ onBack }: ModuleProps) {
                 <RecordWallCard
                   key={b.id}
                   name={brand(b.name)}
-                  desc={b.desc}
+                  desc={brand(b.desc)}
                   icon={b.icon}
                   done={done}
                   earnedLabel={earned[b.id] ? timeAgo(earned[b.id]) : 'just now'}

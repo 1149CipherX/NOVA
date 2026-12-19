@@ -160,8 +160,8 @@ export function SettingsBackupSection({
                   <span className="truncate block text-[9px] text-[var(--muted)]">{mediaPlaylists.length} pl · {stickies.length} notes · {remindersList.length} alerts · {lifeOs?.notes?.length ?? 0} Life OS · {Object.keys(vfsObj || {}).length} VFS · {customPuzzles.length} chess</span>
                 </div>
               </div>
-              <p className="text-[9px] leading-relaxed text-[var(--muted)]">
-                Backs up name/bio/photo, level &amp; badges, themes, Studio changes &amp; experiments, interests, usage history, most used, liked items, PDFs up to 12 MB/file (40 MB total), custom study material, VFS, Life OS voice notes, reminders &amp; YT playlists, plus bounded offline Media Player tracks.
+              <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
+                Backs up name/bio/photo, custom app name ({String(studioPrefs?.appTitle || b('NOVA'))}), launcher icon &amp; daily logo state, level &amp; badges, themes, Studio changes &amp; experiments, daily plan &amp; notification schedules, interests, usage history, most used, liked items, PDFs up to 12 MB/file (40 MB total), custom study material, VFS, Life OS voice notes, reminders &amp; YT playlists, plus bounded offline Media Player tracks.
               </p>
             </div>
           );

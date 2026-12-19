@@ -295,7 +295,7 @@ html[data-zen="1"] .nova-zen-hide { display: none !important; }
 }
 /* NOVA Mascot companion — subtle emotion-driven sticker motion */
 .nova-mascot-glow { filter: blur(9px); opacity: .8; }
-.nova-mascot-anim { animation: novaMascotFloat 4.4s ease-in-out infinite; transform-origin: 50% 88%; will-change: transform; }
+.nova-mascot-anim { animation: novaMascotFloat 4.4s ease-in-out infinite; transform-origin: 50% 50%; will-change: transform; }
 .nova-mascot-static { animation: none !important; }
 .nova-mascot[data-mascot-emotion="welcome"] .nova-mascot-anim,
 .nova-mascot[data-mascot-emotion="affectionate"] .nova-mascot-anim { animation: novaMascotWave 2.8s ease-in-out infinite; }
@@ -329,16 +329,16 @@ html[data-zen="1"] .nova-zen-hide { display: none !important; }
 .nova-mascot[data-mascot-emotion="confused"] .nova-mascot-anim,
 .nova-mascot[data-mascot-emotion="dizzy"] .nova-mascot-anim,
 .nova-mascot[data-mascot-emotion="embarrassed"] .nova-mascot-anim { animation: novaMascotWobble 3.4s ease-in-out infinite; }
-@keyframes novaMascotFloat { 0%, 100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(-4px) rotate(1.2deg); } }
-@keyframes novaMascotWave { 0%, 100% { transform: rotate(-5deg) translateY(0); } 50% { transform: rotate(5deg) translateY(-2px); } }
-@keyframes novaMascotBounce { 0%, 100% { transform: translateY(0) scale(1); } 45% { transform: translateY(-5px) scale(1.03); } }
-@keyframes novaMascotBreathe { 0%, 100% { transform: translateY(2px) scale(.98); } 50% { transform: translateY(4px) scale(1.015); } }
-@keyframes novaMascotShake { 0%, 100% { transform: rotate(0deg); } 20% { transform: rotate(-3deg); } 40% { transform: rotate(3deg); } 60% { transform: rotate(-1.5deg); } 80% { transform: rotate(1.5deg); } }
-@keyframes novaMascotTilt { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(3deg) translateY(-2px); } }
-@keyframes novaMascotPop { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06) translateY(-2px); } }
-@keyframes novaMascotSway { 0%, 100% { transform: rotate(-2deg) translateY(0); } 50% { transform: rotate(2deg) translateY(-3px); } }
-@keyframes novaMascotDroop { 0%, 100% { transform: translateY(2px) rotate(-2deg); } 50% { transform: translateY(4px) rotate(2deg); } }
-@keyframes novaMascotWobble { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes novaMascotFloat { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-3px) scale(1.015); } }
+@keyframes novaMascotWave { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-3px) scale(1.03); } }
+@keyframes novaMascotBounce { 0%, 100% { transform: translateY(0) scale(1); } 45% { transform: translateY(-4px) scale(1.03); } }
+@keyframes novaMascotBreathe { 0%, 100% { transform: translateY(0) scale(.985); } 50% { transform: translateY(-1px) scale(1.015); } }
+@keyframes novaMascotShake { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-2px) scale(1.025); } }
+@keyframes novaMascotTilt { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-3px) scale(1.02); } }
+@keyframes novaMascotPop { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05) translateY(-1px); } }
+@keyframes novaMascotSway { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-2px) scale(1.02); } }
+@keyframes novaMascotDroop { 0%, 100% { transform: translateY(0) scale(.99); } 50% { transform: translateY(2px) scale(1.01); } }
+@keyframes novaMascotWobble { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-2px) scale(1.02); } }
 html[data-perf="lite"] .nova-mascot-anim { animation: none !important; }
 .tabular { font-variant-numeric: tabular-nums; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -406,6 +406,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .nova-book-turn-next { animation: novaBookTurnNext .26s cubic-bezier(.22,1,.36,1) both; transform-origin: left center; }
 .nova-book-turn-prev { animation: novaBookTurnPrev .26s cubic-bezier(.22,1,.36,1) both; transform-origin: right center; }
+
+/* Checkmark draw + dot pulse: meaningful confirmation only, GPU-light, reduced-motion safe. */
+.nova-check-draw path { stroke-dasharray: 22; stroke-dashoffset: 22; animation: novaCheckDraw .32s cubic-bezier(.22,1,.36,1) .04s forwards; }
+@keyframes novaCheckDraw { to { stroke-dashoffset: 0; } }
+@keyframes novaDotLit { 0% { transform: scale(.6); opacity: .35; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+.nova-dot-lit { animation: novaDotLit .28s cubic-bezier(.22,1,.36,1) both; }
+.nova-row-stagger { animation: novaMaskReveal .24s cubic-bezier(.22,1,.36,1) both; }
+.nova-live-region { min-height: 1px; }
 
 .nova-rubber-edge { transition: transform .22s cubic-bezier(.22,1.28,.36,1); will-change: transform; }
 

@@ -227,8 +227,13 @@ self.addEventListener('message', (event) => {
       for (const n of existing) {
         if (n.tag && n.tag.startsWith('nova-smart-')) n.close();
       }
-      for (const item of msg.items) {
-        if (!item || typeof item.atMs !== 'number' || item.atMs <= Date.now()) continue;
+      const sorted = msg.items
+        .filter(item => item && typeof item.atMs === 'number' && item.atMs > Date.now())
+        .sort((a, b) => a.atMs - b.atMs);
+      let lastScheduledAt = 0;
+      for (const item of sorted) {
+        if (lastScheduledAt > 0 && item.atMs - lastScheduledAt < 20 * 60 * 1000) continue;
+        lastScheduledAt = item.atMs;
         await self.registration.showNotification(String(item.title || 'NOVA Study Reminder'), {
           body: String(item.body || 'Tap to open NOVA offline.'),
           tag: String(item.tag || `nova-smart-${item.atMs}`),

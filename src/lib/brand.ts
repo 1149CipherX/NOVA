@@ -1,6 +1,6 @@
 // ═════════════════════════════════════════════════════════════════════════════
 // NOVA ✦ · EDITABLE BRAND NAME (`src/lib/brand.ts`)
-// `nova_studio_prefs.appTitle` (default "Nova") replaces every standalone NOVA
+// `nova_studio_prefs.appTitle` (default "NOVA") replaces every standalone NOVA
 // brand mention across in-app copy — headers, footers, pillars, onboarding,
 // mascot lines, About, lock screen and footers — without touching user notes,
 // code samples, imported study material or stored identifiers.
@@ -12,7 +12,7 @@ import { DEFAULT_STUDIO_PREFS, getStudioPrefs } from '@/lib/storage';
 export const BRAND_TOKEN = 'NOVA';
 const BRAND_PATTERN = /\bNOVA\b/g;
 
-/** Returns the current sanitized app title (falls back to "Nova"). */
+/** Returns the current sanitized app title (falls back to "NOVA"). */
 export function getAppTitle(): string {
   try {
     const clean = getStudioPrefs().appTitle?.trim();
@@ -32,6 +32,24 @@ export function brandText(input: string, title = getAppTitle()): string {
   if (!input) return input;
   if (!title || title === BRAND_TOKEN) return input;
   return input.replace(BRAND_PATTERN, title);
+}
+
+/**
+ * Recursively replaces brand tokens inside plain data (strings, arrays, objects).
+ * Useful for content banks (books, careers, quotes, skills) rendered as-is.
+ * Non-string primitives, dates and functions are returned unchanged.
+ */
+export function brandDeep<T>(value: T, title = getAppTitle()): T {
+  if (typeof value === 'string') return brandText(value, title) as unknown as T;
+  if (Array.isArray(value)) return value.map(item => brandDeep(item, title)) as unknown as T;
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = brandDeep(item, title);
+    }
+    return out as T;
+  }
+  return value;
 }
 
 /** React hook that tracks the editable app name across live renames. */

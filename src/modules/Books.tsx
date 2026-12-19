@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { BookOpen, Check, ExternalLink, Layers, Search, Sparkles } from 'lucide-react';
 import { Btn, Chip, Empty, Modal, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { BookFlipDeck, type BookFlipPage } from '@/components/SkillsUI';
-import { BOOKS, BOOK_CATS, bookOfTheDay, type Book } from '@/data/knowledge/books';
+import { BOOKS as RAW_BOOKS, BOOK_CATS, bookOfTheDay, type Book } from '@/data/knowledge/books';
 import type { SrsCard } from '@/lib/srs';
 import { getSettings } from '@/lib/storage';
 import { addXp } from '@/lib/xp';
 import { cn, copyText, dayKey, hashStr, toast, uid } from '@/lib/utils';
-import { useBrand } from '@/lib/brand';
+import { brandDeep, useBrand } from '@/lib/brand';
 
 type Status = 'want' | 'reading' | 'done';
 interface BookState { status?: Status; note?: string; rating?: number; doneAt?: string }
@@ -25,7 +25,10 @@ export function Books({ onBack }: ModuleProps) {
   const [open, setOpen] = useState<Book | null>(null);
   const [readerMode, setReaderMode] = useState<'points' | 'flip'>('points');
 
-  const today = useMemo(() => bookOfTheDay(hashStr(dayKey())), []);
+  // Content banks are branded at render so the editable app name reaches every
+  // summary, blurb, key idea and takeaway without mutating stored data.
+  const BOOKS = useMemo(() => RAW_BOOKS.map(book => brandDeep(book)), [brand]);
+  const today = useMemo(() => brandDeep(bookOfTheDay(hashStr(dayKey()))), [brand]);
   const finished = BOOKS.filter(b => state[b.id]?.status === 'done').length;
   const reading = BOOKS.filter(b => state[b.id]?.status === 'reading').length;
 

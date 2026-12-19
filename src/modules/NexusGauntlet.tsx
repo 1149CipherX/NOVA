@@ -57,8 +57,8 @@ export default function NexusGauntlet({ onBack }: ModuleProps) {
     if (!missed.length) { toast('No misses to add'); return; }
     const known = new Set(cards.map(card => card.front));
     const fresh: SrsCard[] = missed.filter(question => !known.has(question.prompt)).map(question => ({
-      id: uid(), subject: question.subject, front: question.prompt,
-      back: `${question.options[question.answer]}${question.why ? ` — ${question.why}` : ''}`,
+      id: uid(), subject: question.subject, front: b(question.prompt),
+      back: `${b(question.options[question.answer])}${question.why ? ` — ${b(question.why)}` : ''}`,
       ease: 2.5, interval: 0, reps: 0, lapses: 0, due: new Date().toISOString(), created: new Date().toISOString(),
     }));
     if (!fresh.length) {
@@ -161,7 +161,7 @@ export default function NexusGauntlet({ onBack }: ModuleProps) {
             className="mb-3"
           />
           <div ref={questionRef} tabIndex={-1} className="bento mb-3 p-3.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-2)]">
-            <p className="whitespace-pre-line text-[13px] font-medium leading-relaxed"><MathText text={current.prompt} /></p>
+            <p className="whitespace-pre-line text-[13px] font-medium leading-relaxed"><MathText text={b(current.prompt)} /></p>
           </div>
           <div className="space-y-2" role="group" aria-label="Answer options">
             {current.options.map((option, i) => {
@@ -174,7 +174,7 @@ export default function NexusGauntlet({ onBack }: ModuleProps) {
                   onClick={() => choose(i)}
                   disabled={picked !== null}
                   aria-pressed={isPicked}
-                  aria-label={`Option ${String.fromCharCode(65 + i)}: ${option}`}
+                  aria-label={`Option ${String.fromCharCode(65 + i)}: ${b(option)}`}
                   className={cn(
                     'min-h-11 w-full rounded-xl border px-3 py-2 text-left text-[12px] leading-snug transition',
                     picked === null && 'border-white/10 bg-white/[.03]',
@@ -185,7 +185,7 @@ export default function NexusGauntlet({ onBack }: ModuleProps) {
                 >
                   <span className="flex items-center gap-2">
                     <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-white/15 text-[9px] font-bold">{String.fromCharCode(65 + i)}</span>
-                    <span className="flex-1"><MathText text={option} /></span>
+                    <span className="flex-1"><MathText text={b(option)} /></span>
                     {picked !== null && isAnswer && <Check size={14} className="shrink-0 text-[var(--ok)]" />}
                     {picked !== null && isPicked && !isAnswer && <X size={14} className="shrink-0 text-[var(--bad)]" />}
                   </span>
@@ -199,7 +199,7 @@ export default function NexusGauntlet({ onBack }: ModuleProps) {
                 <p className={cn('mb-1 font-bold', picked === current.answer ? 'text-[var(--ok)]' : 'text-[var(--bad)]')}>
                   {picked === current.answer ? 'Correct · +2 XP' : 'Not quite'}
                 </p>
-                <p className="text-[var(--muted)]"><MathText text={current.why} /></p>
+                <p className="text-[var(--muted)]"><MathText text={b(current.why)} /></p>
               </div>
               <Btn variant="grad" className="mt-2 w-full" onClick={next}>
                 {index + 1 < questions.length ? 'Next question' : 'Finish round'}
@@ -229,9 +229,9 @@ export default function NexusGauntlet({ onBack }: ModuleProps) {
                 {missed.map(question => (
                   <div key={question.id} className="rounded-lg border border-white/[.06] bg-white/[.02] p-2">
                     <p className="text-[9px] font-semibold uppercase tracking-[.08em] text-[var(--accent-2)]">{question.label}</p>
-                    <p className="mt-0.5 text-[10.5px] font-medium leading-snug"><MathText text={question.prompt} /></p>
-                    <p className="mt-0.5 text-[9.5px] font-semibold text-[var(--ok)]"><MathText text={question.options[question.answer]} /></p>
-                    <p className="mt-0.5 text-[9px] leading-snug text-[var(--muted)]"><MathText text={question.why} /></p>
+                    <p className="mt-0.5 text-[10.5px] font-medium leading-snug"><MathText text={b(question.prompt)} /></p>
+                    <p className="mt-0.5 text-[9.5px] font-semibold text-[var(--ok)]"><MathText text={b(question.options[question.answer])} /></p>
+                    <p className="mt-0.5 text-[9px] leading-snug text-[var(--muted)]"><MathText text={b(question.why)} /></p>
                   </div>
                 ))}
               </div>

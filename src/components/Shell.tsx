@@ -9,7 +9,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { AlertTriangle, ArrowRight, ArrowUp, BatteryCharging, BookOpenCheck, CalendarDays, Camera, Code2, Compass, Crown, Dices, Flame, Gamepad2, Globe2, Home, Layers, BookOpen, History, Library, Link2, MoonStar, Network, NotebookPen, Pencil, Settings2, Timer, Grid3X3, Search, Settings, Sparkles, TerminalSquare, Trash2, Volume2, VolumeX, Wrench, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type TouchEvent } from 'react';
-import emblemUrl from '@/assets/nova-emblem.webp';
+import { useDailyLogo } from '@/lib/dailyLogo';
 import { cn } from '@/utils/cn';
 import { DEFAULT_STUDIO_PREFS, APP_TITLE_MAX_LEN, getSettings, getStorageSafetyStatus, saveSettings, saveStudioPrefs, storageBlocked, type ContentMode, type NovaSettings, type StudioPrefs } from '@/lib/storage';
 import { OPEN_PURPOSE_VAULT_EVENT, openPurposeVault, PURPOSE_TRIGGER_CODE } from '@/lib/purposeVault';
@@ -239,6 +239,7 @@ export function Shell({
   }, [settings.experimental?.pomodoroMicroBreak, current]);
 
   const liveMascotEv = useLiveMascotEvent();
+  const { src: emblemUrl } = useDailyLogo();
   const level = levelOf(total);
   const logoMood = useMemo(() => {
     if (settings.experimental?.novaMascot === false || settings.purposeLock) return null;
@@ -246,6 +247,8 @@ export function Shell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings, total, streak.count, current]);
   const logoEmotion = liveMascotEv?.emotion ?? logoMood?.emotion;
+  const liveLogoEmotion = liveMascotEv?.emotion ?? null;
+  const emblemMeta = liveLogoEmotion ? getMascotEmotionMeta(liveLogoEmotion) : null;
   const logoMeta = logoEmotion ? getMascotEmotionMeta(logoEmotion) : null;
   return (
     <div className="relative mx-auto min-h-svh w-full max-w-[430px]">
@@ -290,9 +293,9 @@ export function Shell({
                 title={logoMeta && !settings.purposeLock ? `${appTitle} is ${logoMeta.label}` : appTitle}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1.5 py-1 text-[7.5px] font-bold leading-none tracking-[.06em]"
               >
-                <MorphIcon stateKey={logoMeta && !settings.purposeLock ? (logoEmotion ?? 'default') : 'emblem'}>
+                <MorphIcon stateKey={emblemMeta ? (liveLogoEmotion ?? 'default') : 'emblem'}>
                   <img
-                    src={logoMeta && !settings.purposeLock ? logoMeta.src : emblemUrl}
+                    src={emblemMeta && !settings.purposeLock ? emblemMeta.src : emblemUrl}
                     alt={logoMeta ? `${appTitle} ${logoMeta.label}` : ''}
                     className="h-3.5 w-3.5 shrink-0 object-contain"
                     draggable={false}
@@ -700,7 +703,7 @@ function CommandPalette({ open, onClose, onNavigate, onOpenAppName, onOpenIconPi
     }
     if (special === 'rename-invalid') {
       toast(`App name must be 1–${APP_TITLE_MAX_LEN} characters`, {
-        body: `"${'appName' in result ? result.appName : ''}" is too long. Example: name NOVA`,
+        body: `"${'appName' in result ? result.appName : ''}" is too long. Use 1–5 characters.`,
         mascot: 'confused',
       });
       return;
@@ -709,7 +712,7 @@ function CommandPalette({ open, onClose, onNavigate, onOpenAppName, onOpenIconPi
       const saved = saveStudioPrefs({ appTitle: result.appName });
       playChime('ok');
       toast(`App name changed to "${saved.appTitle}"`, {
-        body: 'Please restart the app for changes to take full effect (replaces "NOVA" in-app).',
+        body: 'Please restart the app for changes to take full effect.',
         mascot: 'proud',
         urgency: 'hard',
       });
@@ -779,7 +782,7 @@ function CommandPalette({ open, onClose, onNavigate, onOpenAppName, onOpenIconPi
             {results.map((result, i) => (
               <button key={result.id} onClick={() => openResult(result)} onMouseEnter={() => setIdx(i)}
                 className={cn('flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 text-left', i === idx ? 'bg-[color-mix(in_srgb,var(--accent)_18%,transparent)]' : '')}>
-                <div className="min-w-0 flex-1"><p className="truncate text-[12px] font-semibold">{result.title}</p><p className="truncate text-[9px] text-[var(--muted)]">{result.detail}</p></div>
+                <div className="min-w-0 flex-1"><p className="truncate text-[12px] font-semibold">{brandText(result.title)}</p><p className="truncate text-[9px] text-[var(--muted)]">{brandText(result.detail)}</p></div>
                 <ArrowRight size={13} className={i === idx ? 'text-[var(--accent-2)]' : 'text-transparent'} />
               </button>
             ))}
@@ -828,6 +831,7 @@ function XpSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 }
 
 function ProfileModal({ open, onClose, settings }: { open: boolean; onClose: () => void; settings: NovaSettings }) {
+  const { src: emblemUrl } = useDailyLogo();
   const [name, setName] = useState(settings.name);
   const [bio, setBio] = useState(settings.bio);
   const [examDate, setExamDate] = useState(settings.examDate);

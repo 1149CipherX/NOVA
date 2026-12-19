@@ -35,7 +35,7 @@ export function AppNameModal({ open, onClose }: { open: boolean; onClose: () => 
     setError('');
     playChime('ok');
     toast(`App name changed to "${saved.appTitle}"`, {
-      body: 'Please restart the app for branding changes to take full effect (replaces "NOVA" in-app).',
+      body: 'Please restart the app for branding changes to take full effect.',
       mascot: 'proud',
       urgency: 'hard',
     });
@@ -49,7 +49,7 @@ export function AppNameModal({ open, onClose }: { open: boolean; onClose: () => 
           <p className="micro text-[var(--accent-2)]">Current app name</p>
           <p className="mt-1 truncate text-[18px] font-bold" data-testid="app-name-current">{currentName}</p>
           <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">
-            Replaces “NOVA” wherever shown inside the app. Default is “NOVA” (1–5 characters). Android’s OS home-screen icon label stays static unless rebuilt natively.
+            Use 1–5 characters. Shown wherever the app name appears inside the app; Android’s home-screen icon label is set by the launcher.
           </p>
         </div>
         <label className="block">
@@ -70,7 +70,7 @@ export function AppNameModal({ open, onClose }: { open: boolean; onClose: () => 
               }
             }}
             maxLength={APP_TITLE_MAX_LEN}
-            placeholder="NOVA"
+            placeholder={currentName}
             aria-label="App name"
             autoComplete="off"
           />
@@ -84,7 +84,7 @@ export function AppNameModal({ open, onClose }: { open: boolean; onClose: () => 
             <Save size={13} /> Save app name
           </Btn>
           <Btn variant="soft" onClick={() => applyName(DEFAULT_STUDIO_PREFS.appTitle)}>
-            <RotateCcw size={13} /> Reset to NOVA
+            <RotateCcw size={13} /> Reset to default
           </Btn>
         </div>
       </div>

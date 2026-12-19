@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Bookmark, BookmarkCheck, Brain, Copy, Flame, HelpCircle, Layers, Lightbulb, Quote as QuoteIcon, Shuffle, Heart, Sliders, Sparkles, TrendingUp } from 'lucide-react';
-import { FACTS, INSPIRE_DAYS_KEY, QUOTES, SAVED_KEY, dayNumber, inspireStreak, pickForDay, type Fact, type Quote } from '@/data/knowledge/dailyInspire';
+import { FACTS as RAW_FACTS, INSPIRE_DAYS_KEY, QUOTES as RAW_QUOTES, SAVED_KEY, dayNumber, inspireStreak, pickForDay, type Fact, type Quote } from '@/data/knowledge/dailyInspire';
 import { FORMULAS } from '@/data/subjects/formulas';
 import { FORMULA_MEMORY_HOOKS } from '@/data/subjects/formulaLearning';
 import { VOCAB } from '@/data/subjects/learn';
@@ -12,14 +12,20 @@ import { cn, copyText, dayKey, toast } from '@/lib/utils';
 import { getInterestSnapshot, scoreItemRelevance, setInterestPersonalization, trackInterestSignal } from '@/lib/interestEngine';
 import { factToReview, quoteToReview } from '@/lib/inspireReview';
 import { addXp } from '@/lib/xp';
-import { GLOSSARY } from '@/data/subjects/glossary';
+import { GLOSSARY as RAW_GLOSSARY } from '@/data/subjects/glossary';
 import { MathText } from '@/components/MathText';
+import { brandDeep, useBrand } from '@/lib/brand';
 
 function fmtToday(): string {
   return new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 export default function DailyInspire({ onOpen: _onOpen, onNavigate }: { onOpen?: () => void; onNavigate?: (id: string, target?: string) => void }) {
+  const b = useBrand();
+  // Brand daily content banks at render so the editable name reaches every pick.
+  const FACTS = useMemo(() => RAW_FACTS.map(f => brandDeep(f)), [b]);
+  const QUOTES = useMemo(() => RAW_QUOTES.map(q => brandDeep(q)), [b]);
+  const GLOSSARY = useMemo(() => RAW_GLOSSARY.map(g => brandDeep(g)), [b]);
   const [today, setToday] = useState(dayKey());
   const seen = useRef(today);
   const day = dayNumber();

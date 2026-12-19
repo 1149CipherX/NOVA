@@ -1,4 +1,4 @@
-import emblemUrl from '@/assets/nova-emblem.webp';
+import { useDailyLogo } from '@/lib/dailyLogo';
 import { Trophy, Brain, ArrowRight, BarChart2, BookOpen, BookOpenCheck, Crown, Download, Flame, Globe, Layers, Lightbulb, MoonStar, Network, QrCode, ScanSearch, Sparkles, TerminalSquare, Timer, Wrench, Settings2, CalendarClock, ShieldCheck, FunctionSquare, Compass, Zap, Globe2, Link2, Target, AlertTriangle, Gamepad2, Dices, Music, Sigma, Atom, Code2, BookOpenText, Palette, Lock, Sliders, BarChart3, TrendingUp, Shuffle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { getSettings, lsGet, saveSettings, storageQuotaStatus, type ExamSeasonMode } from '@/lib/storage';
@@ -75,6 +75,7 @@ const HERO_LINES = {
 
 export default function Home({ onNavigate }: ModuleProps) {
   const b = useBrand();
+  const { src: emblemUrl } = useDailyLogo();
   const total = useLocalState('nova_xp_total', 0)[0];
   const cards = useLocalState<SrsCard[]>('nova_srs_cards', [])[0];
   const last = useLocalState<LastOpen[]>('nova_last_open', [])[0];
@@ -431,15 +432,15 @@ export default function Home({ onNavigate }: ModuleProps) {
         const needsStreakAction = guard.status === 'protect-today' || guard.status === 'shielded' || guard.status === 'broken';
         return (
           <div className="bento anim-rise mb-3 overflow-hidden" style={{ borderColor: `${mood.meta.accent}55` }} data-testid="nova-companion-card">
-            <div className="flex items-center gap-3 p-3" style={{ background: `linear-gradient(135deg, ${mood.meta.accent}22, transparent 65%)` }}>
+            <div className="flex flex-col items-center gap-2 p-3 text-center" style={{ background: `linear-gradient(135deg, ${mood.meta.accent}22, transparent 65%)` }}>
               <NovaMascot
                 emotion={shownEmotion}
-                size={72}
-                className="shrink-0"
+                size={76}
+                className="mx-auto shrink-0"
                 onClick={() => setShowMoodTray(s => !s)}
               />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="w-full min-w-0">
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
                   <span className="micro text-[var(--accent-2)]">{mood.salutation}</span>
                   <MascotMoodChip mood={mood} />
                   <button
@@ -535,24 +536,24 @@ export default function Home({ onNavigate }: ModuleProps) {
                         Another
                       </button>
                     )}
-                    {missionDoneToday ? <Chip tone="ok">Done today</Chip> : <span className="text-[8.5px] font-semibold text-[var(--muted)]">{mission.pillarName}</span>}
+                    {missionDoneToday ? <Chip tone="ok">Done today</Chip> : <span className="text-[8.5px] font-semibold text-[var(--muted)]">{b(mission.pillarName)}</span>}
                   </div>
                 </div>
                 {missionDoneToday ? (
                   <p className="mt-1 text-[10px] text-[var(--muted)]">
-                    Cleared <b className="text-[var(--ink)]">{mission.name}</b> — every corner of {b('NOVA')} counts. Come back tomorrow for a new mission.
+                    Cleared <b className="text-[var(--ink)]">{b(mission.name)}</b> — every corner of {b('NOVA')} counts. Come back tomorrow for a new mission.
                   </p>
                 ) : (
                   <>
-                    <p className="mt-1 text-[11px] font-bold">{mission.name}</p>
-                    <p className="text-[9.5px] leading-snug text-[var(--muted)]">{mission.reason}</p>
+                    <p className="mt-1 text-[11px] font-bold">{b(mission.name)}</p>
+                    <p className="text-[9.5px] leading-snug text-[var(--muted)]">{b(mission.reason)}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => onNavigate(mission.moduleId)}
                         className="grad inline-flex min-h-8 items-center gap-1 rounded-lg px-3 text-[10px] font-bold text-white"
                       >
-                        Explore {mission.name} <ArrowRight size={11} />
+                        Explore {b(mission.name)} <ArrowRight size={11} />
                       </button>
                       {coverage.unexplored.length > 0 && (
                         <button
@@ -810,7 +811,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                     >
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[11px] font-bold text-[var(--ink)]">
-                          {step.order}. {step.name} · {step.minutes}m
+                          {step.order}. {b(step.name)} · {step.minutes}m
                         </p>
                         <p className="truncate text-[10px] text-[var(--muted)]">{step.reason}</p>
                       </div>
@@ -1007,7 +1008,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                 className="bento bento-tile flex shrink-0 items-center gap-1.5 px-2.5 py-2 text-left"
               >
                 <span className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-[8px] font-bold text-white" style={{ background: s.hue }}>{s.short}</span>
-                <span className="text-[10.5px] font-semibold whitespace-nowrap">{s.name}</span>
+                <span className="text-[10.5px] font-semibold whitespace-nowrap">{b(s.name)}</span>
               </button>
             ))}
           </div>
@@ -1020,7 +1021,7 @@ export default function Home({ onNavigate }: ModuleProps) {
             {favs.filter(id => moduleById(id) && isVisible(id)).map(id => {
               const m = moduleById(id)!; return (
                 <button key={id} onClick={() => onNavigate(id)} className="bento bento-tile flex min-h-11 shrink-0 items-center gap-2 px-3">
-                  <m.icon size={15} className="text-[var(--accent-2)]" /><span className="text-[10.5px] font-semibold">{m.name}</span>
+                  <m.icon size={15} className="text-[var(--accent-2)]" /><span className="text-[10.5px] font-semibold">{b(m.name)}</span>
                 </button>);
             })}
           </div>
@@ -1078,7 +1079,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                     className="bento bento-tile flex flex-col items-start gap-1 p-2.5 text-left"
                   >
                     <span className="rounded bg-[color-mix(in_srgb,var(--accent-2)_14%,transparent)] px-1.5 py-0.5 text-[8px] font-bold text-[var(--accent-2)]">{s.badge}</span>
-                    <span className="truncate w-full text-[11px] font-bold">{s.name}</span>
+                    <span className="truncate w-full text-[11px] font-bold">{b(s.name)}</span>
                     <span className="line-clamp-2 text-[9px] leading-snug text-[var(--muted)]">{s.reason}</span>
                   </button>
                 ))}
@@ -1266,7 +1267,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                 <button key={l.id + l.at} onClick={() => onNavigate(l.id, l.target)} className="bento bento-tile bento-row w-full text-left">
                   <m.icon size={16} className="shrink-0 text-[var(--accent-2)]" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[12px] font-semibold">{m.name}</span>
+                    <span className="block truncate text-[12px] font-semibold">{b(m.name)}</span>
                     <span className="text-[9px] text-[var(--muted)]">{timeAgo(l.at)}{l.target ? ` · ${targetLabel(l.target)}` : ''}</span>
                   </span>
                   <ArrowRight size={14} className="text-[var(--muted)]" />

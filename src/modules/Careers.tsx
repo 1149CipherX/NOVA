@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Check, Search, Star, TrendingUp } from 'lucide-react';
 import { Btn, Chip, Empty, Modal, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
-import { CAREERS, MATCH_QUESTIONS, TAGS, TAG_LABEL, type Career, type Tag } from '@/data/knowledge/careers';
+import { CAREERS as RAW_CAREERS, MATCH_QUESTIONS, TAGS, TAG_LABEL, type Career, type Tag } from '@/data/knowledge/careers';
+import { brandDeep, useBrand } from '@/lib/brand';
 import { cn } from '@/lib/utils';
 
 export function Careers({ onBack }: ModuleProps) {
+  const brand = useBrand();
+  // Brand every rendered career field (what/skills/path/prepNow/tests) at render.
+  const CAREERS = useMemo(() => RAW_CAREERS.map(career => brandDeep(career)), [brand]);
   const [saved, setSaved] = useLocalState<string[]>('nova_careers', []);
   const [tab, setTab] = useState<'explore' | 'match' | 'saved'>('explore');
   const [tag, setTag] = useState<'All' | Tag>('All');
