@@ -29,6 +29,10 @@ const html = readFileSync('dist/index.html');
     'Save headline:', // Saved headlines (Read later)
     'severe-weather-alerts', // Forecast hazard pills
     'No saved headlines yet',
+    'Next cached city', // Daily Brief cached-city cycling
+    'daily-brief-freshness', // Daily Brief relative freshness label
+    'daily-brief-refresh-error', // Daily Brief stale-refresh failure recovery notice
+    'saved-headline-excerpt', // Saved-headline offline excerpt rendering
   ]) {
     assert.ok(htmlText.includes(marker), `Online-data enhancement marker missing from built bundle: ${marker}`);
   }
@@ -493,36 +497,60 @@ try {
   const wikiText = await page.evaluate(() => document.body.innerText);
   assert.ok(/Searched Before/i.test(wikiText) && /Quantum mechanics/i.test(wikiText) && /What You May Like/i.test(wikiText) && /From /i.test(wikiText), 'World Desk Wikipedia history or personalized suggestions missing');
 
-  // Home Daily Brief (cached weather + AQI + top headline + today in history), °C/°F unit toggle, severe pills & Saved headlines
+  // Home Daily Brief: freshness, cached-city cycling, offline cache, stale refresh failure + recovery,
+  // °C/°F units, severe pills and saved-headline excerpts
   const blockLiveFeeds = route => route.abort();
   await page.route(/open-meteo\.com|rss2json\.com|wikimedia\.org|wikipedia\.org/, blockLiveFeeds);
-  await page.evaluate(() => {
-    const now = new Date().toISOString();
-    const d = new Date();
-    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    localStorage.setItem('nova_world_weather', JSON.stringify([{
-      id: 'test-lahore', city: 'Lahore', country: 'Pakistan', temperature: 30, feelsLike: 32, humidity: 40,
-      windKph: 10, code: 1, observedAt: now, highC: 34, lowC: 24, rainChance: 10, gustKph: 60,
-      air: { aqi: 120, category: 'Moderate (US AQI)' },
-    }]));
-    localStorage.setItem('nova_world_news', JSON.stringify([{
-      title: 'Test headline for Daily Brief', url: 'https://example.com/news', source: 'Test Wire', country: 'Pakistan', publishedAt: now,
-    }]));
-    localStorage.setItem('nova_world_news_updated', JSON.stringify(now));
-    localStorage.setItem('nova_world_saved_news', JSON.stringify([]));
-    localStorage.removeItem('nova_weather_unit');
-    localStorage.setItem('nova_wiki_today', JSON.stringify({
-      date: today, fetchedAt: now,
-      onThisDay: [{ year: 1947, text: 'Test history event for the Daily Brief', title: 'Test', url: 'https://en.wikipedia.org/wiki/Test' }],
-    }));
-    location.hash = 'home';
-  });
+  const seedBriefCache = async (ageMinutes = 5) => {
+    await page.evaluate(minutesAgo => {
+      const now = new Date().toISOString();
+      const stale = new Date(Date.now() - minutesAgo * 60_000 - 2000).toISOString();
+      const d = new Date();
+      const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      localStorage.setItem('nova_world_weather', JSON.stringify([
+        {
+          id: 'test-lahore', city: 'Lahore', country: 'Pakistan', temperature: 30, feelsLike: 32, humidity: 40,
+          windKph: 10, code: 1, observedAt: stale, highC: 34, lowC: 24, rainChance: 10, gustKph: 60,
+          air: { aqi: 120, category: 'Moderate (US AQI)' },
+        },
+        {
+          id: 'test-karachi', city: 'Karachi', country: 'Pakistan', temperature: 26, feelsLike: 28, humidity: 55,
+          windKph: 8, code: 2, observedAt: stale, highC: 31, lowC: 22, rainChance: 5,
+          air: { aqi: 62, category: 'Moderate' },
+        },
+      ]));
+      localStorage.setItem('nova_world_news', JSON.stringify([{
+        title: 'Test headline for Daily Brief', url: 'https://example.com/news', source: 'Test Wire', country: 'Pakistan',
+        publishedAt: stale, excerpt: 'Cached summary for offline reading.',
+      }]));
+      localStorage.setItem('nova_world_news_updated', JSON.stringify(stale));
+      localStorage.setItem('nova_world_saved_news', JSON.stringify([]));
+      localStorage.removeItem('nova_weather_unit');
+      localStorage.setItem('nova_wiki_today', JSON.stringify({
+        date: today, fetchedAt: now,
+        onThisDay: [{ year: 1947, text: 'Test history event for the Daily Brief', title: 'Test', url: 'https://en.wikipedia.org/wiki/Test' }],
+      }));
+    }, ageMinutes);
+  };
+  // Fresh-enough cache (under the 45-minute refresh threshold): relative freshness shows without any refresh attempt
+  await seedBriefCache(5);
+  await page.evaluate(() => { location.hash = 'home'; });
   await page.locator('[data-testid="home-daily-brief"]').waitFor({ timeout: 5000 });
   const briefText = await page.locator('[data-testid="home-daily-brief"]').innerText();
   assert.ok(briefText.includes('Lahore') && briefText.includes('30°C'), `Daily Brief missing cached city weather in °C: ${briefText}`);
   assert.ok(briefText.includes('AQI 120'), 'Daily Brief missing cached AQI');
   assert.ok(briefText.includes('Test headline for Daily Brief'), 'Daily Brief missing top cached headline');
   assert.ok(briefText.includes('On this day · 1947') && briefText.includes('Test history event'), 'Daily Brief missing On-this-day entry');
+  assert.ok(/Updated 5m ago/i.test(briefText), `Daily Brief freshness label missing or wrong: ${briefText}`);
+  assert.equal(await page.locator('[data-testid="daily-brief-refresh-error"]').count(), 0, 'Fresh-enough Daily Brief should not show a refresh failure notice');
+
+  // Cycling multiple cached cities stays on-device and updates weather/AQI/unit context
+  await page.getByRole('button', { name: 'Next cached city' }).click();
+  await page.locator('[data-testid="home-daily-brief"]').getByText(/Karachi · 26°C/).waitFor({ timeout: 2000 });
+  const briefKarachi = await page.locator('[data-testid="home-daily-brief"]').innerText();
+  assert.ok(briefKarachi.includes('AQI 62') && briefKarachi.includes('2/2'), `Daily Brief city cycling did not update Karachi weather: ${briefKarachi}`);
+  await page.getByRole('button', { name: 'Next cached city' }).click();
+  await page.locator('[data-testid="home-daily-brief"]').getByText(/Lahore · 30°C/).waitFor({ timeout: 2000 });
 
   await page.evaluate(() => { location.hash = 'worlddesk/weather'; });
   await page.locator('[data-testid="weather-unit-toggle"]').waitFor({ timeout: 5000 });
@@ -534,20 +562,99 @@ try {
   assert.equal(unitStored, '"f"', 'Unit toggle did not persist nova_weather_unit');
   const weatherF = await page.locator('main').innerText();
   assert.ok(weatherF.includes('86°F') && weatherF.includes('↑93°'), `Expected converted °F temperatures, got: ${weatherF.slice(0, 400)}`);
+  await page.getByRole('button', { name: 'Celsius', exact: true }).click();
+  const weatherBackC = await page.locator('main').innerText();
+  assert.ok(weatherBackC.includes('30°C') && /strong gusts 60 km\/h/i.test(weatherBackC), `Expected returning to °C and severe gust pill, got: ${weatherBackC.slice(0, 400)}`);
+  assert.equal(await page.evaluate(() => localStorage.getItem('nova_weather_unit')), '"c"', 'Celsius toggle did not persist nova_weather_unit');
 
+  // Stale refresh failure: cache older than the 45-minute threshold while live feeds are still blocked
+  await seedBriefCache(50);
+  await page.evaluate(() => { location.hash = 'home'; });
+  await page.locator('[data-testid="daily-brief-refresh-error"]').waitFor({ timeout: 20000 });
+  const briefStale = await page.locator('[data-testid="home-daily-brief"]').innerText();
+  assert.ok(briefStale.includes('Lahore') && briefStale.includes('30°C') && briefStale.includes('Test headline for Daily Brief'), `Stale Daily Brief lost its cached copy after a failed refresh: ${briefStale}`);
+  assert.ok(/Updated 50m ago/i.test(briefStale), `Stale Daily Brief freshness label wrong: ${briefStale}`);
+  assert.ok(/Couldn't refresh|Some feeds couldn't refresh/i.test(briefStale), 'Daily Brief stale refresh failure notice missing');
+  assert.ok(await page.locator('[data-testid="daily-brief-refresh-retry"]').isVisible(), 'Daily Brief Retry action missing after stale refresh failure');
+  let feedRefreshes = 0;
+  const mockFeedHandler = route => {
+    feedRefreshes += 1;
+    const stamp = new Date().toISOString();
+    return route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'ok', feed: { title: 'Mock World Feed' },
+        items: [{
+          title: 'Fresh recovery headline - Mock Wire', link: 'https://example.com/fresh', author: 'Mock Wire', pubDate: stamp,
+          description: '<p>Fresh summary &amp; details for recovery.</p>',
+        }],
+      }),
+    });
+  };
+  const mockForecastHandler = route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({
+      current: { temperature_2m: 21, relative_humidity_2m: 45, apparent_temperature: 20, weather_code: 1, wind_speed_10m: 6, time: new Date().toISOString().slice(0, 19) },
+      hourly: { time: [`${new Date().toISOString().slice(0, 13)}:00`], temperature_2m: [21], weather_code: [1], precipitation_probability: [0] },
+      daily: { time: [new Date().toISOString().slice(0, 10)], weather_code: [1], temperature_2m_max: [25], temperature_2m_min: [15], precipitation_probability_max: [5], sunrise: [''], sunset: [''] },
+    }),
+  });
+  const mockAirHandler = route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ current: { us_aqi: 42, pm2_5: 10, pm10: 18, ozone: 30 } }),
+  });
+  await page.route(/api\.rss2json\.com/, mockFeedHandler);
+  await page.route(/api\.open-meteo\.com\/v1\/forecast/, mockForecastHandler);
+  await page.route(/air-quality-api\.open-meteo\.com/, mockAirHandler);
+  await page.locator('[data-testid="daily-brief-refresh-retry"]').click();
+  await page.locator('[data-testid="daily-brief-refresh-error"]').waitFor({ state: 'detached', timeout: 20000 });
+  await page.locator('[data-testid="home-daily-brief"]').getByText('Fresh recovery headline', { exact: true }).waitFor({ timeout: 8000 });
+  const briefRecovered = await page.locator('[data-testid="home-daily-brief"]').innerText();
+  assert.ok(feedRefreshes > 0, 'Retry did not request the mocked news feeds');
+  assert.ok(/Updated (just now|\d+m ago)/i.test(briefRecovered), `Daily Brief recovery freshness did not update: ${briefRecovered}`);
+  assert.ok(!briefRecovered.includes('Test headline for Daily Brief'), 'Daily Brief kept the stale headline after a successful refresh');
+  // Wait for the mocked popular-city weather write to settle before seeding the offline cache again
+  await page.locator('[data-testid="home-daily-brief"]').getByText(/Islamabad · 21°C/).waitFor({ timeout: 10000 });
+
+  // Offline/stale path: a stale cached copy stays readable with its timestamp and no fetch failure notice
+  await seedBriefCache(120);
+  await page.context().setOffline(true);
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await page.evaluate(() => { location.hash = 'worlddesk/weather'; });
+  await page.waitForTimeout(150);
+  await page.evaluate(() => { location.hash = 'home'; });
+  await page.locator('[data-testid="home-daily-brief"]').getByText(/Offline cache/).waitFor({ timeout: 5000 });
+  const briefOffline = await page.locator('[data-testid="home-daily-brief"]').innerText();
+  assert.ok(briefOffline.includes('Lahore') && briefOffline.includes('30°C') && briefOffline.includes('Test headline for Daily Brief'), `Daily Brief offline cache missing stale data: ${briefOffline}`);
+  assert.ok(/Updated 2h ago/i.test(briefOffline), `Daily Brief offline freshness label wrong: ${briefOffline}`);
+  assert.equal(await page.locator('[data-testid="daily-brief-refresh-error"]').count(), 0, 'Offline Daily Brief must not show a fetch failure notice');
+  await page.getByRole('button', { name: 'Next cached city' }).click();
+  await page.locator('[data-testid="home-daily-brief"]').getByText(/Karachi · 26°C/).waitFor({ timeout: 2000 });
+  // Coming back online refreshes the stale cache through the mocked feeds and recovers
+  await page.context().setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.locator('[data-testid="home-daily-brief"]').getByText('Fresh recovery headline', { exact: true }).waitFor({ timeout: 15000 });
+  assert.equal(await page.locator('[data-testid="daily-brief-refresh-error"]').count(), 0, 'Daily Brief kept a stale error notice after reconnecting and refreshing');
+
+  // Saved headlines keep a sanitized plain-text excerpt and render it in the Saved list
   await page.evaluate(() => { location.hash = 'worlddesk/news'; });
-  await page.getByRole('button', { name: /^Save headline: Test headline for Daily Brief$/ }).click();
+  await page.getByRole('button', { name: /^Save headline: Fresh recovery headline$/ }).click();
   const savedAfterAdd = await page.evaluate(() => JSON.parse(localStorage.getItem('nova_world_saved_news') || '[]'));
   assert.equal(savedAfterAdd.length, 1, 'Saving a headline did not persist nova_world_saved_news');
-  assert.equal(savedAfterAdd[0].url, 'https://example.com/news');
+  assert.equal(savedAfterAdd[0].url, 'https://example.com/fresh');
+  assert.equal(savedAfterAdd[0].excerpt, 'Fresh summary & details for recovery.', 'Saved headline excerpt was not sanitized plain text');
   await page.getByRole('button', { name: 'Saved', exact: true }).click();
-  await page.getByText('Test headline for Daily Brief').waitFor({ timeout: 3000 });
-  await page.getByRole('button', { name: /^Remove saved headline: Test headline for Daily Brief$/ }).click();
+  await page.getByText('Fresh recovery headline').waitFor({ timeout: 3000 });
+  await page.locator('[data-testid="saved-headline-excerpt"]').getByText('Fresh summary & details for recovery.', { exact: true }).waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: /^Remove saved headline: Fresh recovery headline$/ }).click();
   await page.getByText('No saved headlines yet').waitFor({ timeout: 3000 });
   const savedAfterRemove = await page.evaluate(() => JSON.parse(localStorage.getItem('nova_world_saved_news') || '[]'));
   assert.equal(savedAfterRemove.length, 0, 'Removing a saved headline did not update nova_world_saved_news');
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await page.evaluate(() => { localStorage.removeItem('nova_weather_unit'); });
+  await page.unroute(/api\.rss2json\.com/, mockFeedHandler);
+  await page.unroute(/api\.open-meteo\.com\/v1\/forecast/, mockForecastHandler);
+  await page.unroute(/air-quality-api\.open-meteo\.com/, mockAirHandler);
   await page.unroute(/open-meteo\.com|rss2json\.com|wikimedia\.org|wikipedia\.org/, blockLiveFeeds);
 
   // 7-Subject Foundation Basics, Language Grammar (Urdu/Tarjuma/EnglishLab), and 16 Expanded Courses check

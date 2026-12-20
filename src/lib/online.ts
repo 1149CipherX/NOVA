@@ -181,7 +181,7 @@ export interface LiveWeather {
   windDir?: number; gustKph?: number; pressure?: number; cloud?: number;
   air?: WeatherAir; hourly?: WeatherHour[]; daily?: WeatherDay[];
 }
-export interface WorldHeadline { title: string; url: string; source: string; country?: string; publishedAt?: string }
+export interface WorldHeadline { title: string; url: string; source: string; country?: string; publishedAt?: string; excerpt?: string }
 
 export function aqiCategory(aqi: number): string {
   if (aqi <= 50) return 'Good';
@@ -273,6 +273,49 @@ export function severeWeatherAlerts(place: LiveWeather): SevereWeatherAlert[] {
 // ── Saved headlines ("Read later") ────────────────────────────────────────────
 export interface SavedHeadline extends WorldHeadline { savedAt: string }
 
+/** Plain-text excerpt bound shared by saved headlines and backup validation. */
+export const MAX_HEADLINE_EXCERPT_CHARS = 300;
+
+/** Converts feed HTML/entities into a bounded plain-text excerpt for offline reading. */
+export function cleanHeadlineExcerpt(raw: string | undefined | null): string {
+  if (typeof raw !== 'string') return '';
+  let text = raw
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
+      const n = parseInt(hex, 16);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ' ';
+    })
+    .replace(/&#(\d+);/g, (_, code: string) => {
+      const n = Number(code);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ' ';
+    })
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return '';
+  if (text.length > MAX_HEADLINE_EXCERPT_CHARS) text = `${text.slice(0, MAX_HEADLINE_EXCERPT_CHARS - 1).trimEnd()}…`;
+  return text;
+}
+
+/** Returns the stored excerpt, or an honest offline note when a feed/legacy save had none. */
+export function savedHeadlineExcerpt(item: Pick<WorldHeadline, 'excerpt' | 'source'>): string {
+  const clean = cleanHeadlineExcerpt(item.excerpt);
+  if (clean) return clean;
+  const source = typeof item.source === 'string' ? item.source.trim().slice(0, 80) : '';
+  return cleanHeadlineExcerpt(source
+    ? `Saved from ${source}. The feed did not include a summary — open the original article when online for the full story.`
+    : 'The feed did not include a summary — open the original article when online for the full story.');
+}
+
 const savedHeadlineKey = (item: Pick<WorldHeadline, 'url' | 'title'>): string => (item.url || item.title).trim();
 
 export function getSavedHeadlines(): SavedHeadline[] {
@@ -287,9 +330,18 @@ export function toggleSavedHeadline(item: WorldHeadline): { saved: boolean; item
   const current = getSavedHeadlines();
   const key = savedHeadlineKey(item);
   const existing = current.some(entry => savedHeadlineKey(entry) === key);
+  const entry: SavedHeadline = {
+    title: item.title,
+    url: item.url,
+    source: item.source,
+    ...(item.country ? { country: item.country } : {}),
+    ...(item.publishedAt ? { publishedAt: item.publishedAt } : {}),
+    excerpt: savedHeadlineExcerpt(item),
+    savedAt: new Date().toISOString(),
+  };
   const items = existing
     ? current.filter(entry => savedHeadlineKey(entry) !== key)
-    : [{ ...item, savedAt: new Date().toISOString() }, ...current].slice(0, 200);
+    : [entry, ...current].slice(0, 200);
   lsSet('nova_world_saved_news', items);
   return { saved: !existing, items };
 }
@@ -470,7 +522,7 @@ export async function fetchWorldHeadlines(): Promise<WorldHeadline[]> {
   ];
   const readFeed = async (feed: typeof feeds[number]): Promise<WorldHeadline[]> => {
     const bridge = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(feed.url)}`;
-    const res = await netJson<{ status?: string; feed?: { title?: string }; items?: { title?: string; link?: string; author?: string; pubDate?: string }[] }>({
+    const res = await netJson<{ status?: string; feed?: { title?: string }; items?: { title?: string; link?: string; author?: string; pubDate?: string; description?: string; content?: string; contentSnippet?: string }[] }>({
       providerId: 'rss2json-news',
       url: bridge,
       timeoutMs: 9000,
@@ -482,7 +534,15 @@ export async function fetchWorldHeadlines(): Promise<WorldHeadline[]> {
       if (!item.title || !/^https?:\/\//i.test(item.link ?? '')) return [];
       const sourceMatch = /\s+-\s+([^\-]+)$/.exec(item.title);
       const title = sourceMatch ? item.title.slice(0, sourceMatch.index).trim() : item.title.trim();
-      return [{ title, url: item.link!, source: item.author || sourceMatch?.[1]?.trim() || body.feed?.title || feed.label, country: feed.country, publishedAt: item.pubDate }];
+      const excerpt = cleanHeadlineExcerpt(item.contentSnippet || item.description || item.content);
+      return [{
+        title,
+        url: item.link!,
+        source: item.author || sourceMatch?.[1]?.trim() || body.feed?.title || feed.label,
+        country: feed.country,
+        publishedAt: item.pubDate,
+        ...(excerpt ? { excerpt } : {}),
+      }];
     });
   };
   const batches = await Promise.allSettled(feeds.map(readFeed));
@@ -504,13 +564,14 @@ export async function refreshWorldHeadlines(): Promise<WorldHeadline[]> {
   return items;
 }
 
-async function fetchAndStorePopularWeather(): Promise<void> {
+async function fetchAndStorePopularWeather(): Promise<number> {
   const outcomes = await Promise.allSettled(POPULAR_CITIES.map(c => currentWeather(c.lat, c.lon, c.id, c.city, c.country)));
   const settled = outcomes.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
   if (settled.length) {
     const prior = lsGet<LiveWeather[]>('nova_world_weather', []);
     lsSet('nova_world_weather', [...settled, ...prior.filter(w => w.isGps || w.id.startsWith('search-'))]);
   }
+  return settled.length;
 }
 
 async function readGpsOnce(): Promise<LiveWeather | null> {
@@ -523,20 +584,24 @@ async function readGpsOnce(): Promise<LiveWeather | null> {
 }
 
 let bootStarted = false;
-let bootInFlight: Promise<void> | null = null;
+export interface WorldDeskRefreshResult { newsRefreshed: boolean; weatherRefreshed: boolean }
+let bootInFlight: Promise<WorldDeskRefreshResult> | null = null;
 /** Fetches global headlines and major-city weather when online without latching offline failures. */
-export function bootWorldDesk(force = false): Promise<void> {
-  if (!isOnlineNow()) return Promise.resolve();
+export function bootWorldDesk(force = false): Promise<WorldDeskRefreshResult> {
+  if (!isOnlineNow()) return Promise.resolve({ newsRefreshed: false, weatherRefreshed: false });
   if (bootInFlight) return bootInFlight;
-  if (bootStarted && !force) return Promise.resolve();
+  if (bootStarted && !force) return Promise.resolve({ newsRefreshed: false, weatherRefreshed: false });
   bootStarted = true;
   bootInFlight = Promise.allSettled([
     refreshWorldHeadlines().catch(() => []),
     fetchAndStorePopularWeather(),
-  ]).then(([newsOutcome]) => {
-    const hasNews = newsOutcome.status === 'fulfilled' && Array.isArray(newsOutcome.value) && newsOutcome.value.length > 0;
-    const hasWeather = lsGet<LiveWeather[]>('nova_world_weather', []).length > 0;
+  ]).then(([newsOutcome, weatherOutcome]) => {
+    const newsRefreshed = newsOutcome.status === 'fulfilled' && Array.isArray(newsOutcome.value) && newsOutcome.value.length > 0;
+    const weatherRefreshed = weatherOutcome.status === 'fulfilled' && weatherOutcome.value > 0;
+    const hasNews = newsRefreshed || lsGet<WorldHeadline[]>('nova_world_news', []).length > 0;
+    const hasWeather = weatherRefreshed || lsGet<LiveWeather[]>('nova_world_weather', []).length > 0;
     if (!hasNews && !hasWeather) bootStarted = false;
+    return { newsRefreshed, weatherRefreshed };
   }).finally(() => {
     bootInFlight = null;
   });

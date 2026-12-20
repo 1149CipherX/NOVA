@@ -51,6 +51,7 @@
     "test:webview": "node scripts/webview-integration-smoke.mjs",
     "test:security": "node scripts/applock-biometric-smoke.mjs",
     "audit:apk": "node scripts/audit-apk-package.mjs",
+    "apk:release": "node scripts/apk-release.mjs",
     "test:ui-all": "node scripts/ui-test-all.mjs",
   "test:requirements": "node scripts/test-requirements.mjs",
   "test:media-placeholders": "node scripts/media-placeholder-smoke.mjs",

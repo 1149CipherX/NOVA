@@ -1,4 +1,4 @@
-import { ArrowRight, Bookmark, CalendarDays, Cloud, Newspaper } from 'lucide-react';
+import { ArrowRight, Bookmark, CalendarDays, Cloud, Newspaper, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Section, useLocalState, type ModuleProps } from '@/components/ui';
 import { useOnlineStatus } from '@/lib/netClient';
@@ -15,6 +15,7 @@ import {
   type WikiDiscovery,
   type WorldHeadline,
 } from '@/lib/online';
+import { timeAgo } from '@/lib/utils';
 import { useBrand } from '@/lib/brand';
 
 function shortDate(value?: string): string {
@@ -27,6 +28,20 @@ function shortDate(value?: string): string {
 
 function localDay(date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function newestIso(values: (string | undefined)[]): string {
+  let best = '';
+  let bestTime = -Infinity;
+  for (const value of values) {
+    if (!value) continue;
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed) && parsed > bestTime) {
+      best = value;
+      bestTime = parsed;
+    }
+  }
+  return best;
 }
 
 /**
@@ -43,16 +58,40 @@ export default function DailyBrief({ onNavigate }: Pick<ModuleProps, 'onNavigate
   const [discovery, setDiscovery] = useLocalState<WikiDiscovery | null>('nova_wiki_today', null);
   const [unitPref] = useLocalState<string>('nova_weather_unit', '');
   const [refreshing, setRefreshing] = useState(false);
+  const [cityIndex, setCityIndex] = useState(0);
+  const [refreshIssue, setRefreshIssue] = useState<'' | 'partial' | 'failed'>('');
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [, setClockTick] = useState(0);
   const worldAttemptRef = useRef(0);
   const wikiAttemptRef = useRef(0);
+  const forceRetryRef = useRef(false);
+  const mountedRef = useRef(true);
   const day = localDay();
 
-  const place = weather[0];
-  const unit = resolvedWeatherUnit(unitPref, place?.country);
+  const safeCityIndex = weather.length ? cityIndex % weather.length : 0;
+  const place = weather.length ? weather[safeCityIndex] : undefined;
+  const unit = resolvedWeatherUnit(unitPref, place?.country ?? weather[0]?.country);
   const todayDiscovery = discovery && discovery.date === day ? discovery : null;
   const headline = news[0] ?? savedNews[0];
   const onThisDay = todayDiscovery?.onThisDay?.[0];
   const alerts = useMemo(() => (place ? severeWeatherAlerts(place) : []), [place]);
+  const weatherFreshnessIso = newestIso(weather.map(w => w.observedAt));
+  const newsFreshnessIso = newestIso([newsUpdated, ...news.map(item => item.publishedAt)]);
+  const freshnessIso = newestIso([weatherFreshnessIso, newsFreshnessIso]);
+  const freshnessLabel = freshnessIso ? `Updated ${timeAgo(freshnessIso)}` : '';
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const id = window.setInterval(() => setClockTick(t => t + 1), 60_000);
+    return () => {
+      mountedRef.current = false;
+      window.clearInterval(id);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (weather.length > 0 && cityIndex >= weather.length) setCityIndex(0);
+  }, [weather.length, cityIndex]);
 
   useEffect(() => {
     if (!online) return;
@@ -67,10 +106,19 @@ export default function DailyBrief({ onNavigate }: Pick<ModuleProps, 'onNavigate
     const staleWeather = !missingWeather && now - weatherNewest > 45 * 60_000;
     const staleNews = !missingNews && now - newsNewest > 45 * 60_000;
     if (!(missingWeather || missingNews || staleWeather || staleNews)) return;
-    if (now - worldAttemptRef.current < 60_000) return;
+    if (!forceRetryRef.current && now - worldAttemptRef.current < 60_000) return;
+    forceRetryRef.current = false;
     worldAttemptRef.current = now;
-    void bootWorldDesk(staleWeather || staleNews);
-  }, [online, weather, news, newsUpdated]);
+    void bootWorldDesk(true).then(result => {
+      if (!mountedRef.current) return;
+      const newsFailed = (missingNews || staleNews) && !result.newsRefreshed;
+      const weatherFailed = (missingWeather || staleWeather) && !result.weatherRefreshed;
+      if (!newsFailed && !weatherFailed) setRefreshIssue('');
+      else setRefreshIssue(newsFailed && weatherFailed ? 'failed' : 'partial');
+    }).catch(() => {
+      if (mountedRef.current) setRefreshIssue('failed');
+    });
+  }, [online, weather, news, newsUpdated, retryNonce]);
 
   useEffect(() => {
     if (!online || todayDiscovery) return;
@@ -86,12 +134,48 @@ export default function DailyBrief({ onNavigate }: Pick<ModuleProps, 'onNavigate
     return () => ctrl.abort();
   }, [online, todayDiscovery, setDiscovery]);
 
+  const retryRefresh = () => {
+    forceRetryRef.current = true;
+    worldAttemptRef.current = 0;
+    setRefreshIssue('');
+    setRetryNonce(n => n + 1);
+  };
+
   const hasAnything = Boolean(place || headline || onThisDay || savedNews.length);
   const status = refreshing ? 'Updating…' : online ? 'Cached · refreshes quietly online' : 'Offline cache';
 
   return (
     <div data-testid="home-daily-brief">
-      <Section title={b('Daily Brief')} right={<span className="text-[9px] text-[var(--muted)]">{status}</span>}>
+      <Section
+        title={b('Daily Brief')}
+        right={
+          <span className="flex flex-col items-end gap-0.5 text-right">
+            <span className="text-[9px] text-[var(--muted)]">{status}</span>
+            {freshnessLabel && (
+              <span data-testid="daily-brief-freshness" className="text-[8.5px] text-[var(--muted)]" title={freshnessIso ? new Date(freshnessIso).toLocaleString() : undefined}>
+                {freshnessLabel}
+              </span>
+            )}
+          </span>
+        }
+      >
+        {refreshIssue && hasAnything && (
+          <div data-testid="daily-brief-refresh-error" role="status" className="bento mb-2 flex items-center gap-2 px-3 py-2 text-[9.5px] text-[var(--muted)]">
+            <span className="min-w-0 flex-1">
+              {refreshIssue === 'failed'
+                ? b('Couldn\'t refresh live data — showing your cached copy.')
+                : b('Some feeds couldn\'t refresh — showing the cached copy where needed.')}
+            </span>
+            <button
+              type="button"
+              data-testid="daily-brief-refresh-retry"
+              onClick={retryRefresh}
+              className="grad inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[9px] font-bold text-white"
+            >
+              <RefreshCw size={10} />Retry
+            </button>
+          </div>
+        )}
         {!hasAnything ? (
           <button type="button" onClick={() => onNavigate('worlddesk', 'weather')} className="bento bento-tile flex w-full items-center gap-2.5 p-3 text-left">
             <Cloud size={17} className="shrink-0 text-[var(--accent-2)]" />
@@ -103,26 +187,41 @@ export default function DailyBrief({ onNavigate }: Pick<ModuleProps, 'onNavigate
           </button>
         ) : (
           <div className="bento divide-y divide-white/[.05]">
-            {place ? (
-              <button type="button" onClick={() => onNavigate('worlddesk', 'weather')} className="flex min-h-11 w-full items-center gap-2.5 p-3 text-left">
-                <Cloud size={16} className="shrink-0 text-[var(--accent-2)]" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[11.5px] font-bold">
-                    {place.city} · {formatTemp(place.temperature, unit)}{unit.toUpperCase()}
-                  </span>
-                  <span className="block truncate text-[9px] text-[var(--muted)]">
-                    {weatherConditionLabel(place.code)} · feels {formatTemp(place.feelsLike, unit)}{unit.toUpperCase()}
-                    {place.air?.aqi !== undefined ? ` · AQI ${place.air.aqi} (${place.air.category ?? aqiCategory(place.air.aqi)})` : ''}
-                  </span>
-                  {alerts.length > 0 && (
-                    <span className="mt-0.5 block truncate text-[8.5px] font-semibold text-[var(--warn)]">
-                      {alerts.slice(0, 2).map(a => a.label).join(' · ')}
+            {weather.length > 0 && place ? (
+              <div className="flex min-h-11 w-full items-stretch">
+                <button type="button" onClick={() => onNavigate('worlddesk', 'weather')} className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 p-3 text-left">
+                  <Cloud size={16} className="shrink-0 text-[var(--accent-2)]" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[11.5px] font-bold">
+                      {place.city} · {formatTemp(place.temperature, unit)}{unit.toUpperCase()}
                     </span>
-                  )}
-                </span>
-                <span className="shrink-0 text-[8.5px] text-[var(--muted)]">Weather</span>
-                <ArrowRight size={12} className="shrink-0 text-[var(--accent-2)]" />
-              </button>
+                    <span className="block truncate text-[9px] text-[var(--muted)]">
+                      {weatherConditionLabel(place.code)} · feels {formatTemp(place.feelsLike, unit)}{unit.toUpperCase()}
+                      {place.air?.aqi !== undefined ? ` · AQI ${place.air.aqi} (${place.air.category ?? aqiCategory(place.air.aqi)})` : ''}
+                    </span>
+                    {alerts.length > 0 && (
+                      <span className="mt-0.5 block truncate text-[8.5px] font-semibold text-[var(--warn)]">
+                        {alerts.slice(0, 2).map(a => a.label).join(' · ')}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-[8.5px] text-[var(--muted)]">Weather</span>
+                  <ArrowRight size={12} className="shrink-0 text-[var(--accent-2)]" />
+                </button>
+                {weather.length > 1 && (
+                  <button
+                    type="button"
+                    data-testid="daily-brief-city-cycle"
+                    aria-label="Next cached city"
+                    title={`Next cached city (${safeCityIndex + 1} of ${weather.length}: ${place.city})`}
+                    onClick={() => setCityIndex(i => (i + 1) % weather.length)}
+                    className="flex min-h-11 w-11 shrink-0 flex-col items-center justify-center gap-0.5 border-l border-white/[.05] text-[var(--accent-2)]"
+                  >
+                    <RefreshCw size={11} />
+                    <span className="text-[8px] font-semibold tabular-nums">{safeCityIndex + 1}/{weather.length}</span>
+                  </button>
+                )}
+              </div>
             ) : null}
             {headline ? (
               <button type="button" onClick={() => onNavigate('worlddesk', 'news')} className="flex min-h-11 w-full items-center gap-2.5 p-3 text-left">

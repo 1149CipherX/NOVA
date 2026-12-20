@@ -1,6 +1,6 @@
 import { AlertTriangle, ArrowUpRight, BookOpen, Bookmark, CalendarDays, Check, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, Copy, Droplets, ExternalLink, Gauge, Globe2, History, Newspaper, RefreshCw, Search, Sparkles, Sun, Trash2, Wind, Navigation, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { bootWorldDesk, convertTemp, fetchCityWeather, fetchWikiDiscovery, fetchWorldHeadlines, getWikiDiscoveryCache, refreshWeather, requestGpsWeather, resolvedWeatherUnit, severeWeatherAlerts, toggleSavedHeadline, type LiveWeather, type SavedHeadline, type WikiDiscovery, type WorldHeadline, WIKI_LANGS, wikiArticle, wikiRandomTitle, wikiSearch, type WikiArticle, type WikiHit } from '@/lib/online';
+import { bootWorldDesk, convertTemp, fetchCityWeather, fetchWikiDiscovery, fetchWorldHeadlines, getWikiDiscoveryCache, refreshWeather, requestGpsWeather, resolvedWeatherUnit, savedHeadlineExcerpt, severeWeatherAlerts, toggleSavedHeadline, type LiveWeather, type SavedHeadline, type WikiDiscovery, type WorldHeadline, WIKI_LANGS, wikiArticle, wikiRandomTitle, wikiSearch, type WikiArticle, type WikiHit } from '@/lib/online';
 import { openExternalUrl } from '@/lib/androidBridge';
 import { copyText } from '@/lib/utils';
 import { trackInterestSignal } from '@/lib/interestEngine';
@@ -203,7 +203,7 @@ export default function WorldDesk({ onBack, onNavigate, target }: ModuleProps) {
     return pool.filter(item => {
       if (newsCountry !== 'all' && (item.country || 'International') !== newsCountry) return false;
       if (!needle) return true;
-      return `${item.title} ${item.source} ${item.country ?? ''}`.toLowerCase().includes(needle);
+      return `${item.title} ${item.source} ${item.country ?? ''} ${item.excerpt ?? ''}`.toLowerCase().includes(needle);
     });
   }, [news, savedNews, savedOnly, newsCountry, newsQuery]);
   const focusPlace = weather.find(w => w.id === hourlyId) ?? weather[0];
@@ -216,7 +216,7 @@ export default function WorldDesk({ onBack, onNavigate, target }: ModuleProps) {
     window.dispatchEvent(new CustomEvent('nova:toast', {
       detail: {
         title: result.saved ? 'Saved for later' : 'Removed from saved',
-        body: result.saved ? 'Open World News → Saved to read it offline.' : 'Headline removed from your saved list.',
+        body: result.saved ? 'A short excerpt was saved with it — open World News → Saved to read offline.' : 'Headline removed from your saved list.',
       },
     }));
   };
@@ -440,7 +440,7 @@ export default function WorldDesk({ onBack, onNavigate, target }: ModuleProps) {
           <p className="mb-2 text-[9px] text-[var(--muted)]">Showing saved headlines from {dateLabel(newsUpdated)} while the live feeds are unreachable.</p>
         )}
         {news.length === 0 && savedNews.length === 0 ? <Empty icon={<Newspaper size={20} />} title={newsBusy ? 'Loading world headlines…' : 'No headlines available'} body="Headlines refresh when the app opens. A connection is needed to fetch current reporting." action={!newsBusy ? <Btn small onClick={() => void refreshNews()}>Try now</Btn> : undefined} /> : visibleNews.length === 0 ? (
-          <Empty icon={<Newspaper size={20} />} title={savedOnly ? 'No saved headlines yet' : 'No headlines match this filter'} body={savedOnly ? 'Tap the bookmark on any headline to keep it here for later, even offline.' : 'Try another source or clear the search text.'} action={<Btn small onClick={() => { setNewsQuery(''); setNewsCountry('all'); setSavedOnly(false); }}>Clear filters</Btn>} />
+          <Empty icon={<Newspaper size={20} />} title={savedOnly ? 'No saved headlines yet' : 'No headlines match this filter'} body={savedOnly ? 'Tap the bookmark on any headline to keep its title and a short excerpt here for offline reading.' : 'Try another source or clear the search text.'} action={<Btn small onClick={() => { setNewsQuery(''); setNewsCountry('all'); setSavedOnly(false); }}>Clear filters</Btn>} />
         ) : (
           <div className="space-y-1.5" data-testid="news-list">
             {visibleNews.slice(0, 32).map((item, i) => {
@@ -476,6 +476,11 @@ export default function WorldDesk({ onBack, onNavigate, target }: ModuleProps) {
                     <span className="block text-[11.5px] font-semibold leading-snug">{item.title}</span>
                     {item.publishedAt && <span className="mt-1 block text-[8.5px] text-[var(--muted)]">{dateLabel(item.publishedAt)}</span>}
                   </a>
+                  {isSaved && (
+                    <p data-testid="saved-headline-excerpt" className="mt-1.5 line-clamp-3 text-[9.5px] leading-relaxed text-[var(--muted)]">
+                      {savedHeadlineExcerpt(item)}
+                    </p>
+                  )}
                 </div>
               );
             })}

@@ -916,6 +916,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
               defaultOpen={category === 'about' || Boolean(qLc)}
             >
               <ul className="space-y-1.5 text-[11px] leading-relaxed">
+                <li>• <b>{b('Daily Brief & offline reading polish (11.50.1010):')}</b> {b('Daily Brief now shows how fresh its cached data is and cycles through multiple cached cities; saved headlines keep a short plain-text excerpt so World News → Saved reads cleanly offline; and stale refresh failures keep the cached copy with a Retry action.')}</li>
                 <li>• <b>{b('Daily Brief & World Desk upgrades (11.50.1009):')}</b> {b('a cached Daily Brief on Home with weather + AQI, top headline and today in history; save headlines for offline reading under World News → Saved; switch °C / °F (auto by country); severe-weather alert pills; featured article thumbnails; and a new What’s-new changelog.')}</li>
                 <li>• <b>{b('Richer live data (11.50.1008):')}</b> {b('hourly and 5-day weather forecasts with Air Quality, eight international news feeds with source filters, Wikipedia Discover today, and NOAA Kp + strongest earthquakes in Live Earth.')}</li>
                 <li>• <b>{b('NOVA Emblem & Full-Screen Player:')}</b> {b('new neon NOVA logo across the app icon, boot splash, loading screen and branding, plus a rebuilt full-screen Now Playing sheet with live video, volume, A–B loop, sleep timer and Up Next queue.')}</li>

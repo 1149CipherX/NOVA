@@ -308,13 +308,28 @@ const savedHeadlineRestore = storage.importBackup(signBackup(4, {
   nova_world_saved_news: [{
     title: 'Saved headline round-trip', url: 'https://example.com/saved', source: 'Test Wire',
     country: 'Pakistan', publishedAt: new Date().toISOString(), savedAt: new Date().toISOString(),
+    excerpt: 'Short plain-text excerpt for offline read-later.',
   }],
 }));
-if (!savedHeadlineRestore.ok || storage.lsGet('nova_weather_unit', '') !== 'f' || storage.lsGet('nova_world_saved_news', []).length !== 1) {
+if (!savedHeadlineRestore.ok || storage.lsGet('nova_weather_unit', '') !== 'f' || storage.lsGet('nova_world_saved_news', []).length !== 1 || storage.lsGet('nova_world_saved_news', [])[0].excerpt !== 'Short plain-text excerpt for offline read-later.') {
   throw new Error(`Saved headlines / weather unit backup round-trip failed: ${JSON.stringify(savedHeadlineRestore)}`);
+}
+const legacySavedHeadlineRestore = storage.importBackup(signBackup(4, {
+  nova_world_saved_news: [{
+    title: 'Legacy saved headline without excerpt', url: 'https://example.com/legacy', source: 'Old Wire', savedAt: new Date().toISOString(),
+  }],
+}));
+if (!legacySavedHeadlineRestore.ok || storage.lsGet('nova_world_saved_news', []).length !== 1 || storage.lsGet('nova_world_saved_news', [])[0]?.excerpt !== undefined) {
+  throw new Error(`Legacy saved headline without excerpt was rejected: ${JSON.stringify(legacySavedHeadlineRestore)}`);
 }
 if (storage.importBackup(signBackup(4, { nova_world_saved_news: [{ title: 'Bad link', url: 'javascript:alert(1)' }] })).ok) {
   throw new Error('Non-http saved headline URL was accepted in backup');
+}
+if (storage.importBackup(signBackup(4, { nova_world_saved_news: [{ title: 'Bad excerpt type', url: 'https://example.com/a', excerpt: 42 }] })).ok) {
+  throw new Error('Non-string saved headline excerpt was accepted in backup');
+}
+if (storage.importBackup(signBackup(4, { nova_world_saved_news: [{ title: 'Oversized excerpt', url: 'https://example.com/a', excerpt: 'x'.repeat(321) }] })).ok) {
+  throw new Error('Oversized saved headline excerpt was accepted in backup');
 }
 
 // Round-trip & inspectBackup diff for new keys (nova_usage_history, nova_event_triggers, nova_media_positions)

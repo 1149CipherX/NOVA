@@ -1138,6 +1138,7 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
       if (item.country !== undefined && (typeof item.country !== 'string' || item.country.length > 120)) return 'Invalid saved headline country.';
       if (item.publishedAt !== undefined && (typeof item.publishedAt !== 'string' || item.publishedAt.length > 80)) return 'Invalid saved headline date.';
       if (item.savedAt !== undefined && (typeof item.savedAt !== 'string' || item.savedAt.length > 80)) return 'Invalid saved headline timestamp.';
+      if (item.excerpt !== undefined && (typeof item.excerpt !== 'string' || item.excerpt.length > 320)) return 'Invalid saved headline excerpt.';
     }
   }
 
