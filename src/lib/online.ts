@@ -192,6 +192,108 @@ export function aqiCategory(aqi: number): string {
   return 'Hazardous';
 }
 
+export type TempUnit = 'c' | 'f';
+
+/** Countries whose everyday forecasts read in Fahrenheit; everywhere else defaults to Celsius. */
+const FAHRENHEIT_COUNTRIES = /^(united states( of america)?|liberia|myanmar|bahamas|belize|cayman islands|palau|micronesia|marshall islands)$/i;
+
+export function defaultWeatherUnit(country?: string): TempUnit {
+  return country && FAHRENHEIT_COUNTRIES.test(country.trim()) ? 'f' : 'c';
+}
+
+/** Stored user choice wins; otherwise derive the unit from the place's country. */
+export function resolvedWeatherUnit(pref: string | null | undefined, country?: string): TempUnit {
+  return pref === 'c' || pref === 'f' ? pref : defaultWeatherUnit(country);
+}
+
+export function convertTemp(celsius: number, unit: TempUnit): number {
+  if (!Number.isFinite(celsius)) return 0;
+  return unit === 'f' ? Math.round(celsius * 9 / 5 + 32) : Math.round(celsius);
+}
+
+export function formatTemp(celsius: number | undefined, unit: TempUnit): string {
+  if (typeof celsius !== 'number' || !Number.isFinite(celsius)) return '';
+  return `${convertTemp(celsius, unit)}°`;
+}
+
+export function weatherConditionLabel(code: number): string {
+  if (code === 0) return 'Clear sky';
+  if (code === 1 || code === 2) return 'Mostly clear';
+  if (code === 3) return 'Overcast';
+  if (code === 45 || code === 48) return 'Fog';
+  if ([51, 53, 55, 56, 57].includes(code)) return 'Drizzle';
+  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return 'Rain';
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return 'Snow';
+  if ([95, 96, 99].includes(code)) return 'Thunderstorm';
+  return 'Current conditions';
+}
+
+export interface SevereWeatherAlert {
+  id: 'storm' | 'gusts' | 'wind' | 'rain' | 'air' | 'heat' | 'cold';
+  tone: 'warn' | 'bad';
+  label: string;
+}
+
+/** Flags notable forecast hazards from the cached Open-Meteo snapshot (no network). */
+export function severeWeatherAlerts(place: LiveWeather): SevereWeatherAlert[] {
+  const alerts: SevereWeatherAlert[] = [];
+  const codes = [
+    place.code,
+    ...(place.hourly?.slice(0, 6).map(h => h.code) ?? []),
+    ...(place.daily?.slice(0, 2).map(d => d.code) ?? []),
+  ];
+  if (codes.some(c => [95, 96, 99].includes(c))) {
+    alerts.push({ id: 'storm', tone: 'bad', label: 'Thunderstorm' });
+  }
+  const gust = place.gustKph ?? 0;
+  if (gust >= 75) alerts.push({ id: 'gusts', tone: 'bad', label: `Severe gusts ${Math.round(gust)} km/h` });
+  else if (gust >= 50) alerts.push({ id: 'gusts', tone: 'warn', label: `Strong gusts ${Math.round(gust)} km/h` });
+  else if (place.windKph >= 40) alerts.push({ id: 'wind', tone: 'warn', label: `Strong wind ${Math.round(place.windKph)} km/h` });
+  const rain = Math.max(
+    place.rainChance ?? 0,
+    ...(place.daily?.slice(0, 2).map(d => d.rain) ?? []),
+    ...(place.hourly?.slice(0, 6).map(h => h.rain) ?? []),
+  );
+  if (rain >= 70) alerts.push({ id: 'rain', tone: 'warn', label: `Rain likely ${Math.round(rain)}%` });
+  const aqi = place.air?.aqi;
+  if (typeof aqi === 'number') {
+    if (aqi > 200) alerts.push({ id: 'air', tone: 'bad', label: `Very unhealthy air · AQI ${aqi}` });
+    else if (aqi > 150) alerts.push({ id: 'air', tone: 'bad', label: `Unhealthy air · AQI ${aqi}` });
+    else if (aqi > 100) alerts.push({ id: 'air', tone: 'warn', label: `Sensitive air · AQI ${aqi}` });
+  }
+  const high = place.highC ?? place.temperature;
+  const low = place.lowC ?? place.temperature;
+  if (high >= 40) alerts.push({ id: 'heat', tone: 'bad', label: 'Extreme heat' });
+  else if (high >= 38) alerts.push({ id: 'heat', tone: 'warn', label: 'Heat advisory' });
+  if (low <= -5) alerts.push({ id: 'cold', tone: 'bad', label: 'Freezing cold' });
+  else if (low <= 0) alerts.push({ id: 'cold', tone: 'warn', label: 'Frost risk' });
+  return alerts;
+}
+
+// ── Saved headlines ("Read later") ────────────────────────────────────────────
+export interface SavedHeadline extends WorldHeadline { savedAt: string }
+
+const savedHeadlineKey = (item: Pick<WorldHeadline, 'url' | 'title'>): string => (item.url || item.title).trim();
+
+export function getSavedHeadlines(): SavedHeadline[] {
+  const raw = lsGet<SavedHeadline[]>('nova_world_saved_news', []);
+  return Array.isArray(raw)
+    ? raw.filter(item => item && typeof item.url === 'string' && typeof item.title === 'string')
+    : [];
+}
+
+/** Adds or removes a headline from the on-device Saved list and returns the new list. */
+export function toggleSavedHeadline(item: WorldHeadline): { saved: boolean; items: SavedHeadline[] } {
+  const current = getSavedHeadlines();
+  const key = savedHeadlineKey(item);
+  const existing = current.some(entry => savedHeadlineKey(entry) === key);
+  const items = existing
+    ? current.filter(entry => savedHeadlineKey(entry) !== key)
+    : [{ ...item, savedAt: new Date().toISOString() }, ...current].slice(0, 200);
+  lsSet('nova_world_saved_news', items);
+  return { saved: !existing, items };
+}
+
 /** Keep WebView requests finite; retry once only for network/timeout failures. */
 async function fetchWithTimeout(url: string, timeoutMs = 10000): Promise<Response> {
   let lastError: unknown;

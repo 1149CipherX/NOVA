@@ -24,6 +24,11 @@ const html = readFileSync('dist/index.html');
     'Discover today',
     'France 24 World', // Expanded headline feeds
     'Al Jazeera',
+    'home-daily-brief', // Cached Home Daily Brief
+    'Temperature units', // °C / °F unit toggle
+    'Save headline:', // Saved headlines (Read later)
+    'severe-weather-alerts', // Forecast hazard pills
+    'No saved headlines yet',
   ]) {
     assert.ok(htmlText.includes(marker), `Online-data enhancement marker missing from built bundle: ${marker}`);
   }
@@ -487,6 +492,63 @@ try {
   await page.waitForTimeout(150);
   const wikiText = await page.evaluate(() => document.body.innerText);
   assert.ok(/Searched Before/i.test(wikiText) && /Quantum mechanics/i.test(wikiText) && /What You May Like/i.test(wikiText) && /From /i.test(wikiText), 'World Desk Wikipedia history or personalized suggestions missing');
+
+  // Home Daily Brief (cached weather + AQI + top headline + today in history), °C/°F unit toggle, severe pills & Saved headlines
+  const blockLiveFeeds = route => route.abort();
+  await page.route(/open-meteo\.com|rss2json\.com|wikimedia\.org|wikipedia\.org/, blockLiveFeeds);
+  await page.evaluate(() => {
+    const now = new Date().toISOString();
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    localStorage.setItem('nova_world_weather', JSON.stringify([{
+      id: 'test-lahore', city: 'Lahore', country: 'Pakistan', temperature: 30, feelsLike: 32, humidity: 40,
+      windKph: 10, code: 1, observedAt: now, highC: 34, lowC: 24, rainChance: 10, gustKph: 60,
+      air: { aqi: 120, category: 'Moderate (US AQI)' },
+    }]));
+    localStorage.setItem('nova_world_news', JSON.stringify([{
+      title: 'Test headline for Daily Brief', url: 'https://example.com/news', source: 'Test Wire', country: 'Pakistan', publishedAt: now,
+    }]));
+    localStorage.setItem('nova_world_news_updated', JSON.stringify(now));
+    localStorage.setItem('nova_world_saved_news', JSON.stringify([]));
+    localStorage.removeItem('nova_weather_unit');
+    localStorage.setItem('nova_wiki_today', JSON.stringify({
+      date: today, fetchedAt: now,
+      onThisDay: [{ year: 1947, text: 'Test history event for the Daily Brief', title: 'Test', url: 'https://en.wikipedia.org/wiki/Test' }],
+    }));
+    location.hash = 'home';
+  });
+  await page.locator('[data-testid="home-daily-brief"]').waitFor({ timeout: 5000 });
+  const briefText = await page.locator('[data-testid="home-daily-brief"]').innerText();
+  assert.ok(briefText.includes('Lahore') && briefText.includes('30°C'), `Daily Brief missing cached city weather in °C: ${briefText}`);
+  assert.ok(briefText.includes('AQI 120'), 'Daily Brief missing cached AQI');
+  assert.ok(briefText.includes('Test headline for Daily Brief'), 'Daily Brief missing top cached headline');
+  assert.ok(briefText.includes('On this day · 1947') && briefText.includes('Test history event'), 'Daily Brief missing On-this-day entry');
+
+  await page.evaluate(() => { location.hash = 'worlddesk/weather'; });
+  await page.locator('[data-testid="weather-unit-toggle"]').waitFor({ timeout: 5000 });
+  await page.locator('[data-testid="severe-weather-alerts"]').waitFor({ timeout: 4000 });
+  const weatherDefault = await page.locator('main').innerText();
+  assert.ok(weatherDefault.includes('30°C') && /strong gusts 60 km\/h/i.test(weatherDefault), `Expected °C default and severe gust pill, got: ${weatherDefault.slice(0, 500)}`);
+  await page.getByRole('button', { name: 'Fahrenheit', exact: true }).click();
+  const unitStored = await page.evaluate(() => localStorage.getItem('nova_weather_unit'));
+  assert.equal(unitStored, '"f"', 'Unit toggle did not persist nova_weather_unit');
+  const weatherF = await page.locator('main').innerText();
+  assert.ok(weatherF.includes('86°F') && weatherF.includes('↑93°'), `Expected converted °F temperatures, got: ${weatherF.slice(0, 400)}`);
+
+  await page.evaluate(() => { location.hash = 'worlddesk/news'; });
+  await page.getByRole('button', { name: /^Save headline: Test headline for Daily Brief$/ }).click();
+  const savedAfterAdd = await page.evaluate(() => JSON.parse(localStorage.getItem('nova_world_saved_news') || '[]'));
+  assert.equal(savedAfterAdd.length, 1, 'Saving a headline did not persist nova_world_saved_news');
+  assert.equal(savedAfterAdd[0].url, 'https://example.com/news');
+  await page.getByRole('button', { name: 'Saved', exact: true }).click();
+  await page.getByText('Test headline for Daily Brief').waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: /^Remove saved headline: Test headline for Daily Brief$/ }).click();
+  await page.getByText('No saved headlines yet').waitFor({ timeout: 3000 });
+  const savedAfterRemove = await page.evaluate(() => JSON.parse(localStorage.getItem('nova_world_saved_news') || '[]'));
+  assert.equal(savedAfterRemove.length, 0, 'Removing a saved headline did not update nova_world_saved_news');
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await page.evaluate(() => { localStorage.removeItem('nova_weather_unit'); });
+  await page.unroute(/open-meteo\.com|rss2json\.com|wikimedia\.org|wikipedia\.org/, blockLiveFeeds);
 
   // 7-Subject Foundation Basics, Language Grammar (Urdu/Tarjuma/EnglishLab), and 16 Expanded Courses check
   await page.evaluate(() => { location.hash = 'subjects/tarjuma'; });
@@ -1158,6 +1220,8 @@ try {
   assert.ok(allLsBlock.includes("'nova_launcher_icon_idx'"), 'nova_launcher_icon_idx must be registered in ALL_LS_KEYS');
   assert.ok(allLsBlock.includes("'nova_new_badges'"), 'nova_new_badges must be registered in ALL_LS_KEYS');
   assert.ok(allLsBlock.includes("'nova_wiki_today'"), 'nova_wiki_today must be registered in ALL_LS_KEYS');
+  assert.ok(allLsBlock.includes("'nova_world_saved_news'"), 'nova_world_saved_news must be registered in ALL_LS_KEYS');
+  assert.ok(allLsBlock.includes("'nova_weather_unit'"), 'nova_weather_unit must be registered in ALL_LS_KEYS');
   assert.match(storageSrc, /appTitle:\s*'Nova'/, 'Default app title must be Nova');
   assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '11.50.0', 'package.json version must remain 11.50.0');
 

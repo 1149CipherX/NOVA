@@ -44,7 +44,7 @@ export const ALL_LS_KEYS = [
   'nova_favs', 'nova_inspire_days', 'nova_inspire_guess_best', 'nova_inspire_saved',
   'nova_learning_paths', 'nova_ludo_level', 'nova_ludo_profile', 'nova_map_pins', 'nova_module_notes', 'nova_mood_log',
   'nova_riddles_solved', 'nova_runner_pace', 'nova_runner_view', 'nova_snake_prefs', 'nova_tetris_ghost', 'nova_tetris_grid',
-  'nova_world_news', 'nova_world_news_updated', 'nova_world_weather', 'nova_wiki_history', 'nova_wiki_today',
+  'nova_world_news', 'nova_world_news_updated', 'nova_world_saved_news', 'nova_weather_unit', 'nova_world_weather', 'nova_wiki_history', 'nova_wiki_today',
   'nova_life_os_v1', 'nova_lifeos_audio_meta', 'nova_app_lock', 'nova_onboarding_done', 'nova_prerestore_meta',
   'nova_typing_stats', 'nova_skills_progress', 'nova_gk_known', 'nova_gk_stats', 'nova_worldmap_stats',
   'nova_last_backup_at', 'nova_last_backup_filename', 'nova_backup_overwrite_mode', 'nova_backup_include_media', 'nova_faith_lang',
@@ -1123,6 +1123,22 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
   }
   if ('nova_nudge_gate' in data && data.nova_nudge_gate != null && !isPlainObj(data.nova_nudge_gate)) {
     return 'Invalid notification delivery gate.';
+  }
+  if ('nova_weather_unit' in data && data.nova_weather_unit != null && data.nova_weather_unit !== 'c' && data.nova_weather_unit !== 'f') {
+    return 'Invalid weather unit preference.';
+  }
+  if ('nova_world_saved_news' in data && data.nova_world_saved_news != null) {
+    const savedNews = data.nova_world_saved_news;
+    if (!Array.isArray(savedNews) || savedNews.length > 300) return 'Invalid saved headlines list.';
+    for (const item of savedNews) {
+      if (!isPlainObj(item) || typeof item.title !== 'string' || typeof item.url !== 'string') return 'Invalid saved headline entry.';
+      if (!item.title.trim() || item.title.length > 400) return 'Invalid saved headline title.';
+      if (!/^https?:\/\//i.test(item.url) || item.url.length > 1200) return 'Invalid saved headline link.';
+      if (item.source !== undefined && (typeof item.source !== 'string' || item.source.length > 200)) return 'Invalid saved headline source.';
+      if (item.country !== undefined && (typeof item.country !== 'string' || item.country.length > 120)) return 'Invalid saved headline country.';
+      if (item.publishedAt !== undefined && (typeof item.publishedAt !== 'string' || item.publishedAt.length > 80)) return 'Invalid saved headline date.';
+      if (item.savedAt !== undefined && (typeof item.savedAt !== 'string' || item.savedAt.length > 80)) return 'Invalid saved headline timestamp.';
+    }
   }
 
   return null;

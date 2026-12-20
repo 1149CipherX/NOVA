@@ -36,6 +36,7 @@ import { Btn, Chip, Section, useLocalState, type ModuleProps } from '@/component
 import { OnboardingCard } from '@/components/OnboardingModal';
 import DailyInspire from './DailyInspire';
 import DailyBriefing from './DailyBriefing';
+import DailyBrief from './DailyBrief';
 
 interface LastOpen { id: string; target?: string; at: string }
 interface HomeQuestRecord { score: number; total: number }
@@ -886,6 +887,8 @@ export default function Home({ onNavigate }: ModuleProps) {
           </div>
         </section>
       )}
+
+      {mode !== 'entertainment' && mode !== 'tools' && (isVisible('planner') || isVisible('lifeos') || isVisible('system') || isVisible('worlddesk')) && <DailyBrief onNavigate={onNavigate} />}
 
       {mode !== 'entertainment' && mode !== 'tools' && (isVisible('planner') || isVisible('lifeos') || isVisible('system')) && <DailyBriefing onNavigate={onNavigate} />}
 

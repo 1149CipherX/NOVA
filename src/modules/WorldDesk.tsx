@@ -1,7 +1,8 @@
-import { CalendarDays, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, Droplets, ExternalLink, Gauge, Globe2, History, Newspaper, RefreshCw, Search, Sparkles, Sun, Trash2, Wind, BookOpen, Navigation, ArrowUpRight, X } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, BookOpen, Bookmark, CalendarDays, Check, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, Copy, Droplets, ExternalLink, Gauge, Globe2, History, Newspaper, RefreshCw, Search, Sparkles, Sun, Trash2, Wind, Navigation, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { bootWorldDesk, fetchCityWeather, fetchWikiDiscovery, fetchWorldHeadlines, getWikiDiscoveryCache, refreshWeather, requestGpsWeather, type LiveWeather, type WikiDiscovery, type WorldHeadline, WIKI_LANGS, wikiArticle, wikiRandomTitle, wikiSearch, type WikiArticle, type WikiHit } from '@/lib/online';
+import { bootWorldDesk, convertTemp, fetchCityWeather, fetchWikiDiscovery, fetchWorldHeadlines, getWikiDiscoveryCache, refreshWeather, requestGpsWeather, resolvedWeatherUnit, severeWeatherAlerts, toggleSavedHeadline, type LiveWeather, type SavedHeadline, type WikiDiscovery, type WorldHeadline, WIKI_LANGS, wikiArticle, wikiRandomTitle, wikiSearch, type WikiArticle, type WikiHit } from '@/lib/online';
 import { openExternalUrl } from '@/lib/androidBridge';
+import { copyText } from '@/lib/utils';
 import { trackInterestSignal } from '@/lib/interestEngine';
 import { useOnlineStatus } from '@/lib/netClient';
 import { clearWikiHistory, computeWikiSuggestions, filterWikiTypeahead, getWikiHistory, recordWikiSearch, removeWikiHistory, type WikiHistoryEntry } from '@/lib/wikiSuggestions';
@@ -56,10 +57,13 @@ function dateLabel(value?: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
+export default function WorldDesk({ onBack, onNavigate, target }: ModuleProps) {
   const b = useBrand();
   const online = useOnlineStatus();
-  const [tab, setTab] = useState<DeskTab>('weather');
+  const [tab, setTab] = useState<DeskTab>(target === 'news' || target === 'wiki' ? target : 'weather');
+  useEffect(() => {
+    if (target === 'weather' || target === 'news' || target === 'wiki') setTab(target);
+  }, [target]);
   const [weather, setWeather] = useLocalState<LiveWeather[]>('nova_world_weather', []);
   const [news, setNews] = useLocalState<WorldHeadline[]>('nova_world_news', []);
   const [newsUpdated, setNewsUpdated] = useLocalState<string>('nova_world_news_updated', '');
@@ -68,6 +72,10 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
   const [gpsBusy, setGpsBusy] = useState(false);
   const [weatherRefreshId, setWeatherRefreshId] = useState('');
   const [hourlyId, setHourlyId] = useState('');
+  const [unitPref, setUnitPref] = useLocalState<string>('nova_weather_unit', '');
+  const [savedNews, setSavedNews] = useLocalState<SavedHeadline[]>('nova_world_saved_news', []);
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState('');
   const [newsBusy, setNewsBusy] = useState(false);
   const [newsError, setNewsError] = useState('');
   const [newsQuery, setNewsQuery] = useState('');
@@ -186,18 +194,38 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
   };
 
   const newsCountries = useMemo(
-    () => Array.from(new Set(news.map(item => item.country || 'International'))).slice(0, 8),
-    [news],
+    () => Array.from(new Set((savedOnly ? savedNews : news).map(item => item.country || 'International'))).slice(0, 8),
+    [news, savedNews, savedOnly],
   );
   const visibleNews = useMemo(() => {
+    const pool = savedOnly ? savedNews : (news.length > 0 ? news : savedNews);
     const needle = newsQuery.trim().toLowerCase();
-    return news.filter(item => {
+    return pool.filter(item => {
       if (newsCountry !== 'all' && (item.country || 'International') !== newsCountry) return false;
       if (!needle) return true;
       return `${item.title} ${item.source} ${item.country ?? ''}`.toLowerCase().includes(needle);
     });
-  }, [news, newsCountry, newsQuery]);
+  }, [news, savedNews, savedOnly, newsCountry, newsQuery]);
   const focusPlace = weather.find(w => w.id === hourlyId) ?? weather[0];
+  const unit = resolvedWeatherUnit(unitPref, focusPlace?.country ?? weather[0]?.country);
+  const focusAlerts = focusPlace ? severeWeatherAlerts(focusPlace) : [];
+  const savedUrlSet = useMemo(() => new Set(savedNews.map(item => item.url)), [savedNews]);
+  const toggleSave = (item: WorldHeadline) => {
+    const result = toggleSavedHeadline(item);
+    setSavedNews(result.items);
+    window.dispatchEvent(new CustomEvent('nova:toast', {
+      detail: {
+        title: result.saved ? 'Saved for later' : 'Removed from saved',
+        body: result.saved ? 'Open World News → Saved to read it offline.' : 'Headline removed from your saved list.',
+      },
+    }));
+  };
+  const copyHeadline = async (item: WorldHeadline) => {
+    const ok = await copyText(`${item.title}\n${item.source}${item.publishedAt ? ` · ${dateLabel(item.publishedAt)}` : ''}\n${item.url}`);
+    if (!ok) return;
+    setCopiedUrl(item.url);
+    window.setTimeout(() => setCopiedUrl(current => (current === item.url ? '' : current)), 1600);
+  };
 
   return (
     <ModuleShell title="World Desk" sub="Weather · international headlines · Wikipedia" onBack={onBack} icon={<Globe2 size={17} />}>
@@ -214,6 +242,31 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
           <Btn type="submit" variant="grad" disabled={cityBusy || cityQuery.trim().length < 2} ariaLabel="Search city"><Search size={14} />{cityBusy ? 'Searching' : 'Add'}</Btn>
         </form>
         <Btn className="mb-3 w-full" disabled={gpsBusy} onClick={() => void locate()}><Navigation size={13} />{gpsBusy ? 'Finding your location…' : 'Use my current location'}</Btn>
+        <div className="mb-2 flex items-center justify-between gap-2" data-testid="weather-unit-toggle">
+          <span className="text-[9.5px] text-[var(--muted)]">Temperature units{unitPref ? '' : ' · auto by country'}</span>
+          <div className="flex gap-1" role="group" aria-label="Temperature unit">
+            <button
+              type="button"
+              aria-pressed={unit === 'c'}
+              aria-label="Celsius"
+              onClick={() => setUnitPref('c')}
+              className={unit === 'c' ? 'grad min-h-7 rounded-full px-3 text-[9.5px] font-bold text-white' : 'min-h-7 rounded-full border border-white/10 px-3 text-[9.5px] text-[var(--muted)]'}
+            >°C</button>
+            <button
+              type="button"
+              aria-pressed={unit === 'f'}
+              aria-label="Fahrenheit"
+              onClick={() => setUnitPref('f')}
+              className={unit === 'f' ? 'grad min-h-7 rounded-full px-3 text-[9.5px] font-bold text-white' : 'min-h-7 rounded-full border border-white/10 px-3 text-[9.5px] text-[var(--muted)]'}
+            >°F</button>
+          </div>
+        </div>
+        {focusPlace && focusAlerts.length > 0 && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5" data-testid="severe-weather-alerts" role="status" aria-label={`Weather alerts for ${focusPlace.city}`}>
+            <AlertTriangle size={13} className={focusAlerts.some(a => a.tone === 'bad') ? 'text-[var(--bad)]' : 'text-[var(--warn)]'} />
+            {focusAlerts.map(alert => <Chip key={alert.id} tone={alert.tone}>{alert.label}</Chip>)}
+          </div>
+        )}
         {(cityBusy || gpsBusy || !!weatherRefreshId) && (
           <p className="bento mb-2 flex items-center gap-2 px-3 py-2 text-[10.5px] text-[var(--muted)]">
             <RefreshCw size={12} className="spin text-[var(--accent-2)]" />
@@ -241,10 +294,10 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
                     <div className="min-w-0"><p className="truncate text-[11.5px] font-bold">{place.city}</p><p className="truncate text-[9px] text-[var(--muted)]">{place.country}</p></div>
                     <div className="flex shrink-0 items-center gap-1"><button aria-label={`Refresh ${place.city} weather`} disabled={!!weatherRefreshId} onClick={() => void refreshPlace(place)} className="grid h-7 w-7 place-items-center rounded-lg text-[var(--accent-2)] disabled:opacity-50"><RefreshCw size={12} className={weatherRefreshId === place.id ? 'spin' : ''} /></button><Icon size={18} className="text-[var(--accent-2)]" /></div>
                   </div>
-                  <p className="mt-3 text-[26px] font-bold leading-none tabular">{Math.round(place.temperature)}°<span className="text-[12px] font-medium text-[var(--muted)]">C</span></p>
-                  <p className="mt-1 text-[9px] text-[var(--muted)]">{label} · feels {Math.round(place.feelsLike)}°</p>
+                  <p className="mt-3 text-[26px] font-bold leading-none tabular">{convertTemp(place.temperature, unit)}°<span className="text-[12px] font-medium text-[var(--muted)]">{unit === 'f' ? 'F' : 'C'}</span></p>
+                  <p className="mt-1 text-[9px] text-[var(--muted)]">{label} · feels {convertTemp(place.feelsLike, unit)}°</p>
                   <div className="mt-2 flex items-center justify-between gap-1 text-[8.5px] text-[var(--muted)]"><span className="flex items-center gap-1"><Cloud size={10} />{place.humidity}%</span><span className="flex items-center gap-1"><Wind size={10} />{Math.round(place.windKph)} km/h</span></div>
-                  {(place.highC !== undefined || place.lowC !== undefined || place.rainChance !== undefined) && <p className="mt-2 text-[8.5px] text-[var(--muted)]">Today {place.highC !== undefined ? `↑${Math.round(place.highC)}°` : ''}{place.lowC !== undefined ? ` ↓${Math.round(place.lowC)}°` : ''}{place.rainChance !== undefined ? ` · Rain ${place.rainChance}%` : ''}</p>}
+                  {(place.highC !== undefined || place.lowC !== undefined || place.rainChance !== undefined) && <p className="mt-2 text-[8.5px] text-[var(--muted)]">Today {place.highC !== undefined ? `↑${convertTemp(place.highC, unit)}°` : ''}{place.lowC !== undefined ? ` ↓${convertTemp(place.lowC, unit)}°` : ''}{place.rainChance !== undefined ? ` · Rain ${place.rainChance}%` : ''}</p>}
                   {(place.sunrise || place.sunset) && <p className="mt-1 text-[8px] text-[var(--muted)]">{place.sunrise ? `Sunrise ${dateLabel(place.sunrise)}` : ''}{place.sunrise && place.sunset ? ' · ' : ''}{place.sunset ? `Sunset ${dateLabel(place.sunset)}` : ''}</p>}
                   {(place.air?.aqi !== undefined || place.gustKph !== undefined || place.pressure !== undefined) && (
                     <div className="mt-2 flex flex-wrap items-center gap-1 text-[8px] text-[var(--muted)]">
@@ -253,12 +306,17 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
                       {place.pressure !== undefined && <span>{Math.round(place.pressure)} hPa</span>}
                     </div>
                   )}
+                  {severeWeatherAlerts(place).length > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1">
+                      {severeWeatherAlerts(place).slice(0, 2).map(alert => <Chip key={alert.id} tone={alert.tone}>{alert.label}</Chip>)}
+                    </div>
+                  )}
                   {place.daily && place.daily.length > 1 && (
                     <div className="mt-2 grid grid-cols-4 gap-1 border-t border-white/[.06] pt-1.5 text-center text-[8px] text-[var(--muted)]">
                       {place.daily.slice(1, 5).map((d, di) => (
                         <div key={d.date} className="min-w-0">
                           <p className="truncate">{dayLabel(d.date, di + 1)}</p>
-                          <p className="truncate font-semibold text-[var(--ink)] tabular">{Math.round(d.high)}° <span className="font-normal text-[var(--muted)]">{Math.round(d.low)}°</span></p>
+                          <p className="truncate font-semibold text-[var(--ink)] tabular">{convertTemp(d.high, unit)}° <span className="font-normal text-[var(--muted)]">{convertTemp(d.low, unit)}°</span></p>
                         </div>
                       ))}
                     </div>
@@ -290,7 +348,7 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
                   <div key={h.time} className="bento min-w-[58px] shrink-0 p-2 text-center">
                     <p className="text-[8px] text-[var(--muted)]">{hourLabel(h.time)}</p>
                     <Icon size={14} className="mx-auto my-1 text-[var(--accent-2)]" />
-                    <p className="text-[12px] font-bold tabular">{Math.round(h.temp)}°</p>
+                    <p className="text-[12px] font-bold tabular">{convertTemp(h.temp, unit)}°</p>
                     <p className="flex items-center justify-center gap-0.5 text-[8px] text-[var(--muted)]"><Droplets size={8} />{h.rain}%</p>
                   </div>
                 );
@@ -309,7 +367,7 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
                     <Icon size={13} className="shrink-0 text-[var(--accent-2)]" />
                     <span className="min-w-0 flex-1 truncate">{label}</span>
                     <span className="flex w-9 shrink-0 items-center justify-end gap-0.5 text-[8.5px] text-[var(--muted)]"><Droplets size={8} />{d.rain}%</span>
-                    <span className="w-16 shrink-0 text-right font-semibold tabular"><span className="text-[var(--muted)]">{Math.round(d.low)}°</span> / {Math.round(d.high)}°</span>
+                    <span className="w-16 shrink-0 text-right font-semibold tabular"><span className="text-[var(--muted)]">{convertTemp(d.low, unit)}°</span> / {convertTemp(d.high, unit)}°</span>
                   </div>
                 );
               })}
@@ -340,20 +398,27 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
           <div className="min-w-0 flex-1"><p className="text-[13px] font-bold">International brief</p><p className="text-[10px] leading-relaxed text-[var(--muted)]">English-language updates from international publishers and Google News World.</p></div>
           <Btn small disabled={newsBusy} onClick={() => void refreshNews()}><RefreshCw size={12} className={newsBusy ? 'spin' : ''} />Refresh</Btn>
         </div>
-        {news.length > 0 && (
+        {(news.length > 0 || savedNews.length > 0) && (
           <div className="mb-2 space-y-1.5">
             <input className="field" value={newsQuery} onChange={e => setNewsQuery(e.target.value)} placeholder="Search headlines or sources…" aria-label="Search headlines" />
-            {newsCountries.length > 0 && (
-              <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
-                <button type="button" onClick={() => setNewsCountry('all')} className={newsCountry === 'all' ? 'grad min-h-7 shrink-0 rounded-full px-2.5 text-[9px] font-bold text-white' : 'min-h-7 shrink-0 rounded-full border border-white/10 px-2.5 text-[9px] text-[var(--muted)]'}>All sources</button>
-                {newsCountries.map(c => (
-                  <button key={c} type="button" onClick={() => setNewsCountry(newsCountry === c ? 'all' : c)} className={newsCountry === c ? 'grad min-h-7 shrink-0 rounded-full px-2.5 text-[9px] font-bold text-white' : 'min-h-7 shrink-0 rounded-full border border-white/10 px-2.5 text-[9px] text-[var(--muted)]'}>{c}</button>
-                ))}
-              </div>
-            )}
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto" role="group" aria-label="Headline filters">
+              <button type="button" onClick={() => setNewsCountry('all')} className={newsCountry === 'all' ? 'grad min-h-7 shrink-0 rounded-full px-2.5 text-[9px] font-bold text-white' : 'min-h-7 shrink-0 rounded-full border border-white/10 px-2.5 text-[9px] text-[var(--muted)]'}>All sources</button>
+              <button
+                type="button"
+                aria-pressed={savedOnly}
+                onClick={() => { setSavedOnly(v => !v); setNewsCountry('all'); }}
+                className={savedOnly ? 'grad inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[9px] font-bold text-white' : 'inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full border border-white/10 px-2.5 text-[9px] text-[var(--muted)]'}
+              ><Bookmark size={10} />Saved</button>
+              {newsCountries.map(c => (
+                <button key={c} type="button" onClick={() => setNewsCountry(newsCountry === c ? 'all' : c)} className={newsCountry === c ? 'grad min-h-7 shrink-0 rounded-full px-2.5 text-[9px] font-bold text-white' : 'min-h-7 shrink-0 rounded-full border border-white/10 px-2.5 text-[9px] text-[var(--muted)]'}>{c}</button>
+              ))}
+            </div>
           </div>
         )}
         {newsUpdated && <p className="mb-2 text-right text-[8.5px] text-[var(--muted)]">Updated {dateLabel(newsUpdated)} · BBC · DW · Al Jazeera · Guardian · NPR · France 24 · Dawn · Google News / Wikimedia</p>}
+        {news.length === 0 && savedNews.length > 0 && (
+          <p className="mb-2 text-[9px] text-[var(--muted)]">Showing your saved headlines while live feeds are unavailable.</p>
+        )}
         {newsBusy && (
           <p className="bento mb-2 flex items-center gap-2 px-3 py-2 text-[10.5px] text-[var(--muted)]">
             <RefreshCw size={12} className="spin text-[var(--accent-2)]" />
@@ -374,15 +439,46 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
         {newsError && news.length > 0 && (
           <p className="mb-2 text-[9px] text-[var(--muted)]">Showing saved headlines from {dateLabel(newsUpdated)} while the live feeds are unreachable.</p>
         )}
-        {news.length === 0 ? <Empty icon={<Newspaper size={20} />} title={newsBusy ? 'Loading world headlines…' : 'No headlines available'} body="Headlines refresh when the app opens. A connection is needed to fetch current reporting." action={!newsBusy ? <Btn small onClick={() => void refreshNews()}>Try now</Btn> : undefined} /> : visibleNews.length === 0 ? (
-          <Empty icon={<Newspaper size={20} />} title="No headlines match this filter" body="Try another source or clear the search text." action={<Btn small onClick={() => { setNewsQuery(''); setNewsCountry('all'); }}>Clear filters</Btn>} />
+        {news.length === 0 && savedNews.length === 0 ? <Empty icon={<Newspaper size={20} />} title={newsBusy ? 'Loading world headlines…' : 'No headlines available'} body="Headlines refresh when the app opens. A connection is needed to fetch current reporting." action={!newsBusy ? <Btn small onClick={() => void refreshNews()}>Try now</Btn> : undefined} /> : visibleNews.length === 0 ? (
+          <Empty icon={<Newspaper size={20} />} title={savedOnly ? 'No saved headlines yet' : 'No headlines match this filter'} body={savedOnly ? 'Tap the bookmark on any headline to keep it here for later, even offline.' : 'Try another source or clear the search text.'} action={<Btn small onClick={() => { setNewsQuery(''); setNewsCountry('all'); setSavedOnly(false); }}>Clear filters</Btn>} />
         ) : (
-          <div className="space-y-1.5">
-            {visibleNews.slice(0, 32).map((item, i) => <a key={`${item.url}-${i}`} href={item.url} target="_blank" rel="noreferrer noopener" onClick={e => { e.preventDefault(); void openExternalUrl(item.url); }} className="bento bento-tile block p-3">
-              <div className="mb-1.5 flex items-center gap-1.5"><Chip tone="accent">{item.country || 'International'}</Chip><span className="truncate text-[9px] text-[var(--muted)]">{item.source}</span><ArrowUpRight size={12} className="ml-auto shrink-0 text-[var(--accent-2)]" /></div>
-              <p className="text-[11.5px] font-semibold leading-snug">{item.title}</p>
-              {item.publishedAt && <p className="mt-1 text-[8.5px] text-[var(--muted)]">{dateLabel(item.publishedAt)}</p>}
-            </a>)}
+          <div className="space-y-1.5" data-testid="news-list">
+            {visibleNews.slice(0, 32).map((item, i) => {
+              const isSaved = savedUrlSet.has(item.url);
+              return (
+                <div key={`${item.url}-${i}`} className="bento bento-tile p-3" data-saved={isSaved ? '1' : '0'}>
+                  <div className="mb-1.5 flex items-center gap-1.5">
+                    <Chip tone="accent">{item.country || 'International'}</Chip>
+                    <span className="truncate text-[9px] text-[var(--muted)]">{item.source}</span>
+                    <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        aria-pressed={isSaved}
+                        aria-label={isSaved ? `Remove saved headline: ${item.title}` : `Save headline: ${item.title}`}
+                        onClick={() => toggleSave(item)}
+                        className={`grid h-8 w-8 place-items-center rounded-lg ${isSaved ? 'text-[var(--accent-2)]' : 'text-[var(--muted)] hover:text-[var(--accent-2)]'}`}
+                      ><Bookmark size={13} className={isSaved ? 'fill-current' : ''} /></button>
+                      <button
+                        type="button"
+                        aria-label={`Copy headline text: ${item.title}`}
+                        onClick={() => void copyHeadline(item)}
+                        className="grid h-8 w-8 place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--accent-2)]"
+                      >{copiedUrl === item.url ? <Check size={13} className="text-[var(--ok)]" /> : <Copy size={13} />}</button>
+                      <button
+                        type="button"
+                        aria-label={`Open headline in browser: ${item.title}`}
+                        onClick={() => void openExternalUrl(item.url)}
+                        className="grid h-8 w-8 place-items-center rounded-lg text-[var(--accent-2)]"
+                      ><ArrowUpRight size={14} /></button>
+                    </div>
+                  </div>
+                  <a href={item.url} target="_blank" rel="noreferrer noopener" onClick={e => { e.preventDefault(); void openExternalUrl(item.url); }} className="block">
+                    <span className="block text-[11.5px] font-semibold leading-snug">{item.title}</span>
+                    {item.publishedAt && <span className="mt-1 block text-[8.5px] text-[var(--muted)]">{dateLabel(item.publishedAt)}</span>}
+                  </a>
+                </div>
+              );
+            })}
           </div>
         )}
         <p className="mt-3 text-[9px] leading-relaxed text-[var(--muted)]">Headlines link to their publishers. {b('NOVA does not verify or endorse third-party reporting')}; compare sources and read beyond a headline.</p>
@@ -442,8 +538,18 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
         {!wikiPage && !wikiBusy && wikiHits.length === 0 && wikiQuery.trim().length < 2 && (discovery?.featured || (discovery?.onThisDay.length ?? 0) > 0) && (
           <Section title="Discover today · Wikipedia" right={<span className="text-[8px] text-[var(--muted)]">{discoveryBusy ? 'Updating…' : 'Live feed'}</span>}>
             {discovery?.featured && (
-              <button type="button" onClick={() => openDiscovery(discovery.featured!.title)} className="bento bento-tile mb-2 block w-full p-3 text-left">
+              <button type="button" onClick={() => openDiscovery(discovery.featured!.title)} className="bento bento-tile mb-2 block w-full overflow-hidden p-3 text-left">
                 <span className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[.07em] text-[var(--accent-2)]"><Sparkles size={11} /> Featured article</span>
+                {discovery.featured.thumb && (
+                  <img
+                    src={discovery.featured.thumb}
+                    alt=""
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="mt-2 h-32 w-full rounded-lg object-cover"
+                    onError={e => { e.currentTarget.style.display = 'none'; }}
+                  />
+                )}
                 <span className="mt-1 block text-[13.5px] font-bold">{discovery.featured.title}</span>
                 {discovery.featured.description && <span className="mt-0.5 block text-[9px] text-[var(--muted)]">{discovery.featured.description}</span>}
                 <span className="mt-1.5 block line-clamp-3 text-[9.5px] leading-relaxed text-[var(--muted)]">{discovery.featured.extract}</span>

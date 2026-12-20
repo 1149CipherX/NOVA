@@ -300,6 +300,22 @@ if (storage.getSettings().experimental?.studyWakeLock !== true || storage.getSet
 if (storage.importBackup(signBackup(4, { nova_settings: { experimental: { swipeNav: 'invalid' } } })).ok) {
   throw new Error('Invalid experimental flag type was accepted in backup');
 }
+if (storage.importBackup(signBackup(4, { nova_weather_unit: 'kelvin' })).ok) {
+  throw new Error('Invalid weather unit preference was accepted in backup');
+}
+const savedHeadlineRestore = storage.importBackup(signBackup(4, {
+  nova_weather_unit: 'f',
+  nova_world_saved_news: [{
+    title: 'Saved headline round-trip', url: 'https://example.com/saved', source: 'Test Wire',
+    country: 'Pakistan', publishedAt: new Date().toISOString(), savedAt: new Date().toISOString(),
+  }],
+}));
+if (!savedHeadlineRestore.ok || storage.lsGet('nova_weather_unit', '') !== 'f' || storage.lsGet('nova_world_saved_news', []).length !== 1) {
+  throw new Error(`Saved headlines / weather unit backup round-trip failed: ${JSON.stringify(savedHeadlineRestore)}`);
+}
+if (storage.importBackup(signBackup(4, { nova_world_saved_news: [{ title: 'Bad link', url: 'javascript:alert(1)' }] })).ok) {
+  throw new Error('Non-http saved headline URL was accepted in backup');
+}
 
 // Round-trip & inspectBackup diff for new keys (nova_usage_history, nova_event_triggers, nova_media_positions)
 storage.lsSet('nova_usage_history', { pythonlab: { seconds: 120, visits: 2, lastVisited: Date.now() } });
