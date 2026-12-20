@@ -21,6 +21,7 @@ import { trackModuleInterest } from '@/lib/interestEngine';
 import { emitMascotEvent } from '@/lib/mascotEngine';
 import { syncDynamicAppIcon } from '@/lib/dailyCurator';
 import { registerLauncherIconEvents, syncLauncherIconOnBoot } from '@/lib/launcherIcon';
+import { registerDailyBriefWidgetSync } from '@/lib/briefWidget';
 import { brandText } from '@/lib/brand';
 import { isNovaModuleTarget, onNovaEvent } from '@/lib/events';
 import { parseAppLink } from '@/lib/appLinks';
@@ -357,6 +358,7 @@ export default function App() {
     // Launching the app NEVER rotates/cycles the icon; changes happen only on events.
     try { syncLauncherIconOnBoot(); } catch { /* launcher sync optional */ }
     const offLauncherEvents = registerLauncherIconEvents();
+    const offBriefWidgetSync = registerDailyBriefWidgetSync();
     const onBatterySample = (e: Event) => {
       const d = (e as CustomEvent).detail as { levelPct?: number | null; charging?: boolean | null } | undefined;
       if (d && typeof d.levelPct === 'number' && d.levelPct >= 0 && d.levelPct <= 100) {
@@ -466,6 +468,7 @@ export default function App() {
       window.removeEventListener('nova:local-media-play', onMediaPlay);
       window.removeEventListener(PURPOSE_CHANGED_EVENT, onPurposeChanged);
       offLauncherEvents();
+      offBriefWidgetSync();
       offCapBack();
       offOpen();
     };

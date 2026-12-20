@@ -2,12 +2,23 @@
 /**
  * Build, align, sign and verify a Glasiar APK release from the prior APK.
  *
- * The release line keeps the native payload (resources.arsc, classes.dex,
- * classes2.dex, res/, other assets) byte-identical and replaces only:
+ * The release line defaults to keeping the native payload (resources.arsc,
+ * classes.dex, classes2.dex, res/, other assets) byte-identical and replaces
+ * only:
  *   - AndroidManifest.xml (compiled by apktool after bumping apktool.yml)
  *   - assets/index.html (from dist/)
  *   - assets/sw.js (from dist/, only when its bytes changed)
  *   - classes2.dex (only when --native-dex is supplied and differs)
+ *
+ * Optional native extension for new helper/widget code:
+ *   - --native-java DIR compiles every .java under DIR (`javac -source 8
+ *     -target 8` + `d8 --min-api 26`, default SDK android-35 android.jar) into
+ *     classes2.dex.
+ *   - --native-overlay DIR merges overlay res/ and smali/ into the decoded tree
+ *     and inserts manifest-components.xml before </application>. When active,
+ *     AndroidManifest.xml, resources.arsc, classes.dex and the newly added res/
+ *     entries are taken from the apktool rebuild (hash-verified against it),
+ *     while every untouched entry still comes from the prior APK.
  *
  * The keystore password is read from an environment variable and is passed to
  * apksigner as `env:NAME`, so it never appears in argv, logs or the repo.
@@ -15,7 +26,8 @@
  * Example:
  *   npm run appmint:build
  *   $env:NOVA_KEYSTORE_PASS = '…'
- *   npm run apk:release -- --version-code 1151013 --version-name "11.50.1010 Glasiar"
+ *   npm run apk:release -- --version-code 1151014 --version-name "11.50.1011 Glasiar" `
+ *     --native-overlay native/glasiar-shell --native-java native/glasiar-shell/java
  *
  * See AGENTS.md section 6 for the full toolchain and release rules.
  */
@@ -37,7 +49,7 @@ const KNOWN_FLAGS = new Set(['force', 'keep-temp', 'verbose', 'help']);
 const KNOWN_OPTIONS = new Set([
   'version-code', 'version-name', 'prior', 'out', 'keystore', 'alias',
   'pass-env', 'key-pass-env', 'apktool', 'build-tools', 'python', 'dist',
-  'native-dex',
+  'native-dex', 'native-overlay', 'native-java', 'android-jar',
 ]);
 
 function usage() {
@@ -59,6 +71,9 @@ Options:
   --python PATH           Python 3 executable (default: NOVA_PYTHON, python or py -3)
   --dist PATH             Built dist directory (default: ./dist)
   --native-dex PATH       Optional rebuilt classes2.dex to inject
+  --native-java DIR       Compile every .java under DIR (javac 8 + d8) into classes2.dex
+  --native-overlay DIR    Overlay res/, smali/ and manifest-components.xml into the decoded tree
+  --android-jar PATH      android.jar used for --native-java (default: SDK platform android-35+)
   --force                 Allow replacing an existing output APK
   --keep-temp             Keep the temporary work directory
   --verbose               Print tool output
@@ -241,6 +256,111 @@ function findPython(explicit) {
   throw new Error('Python 3 not found. Pass --python PATH or set NOVA_PYTHON.');
 }
 
+function findSiblingTool(javaCmd, tool) {
+  const names = [`${tool}.exe`, tool];
+  const dir = path.dirname(javaCmd);
+  const candidates = [];
+  if (dir && dir !== '.') {
+    for (const name of names) candidates.push(path.join(dir, name));
+  }
+  for (const name of names) candidates.push(name);
+  for (const candidate of candidates) {
+    const result = spawnSync(candidate, ['-version'], { encoding: 'utf8', windowsHide: true });
+    if (!result.error && (result.status === 0 || new RegExp(`${tool}\\s+\\d`, 'i').test(`${result.stdout || ''}${result.stderr || ''}`))) {
+      return candidate;
+    }
+  }
+  throw new Error(`${tool} not found next to ${javaCmd}. Install a full JDK (not just a JRE).`);
+}
+
+function findAndroidJar(buildToolsDir, explicit) {
+  const candidates = [];
+  if (explicit) candidates.push(resolvePath(explicit));
+  if (process.env.ANDROID_PLATFORM) candidates.push(resolvePath(process.env.ANDROID_PLATFORM));
+  const platforms = path.resolve(buildToolsDir, '..', '..', 'platforms');
+  if (fs.existsSync(platforms)) {
+    const dirs = fs.readdirSync(platforms)
+      .filter(name => /^android-\d+$/.test(name))
+      .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+    for (const dir of dirs) candidates.push(path.join(platforms, dir, 'android.jar'));
+  }
+  const found = firstExisting(candidates);
+  if (!found) {
+    throw new Error('android.jar not found under the SDK platforms directory. Set ANDROID_HOME or pass --android-jar PATH.');
+  }
+  return path.resolve(found);
+}
+
+function listFiles(dir, predicate) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listFiles(full, predicate));
+    else if (predicate(full)) out.push(full);
+  }
+  return out.sort();
+}
+
+function mergeCopyDir(srcDir, destDir) {
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const from = path.join(srcDir, entry.name);
+    const to = path.join(destDir, entry.name);
+    if (entry.isDirectory()) mergeCopyDir(from, to);
+    else fs.copyFileSync(from, to);
+  }
+}
+
+function applyNativeOverlay(tree, overlayDir) {
+  const resSrc = path.join(overlayDir, 'res');
+  const smaliSrc = path.join(overlayDir, 'smali');
+  if (fs.existsSync(resSrc)) mergeCopyDir(resSrc, path.join(tree, 'res'));
+  if (fs.existsSync(smaliSrc)) mergeCopyDir(smaliSrc, path.join(tree, 'smali'));
+  let insertedComponents = false;
+  const componentsFile = path.join(overlayDir, 'manifest-components.xml');
+  if (fs.existsSync(componentsFile)) {
+    const manifestPath = path.join(tree, 'AndroidManifest.xml');
+    let text = fs.readFileSync(manifestPath, 'utf8');
+    const close = text.lastIndexOf('</application>');
+    if (close === -1) throw new Error('Decoded AndroidManifest.xml has no </application> tag.');
+    const lineStart = text.lastIndexOf('\n', close);
+    const insertAt = lineStart !== -1 ? lineStart + 1 : close;
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const block = fs.readFileSync(componentsFile, 'utf8').replace(/\r\n/g, '\n').trimEnd().split('\n').join(eol) + eol;
+    text = text.slice(0, insertAt) + block + text.slice(insertAt);
+    fs.writeFileSync(manifestPath, text);
+    insertedComponents = true;
+  }
+  return { insertedComponents };
+}
+
+function compileNativeDex({ javac, java, d8Jar, androidJar, nativeJavaDir, workDir, verbose }) {
+  const sources = listFiles(nativeJavaDir, file => file.endsWith('.java'));
+  if (!sources.length) throw new Error(`No .java sources found under ${nativeJavaDir}`);
+  if (!fs.existsSync(d8Jar)) throw new Error(`d8.jar not found: ${d8Jar}`);
+  const classesDir = path.join(workDir, 'native-classes');
+  const dexDir = path.join(workDir, 'native-dex');
+  fs.mkdirSync(classesDir, { recursive: true });
+  fs.mkdirSync(dexDir, { recursive: true });
+  run(
+    javac,
+    ['-encoding', 'UTF-8', '-source', '8', '-target', '8', '-nowarn', '-bootclasspath', androidJar, '-classpath', androidJar, '-d', classesDir, ...sources],
+    { quiet: !verbose, verbose },
+  );
+  const classFiles = listFiles(classesDir, file => file.endsWith('.class'));
+  if (!classFiles.length) throw new Error('javac produced no class files.');
+  run(
+    java,
+    ['-cp', d8Jar, 'com.android.tools.r8.D8', '--min-api', '26', '--lib', androidJar, '--output', dexDir, ...classFiles],
+    { quiet: !verbose, verbose },
+  );
+  const builtDex = path.join(dexDir, 'classes.dex');
+  if (!fs.existsSync(builtDex)) throw new Error('d8 did not produce a classes.dex output.');
+  const outDex = path.join(workDir, 'native-classes2.dex');
+  fs.copyFileSync(builtDex, outDex);
+  return outDex;
+}
+
 function latestPriorApk(versionName, versionCode) {
   const targetSuffix = Number(/11\.50\.(\d+)/.exec(versionName)?.[1] ?? NaN);
   const files = fs.readdirSync(projectRoot)
@@ -391,6 +511,16 @@ function main() {
   const python = findPython(args.python);
   const nativeDex = args['native-dex'] ? resolvePath(args['native-dex']) : null;
   if (nativeDex && !fs.existsSync(nativeDex)) throw new Error(`Native dex not found: ${nativeDex}`);
+  const nativeOverlayDir = args['native-overlay'] ? resolvePath(args['native-overlay']) : null;
+  if (nativeOverlayDir && (!fs.existsSync(nativeOverlayDir) || !fs.statSync(nativeOverlayDir).isDirectory())) {
+    throw new Error(`Native overlay directory not found: ${nativeOverlayDir}`);
+  }
+  const nativeJavaDir = args['native-java'] ? resolvePath(args['native-java']) : null;
+  if (nativeJavaDir && (!fs.existsSync(nativeJavaDir) || !fs.statSync(nativeJavaDir).isDirectory())) {
+    throw new Error(`Native Java source directory not found: ${nativeJavaDir}`);
+  }
+  if (nativeJavaDir && nativeDex) throw new Error('Pass either --native-java or --native-dex, not both.');
+  let resolvedNativeDex = nativeDex;
 
   const priorBadging = parseBadging(dumpBadging(buildTools.aapt2, priorAbs));
   if (priorBadging.packageName !== 'nova.sami.app') {
@@ -417,6 +547,19 @@ function main() {
   const signed = path.join(workDir, 'signed.apk');
   let success = false;
   try {
+    if (nativeJavaDir) {
+      console.log('Compiling native Java helpers (javac -source 8 -target 8 + d8 --min-api 26)...');
+      resolvedNativeDex = compileNativeDex({
+        javac: findSiblingTool(java, 'javac'),
+        java,
+        d8Jar: path.join(buildTools.dir, 'lib', 'd8.jar'),
+        androidJar: findAndroidJar(buildTools.dir, args['android-jar']),
+        nativeJavaDir,
+        workDir,
+        verbose,
+      });
+    }
+
     console.log(`\nDecoding prior release: ${path.basename(priorAbs)}`);
     run(java, ['-jar', apktool, 'd', '-f', '-o', tree, priorAbs], { quiet: !verbose, verbose });
 
@@ -432,6 +575,12 @@ function main() {
     if (!fs.existsSync(treeAssets)) throw new Error(`Decoded tree has no assets directory: ${treeAssets}`);
     fs.copyFileSync(distIndex, path.join(treeAssets, 'index.html'));
     fs.copyFileSync(distSw, path.join(treeAssets, 'sw.js'));
+
+    let overlayResult = { insertedComponents: false };
+    if (nativeOverlayDir) {
+      console.log('Applying native overlay (res/, smali/, manifest components)...');
+      overlayResult = applyNativeOverlay(tree, nativeOverlayDir);
+    }
 
     console.log('Rebuilding AndroidManifest.xml with apktool…');
     run(java, ['-jar', apktool, 'b', tree, '-o', rebuilt], { quiet: !verbose, verbose });
@@ -452,13 +601,31 @@ function main() {
       '--replace', `assets/index.html=${distIndex}`,
       '--replace', `assets/sw.js=${distSw}`,
     ];
-    if (nativeDex) {
-      packArgs.push('--replace', `classes2.dex=${nativeDex}`, '--allow-add');
+    if (nativeOverlayDir) {
+      packArgs.push('--from-rebuilt', 'resources.arsc', '--from-rebuilt', 'classes.dex', '--new-from-rebuilt', 'res/');
+    }
+    if (resolvedNativeDex) {
+      packArgs.push('--replace', `classes2.dex=${resolvedNativeDex}`, '--allow-add');
     }
     const packResult = run(python.cmd, [...python.prefix, ...packArgs], { quiet: true, verbose });
     const packReport = JSON.parse(packResult.stdout.trim());
     assert.equal(packReport.testzip, null, 'Repacked APK failed zip integrity.');
     assert.equal(packReport.duplicates, 0, 'Repacked APK contains duplicate entries.');
+
+    const newResEntries = nativeOverlayDir
+      ? (packReport.fromRebuilt || []).filter(name => name !== 'resources.arsc' && name !== 'classes.dex')
+      : [];
+    let rebuiltHashes = {};
+    if (nativeOverlayDir) {
+      assert.ok(newResEntries.length > 0, 'Native overlay did not add any new res/ entries.');
+      const hashArgs = [packScript, 'entry-hash', '--apk', rebuilt];
+      for (const name of ['resources.arsc', 'classes.dex', ...newResEntries]) hashArgs.push('--entry', name);
+      const hashResult = run(python.cmd, [...python.prefix, ...hashArgs], { quiet: true, verbose });
+      rebuiltHashes = JSON.parse(hashResult.stdout.trim()).entries;
+      for (const name of ['resources.arsc', 'classes.dex', ...newResEntries]) {
+        assert.ok(rebuiltHashes[name], `Apktool rebuild is missing ${name}.`);
+      }
+    }
 
     console.log('Aligning (zipalign -p 4)…');
     run(buildTools.zipalign, ['-f', '-p', '4', unsigned, aligned], { quiet: true, verbose });
@@ -510,18 +677,79 @@ function main() {
     const enabledAliases = (manifest.match(/android:enabled\(0x0101000e\)=true/g) || []).length;
     assert.ok(aliasCount > 0, 'Manifest has no launcher activity-alias entries.');
     assert.equal(enabledAliases, 1, 'Exactly one launcher activity-alias must be enabled.');
-    assert.deepEqual(
-      manifestStructure(manifest),
-      manifestStructure(dumpXmltree(buildTools.aapt2, priorAbs)),
-      'Manifest structure changed beyond versionCode/versionName.',
-    );
+    if (overlayResult.insertedComponents) {
+      assert.equal(
+        manifestStructure(manifest).join('\n'),
+        manifestStructure(rebuiltManifest).join('\n'),
+        'Signed manifest structure differs from the apktool rebuild.',
+      );
+      const priorStructure = manifestStructure(dumpXmltree(buildTools.aapt2, priorAbs));
+      let cursor = 0;
+      for (const line of manifestStructure(manifest)) {
+        if (cursor < priorStructure.length && line === priorStructure[cursor]) cursor += 1;
+      }
+      assert.equal(cursor, priorStructure.length, 'Manifest changed outside the declared native overlay components.');
+      assert.match(
+        manifest,
+        /E: receiver[\s\S]{0,900}?name\(0x01010003\)="nova\.sami\.app\.NovaBriefWidgetProvider"[\s\S]{0,900}?exported\(0x01010010\)=true/,
+        'Manifest is missing the exported NovaBriefWidgetProvider receiver.',
+      );
+      assert.match(manifest, /android\.appwidget\.action\.APPWIDGET_UPDATE/, 'Widget receiver is missing APPWIDGET_UPDATE.');
+      assert.match(manifest, /android\.appwidget\.provider/, 'Widget receiver is missing the appwidget provider metadata.');
+      assert.match(
+        manifest,
+        /E: service[\s\S]{0,900}?name\(0x01010003\)="nova\.sami\.app\.NovaBriefTileService"[\s\S]{0,900}?exported\(0x01010010\)=true/,
+        'Manifest is missing the exported NovaBriefTileService.',
+      );
+      assert.match(manifest, /BIND_QUICK_SETTINGS_TILE/, 'Tile service is missing the BIND_QUICK_SETTINGS_TILE permission.');
+      assert.match(manifest, /android\.service\.quicksettings\.action\.QS_TILE/, 'Tile service is missing the QS_TILE action.');
+    } else {
+      assert.deepEqual(
+        manifestStructure(manifest),
+        manifestStructure(dumpXmltree(buildTools.aapt2, priorAbs)),
+        'Manifest structure changed beyond versionCode/versionName.',
+      );
+    }
+
+    if (nativeOverlayDir) {
+      const resourcesDump = run(buildTools.aapt2, ['dump', 'resources', signed], { quiet: true }).stdout;
+      for (const marker of ['nova_brief_widget_bg', 'nova_brief_tile_icon', 'nova_brief_widget_info', 'nova_brief_widget_label', 'nova_brief_widget_description', 'nova_brief_tile_label']) {
+        assert.ok(resourcesDump.includes(marker), `Signed APK resource table is missing ${marker}.`);
+      }
+      const widgetIdNames = [
+        'nova_brief_widget_root',
+        'nova_brief_widget_title',
+        'nova_brief_widget_streak',
+        'nova_brief_widget_weather',
+        'nova_brief_widget_condition',
+        'nova_brief_widget_headline',
+        'nova_brief_widget_meta',
+      ];
+      const widgetIdHex = {};
+      for (const name of widgetIdNames) {
+        const match = new RegExp(`resource (0x[0-9a-f]+) id/${name}\\b`).exec(resourcesDump);
+        assert.ok(match, `Signed APK resource table is missing id/${name}.`);
+        widgetIdHex[name] = match[1];
+      }
+      const layoutTree = run(buildTools.aapt2, ['dump', 'xmltree', signed, '--file', 'res/layout/nova_brief_widget.xml'], { quiet: true, allowFailure: true });
+      assert.equal(layoutTree.status, 0, 'Compiled res/layout/nova_brief_widget.xml is missing from the signed APK.');
+      for (const name of widgetIdNames) {
+        assert.ok(
+          layoutTree.stdout.includes(`@${widgetIdHex[name]}`),
+          `Widget layout is missing a reference to id/${name} (${widgetIdHex[name]}).`,
+        );
+      }
+      const providerTree = run(buildTools.aapt2, ['dump', 'xmltree', signed, '--file', 'res/xml/nova_brief_widget_info.xml'], { quiet: true, allowFailure: true });
+      assert.equal(providerTree.status, 0, 'Compiled res/xml/nova_brief_widget_info.xml is missing from the signed APK.');
+      assert.match(providerTree.stdout, /appwidget-provider/, 'App widget provider info XML is malformed.');
+    }
 
     const diffArgs = [
       packScript, 'diff',
       '--reference', priorAbs,
       '--candidate', signed,
     ];
-    for (const entry of ['AndroidManifest.xml', 'assets/index.html', 'assets/sw.js', 'classes.dex', 'classes2.dex', 'resources.arsc']) {
+    for (const entry of ['AndroidManifest.xml', 'assets/index.html', 'assets/sw.js', 'classes.dex', 'classes2.dex', 'resources.arsc', ...newResEntries]) {
       diffArgs.push('--track', entry);
     }
     const diffResult = run(python.cmd, [...python.prefix, ...diffArgs], { quiet: true, verbose });
@@ -531,7 +759,12 @@ function main() {
     assert.deepEqual(diff.meta, [], 'Signed APK still contains META-INF signature entries (v1 must stay off).');
 
     const changed = diff.changed.map(entry => entry.name).sort();
-    const allowed = new Set(['AndroidManifest.xml', 'assets/index.html', 'assets/sw.js', 'classes2.dex']);
+    const allowed = new Set(['AndroidManifest.xml', 'assets/index.html', 'assets/sw.js']);
+    if (resolvedNativeDex) allowed.add('classes2.dex');
+    if (nativeOverlayDir) {
+      allowed.add('resources.arsc');
+      allowed.add('classes.dex');
+    }
     for (const name of changed) {
       assert.ok(allowed.has(name), `Unexpected entry changed: ${name}`);
     }
@@ -558,27 +791,43 @@ function main() {
 
     const dexTracked = diff.tracked['classes.dex'];
     const arscTracked = diff.tracked['resources.arsc'];
-    assert.equal(dexTracked.candidate.sha256, dexTracked.reference.sha256, 'classes.dex must stay byte-identical.');
-    assert.equal(arscTracked.candidate.sha256, arscTracked.reference.sha256, 'resources.arsc must stay byte-identical.');
+    if (nativeOverlayDir) {
+      assert.ok(changed.includes('resources.arsc'), 'resources.arsc must change when the native overlay rebuilds resources.');
+      assert.equal(arscTracked.candidate.sha256, rebuiltHashes['resources.arsc'].sha256, 'resources.arsc does not match the apktool rebuild.');
+      assert.equal(dexTracked.candidate.sha256, rebuiltHashes['classes.dex'].sha256, 'classes.dex does not match the apktool rebuild.');
+      for (const name of newResEntries) {
+        const tracked = diff.tracked[name];
+        assert.ok(tracked?.candidate, `Entry diff is missing ${name}.`);
+        assert.equal(tracked.candidate.sha256, rebuiltHashes[name].sha256, `New resource ${name} does not match the apktool rebuild.`);
+        assert.ok(diff.added.includes(name), `New resource ${name} was not added.`);
+      }
+    } else {
+      assert.equal(dexTracked.candidate.sha256, dexTracked.reference.sha256, 'classes.dex must stay byte-identical.');
+      assert.equal(arscTracked.candidate.sha256, arscTracked.reference.sha256, 'resources.arsc must stay byte-identical.');
+    }
 
     const classes2Tracked = diff.tracked['classes2.dex'];
-    if (nativeDex) {
-      const nativeDexHash = sha256File(nativeDex);
+    if (resolvedNativeDex) {
+      const nativeDexHash = sha256File(resolvedNativeDex);
       assert.ok(classes2Tracked?.candidate, 'Signed APK has no classes2.dex after native injection.');
-      assert.equal(classes2Tracked.candidate.sha256, nativeDexHash, 'Injected classes2.dex does not match --native-dex.');
+      assert.equal(classes2Tracked.candidate.sha256, nativeDexHash, 'Injected classes2.dex does not match the native dex.');
       assert.equal(
         changed.includes('classes2.dex'),
         classes2Tracked.reference?.sha256 !== nativeDexHash,
-        'classes2.dex change state does not match --native-dex.',
+        'classes2.dex change state does not match the native dex.',
       );
     } else {
       assert.ok(classes2Tracked?.candidate, 'Signed APK has no classes2.dex.');
-      assert.equal(classes2Tracked.candidate.sha256, classes2Tracked.reference?.sha256, 'classes2.dex must stay byte-identical without --native-dex.');
-      assert.ok(!changed.includes('classes2.dex'), 'classes2.dex changed without --native-dex.');
+      assert.equal(classes2Tracked.candidate.sha256, classes2Tracked.reference?.sha256, 'classes2.dex must stay byte-identical without native Java/dex.');
+      assert.ok(!changed.includes('classes2.dex'), 'classes2.dex changed without native Java/dex.');
     }
 
-    const expectedAdded = nativeDex && !classes2Tracked.reference ? ['classes2.dex'] : [];
+    const expectedAdded = [
+      ...newResEntries,
+      ...(resolvedNativeDex && !classes2Tracked.reference ? ['classes2.dex'] : []),
+    ].sort();
     assert.deepEqual(diff.added, expectedAdded, 'Unexpected added entries.');
+    assert.deepEqual([...(packReport.added || [])].sort(), expectedAdded, 'Repack report added entries do not match the verified diff.');
     assert.deepEqual(diff.removed, [], 'Entries were removed unexpectedly.');
 
     assert.equal(sha256File(priorAbs), priorHashBefore, 'Prior APK was modified.');
@@ -600,6 +849,7 @@ function main() {
     console.log(`  certificate: ${signature.cert} (v2+v3, v1 off)`);
     console.log(`  entries:     ${diff.candidateEntries} · 0 META-INF · 0 duplicates`);
     console.log(`  changed:     ${changed.join(', ')}`);
+    if (diff.added.length) console.log(`  added:       ${diff.added.join(', ')}`);
     console.log(`  launcher:    ${aliasCount} activity-alias entries, ${enabledAliases} enabled`);
     console.log(`  prior APK:   ${path.basename(priorAbs)} unchanged`);
     console.log('  .idsig:      cleaned');

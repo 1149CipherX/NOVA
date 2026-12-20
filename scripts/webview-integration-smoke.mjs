@@ -33,6 +33,7 @@ const html = readFileSync('dist/index.html');
     'daily-brief-freshness', // Daily Brief relative freshness label
     'daily-brief-refresh-error', // Daily Brief stale-refresh failure recovery notice
     'saved-headline-excerpt', // Saved-headline offline excerpt rendering
+    'updateDailyBriefWidget', // Native Daily Brief home-screen widget + QS tile sync bridge
   ]) {
     assert.ok(htmlText.includes(marker), `Online-data enhancement marker missing from built bundle: ${marker}`);
   }
@@ -1325,6 +1326,7 @@ try {
   const storageSrc = readFileSync('src/lib/storage.ts', 'utf8');
   const allLsBlock = /export const ALL_LS_KEYS = \[([\s\S]*?)\] as const;/.exec(storageSrc)?.[1] ?? '';
   assert.ok(allLsBlock.includes("'nova_launcher_icon_idx'"), 'nova_launcher_icon_idx must be registered in ALL_LS_KEYS');
+  assert.ok(allLsBlock.includes("'nova_launcher_icon_auto'"), 'nova_launcher_icon_auto must be registered in ALL_LS_KEYS');
   assert.ok(allLsBlock.includes("'nova_new_badges'"), 'nova_new_badges must be registered in ALL_LS_KEYS');
   assert.ok(allLsBlock.includes("'nova_wiki_today'"), 'nova_wiki_today must be registered in ALL_LS_KEYS');
   assert.ok(allLsBlock.includes("'nova_world_saved_news'"), 'nova_world_saved_news must be registered in ALL_LS_KEYS');
@@ -1334,10 +1336,11 @@ try {
 
   await page.evaluate(() => { localStorage.removeItem('nova_launcher_icon_idx'); });
   await page.addInitScript(() => {
-    window.__novaNativeCalls = { setLauncherIcon: [], updateLauncherIcon: [], openTtsVoiceInstaller: 0, speakText: [], stopSpeaking: 0 };
+    window.__novaNativeCalls = { setLauncherIcon: [], updateLauncherIcon: [], updateDailyBriefWidget: [], openTtsVoiceInstaller: 0, speakText: [], stopSpeaking: 0 };
     window.NovaNative = {
       setLauncherIcon: idx => { window.__novaNativeCalls.setLauncherIcon.push(idx); },
       updateLauncherIcon: (id, label) => { window.__novaNativeCalls.updateLauncherIcon.push([id, label]); },
+      updateDailyBriefWidget: snapshotJson => { window.__novaNativeCalls.updateDailyBriefWidget.push(snapshotJson); },
       openTtsVoiceInstaller: () => { window.__novaNativeCalls.openTtsVoiceInstaller += 1; },
       speakText: (text, lang) => { window.__novaNativeCalls.speakText.push([text, lang || '']); },
       stopSpeaking: () => { window.__novaNativeCalls.stopSpeaking += 1; },
@@ -1360,6 +1363,99 @@ try {
   assert.match(featureBoot1.title, /^Nova /, `Document title should use default app name Nova, got "${featureBoot1.title}"`);
   assert.ok(featureBoot1.header.includes('Nova'), `Header should show default app name Nova, got "${featureBoot1.header}"`);
 
+  // Daily Brief home-screen widget + quick-settings tile: boot pushes a cached snapshot
+  // through NovaNative.updateDailyBriefWidget, cache changes push a fresh one, and
+  // unchanged data is deduped. (Native rendering is verified from the APK itself.)
+  const widgetBootCalls = await page.evaluate(() => window.__novaNativeCalls.updateDailyBriefWidget.slice());
+  assert.ok(widgetBootCalls.length >= 1, 'Boot should push an initial Daily Brief widget snapshot to NovaNative.updateDailyBriefWidget');
+  const widgetBootSnap = JSON.parse(widgetBootCalls[0]);
+  assert.ok(widgetBootSnap && typeof widgetBootSnap === 'object' && 'city' in widgetBootSnap && 'headline' in widgetBootSnap && 'streak' in widgetBootSnap, `Initial widget snapshot is missing expected fields: ${widgetBootCalls[0]}`);
+  await page.route(/open-meteo\.com|rss2json\.com|wikimedia\.org|wikipedia\.org/, route => route.abort());
+  await page.waitForTimeout(400);
+  const widgetFirst = await page.evaluate(() => {
+    const todayDate = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const today = `${todayDate.getFullYear()}-${pad(todayDate.getMonth() + 1)}-${pad(todayDate.getDate())}`;
+    const weather = [{
+      id: 'widget-lahore', city: 'Lahore', country: 'Pakistan', temperature: 30, feelsLike: 33, humidity: 42,
+      windKph: 9, code: 1, observedAt: '2026-12-21T08:15:00.000Z',
+      air: { aqi: 120, category: 'Moderate (US AQI)' },
+    }];
+    const news = [{
+      title: 'Widget headline: policy briefing', url: 'https://example.com/widget-news', source: 'Widget Wire',
+      country: 'Pakistan', publishedAt: '2026-12-21T08:20:00.000Z',
+    }];
+    const saved = [{
+      title: 'Saved fallback headline', url: 'https://example.com/widget-saved', source: 'Saved Wire', savedAt: '2026-12-20T10:00:00.000Z',
+    }];
+    localStorage.setItem('nova_world_weather', JSON.stringify(weather));
+    localStorage.setItem('nova_world_news', JSON.stringify(news));
+    localStorage.setItem('nova_world_news_updated', JSON.stringify('2026-12-21T08:20:00.000Z'));
+    localStorage.setItem('nova_world_saved_news', JSON.stringify(saved));
+    localStorage.setItem('nova_weather_unit', JSON.stringify('c'));
+    localStorage.setItem('nova_daily_streak', JSON.stringify({ count: 4, last: today }));
+    const keys = ['nova_world_weather', 'nova_world_news', 'nova_world_news_updated', 'nova_world_saved_news', 'nova_weather_unit', 'nova_daily_streak'];
+    for (const key of keys) window.dispatchEvent(new CustomEvent('nova:ls', { detail: key }));
+    const calls = window.__novaNativeCalls.updateDailyBriefWidget;
+    return { count: calls.length, last: JSON.parse(calls[calls.length - 1]) };
+  });
+  const widgetSnap1 = widgetFirst.last;
+  assert.equal(widgetSnap1.city, 'Lahore', 'Widget snapshot missing cached city');
+  assert.equal(widgetSnap1.temp, '30°', `Widget snapshot temp wrong: ${widgetSnap1.temp}`);
+  assert.equal(widgetSnap1.unit, 'c', 'Widget snapshot unit wrong');
+  assert.equal(widgetSnap1.condition, 'Mostly clear', `Widget snapshot condition wrong: ${widgetSnap1.condition}`);
+  assert.equal(widgetSnap1.code, 1, 'Widget snapshot weather code wrong');
+  assert.equal(widgetSnap1.aqi, 120, 'Widget snapshot AQI wrong');
+  assert.equal(widgetSnap1.aqiCategory, 'Moderate (US AQI)', 'Widget snapshot AQI category wrong');
+  assert.equal(widgetSnap1.headline, 'Widget headline: policy briefing', 'Widget snapshot missing top headline');
+  assert.equal(widgetSnap1.headlineSource, 'Widget Wire', 'Widget snapshot missing headline source');
+  assert.equal(widgetSnap1.streak, 4, 'Widget snapshot missing valid daily streak');
+  assert.equal(widgetSnap1.updatedAt, Date.parse('2026-12-21T08:20:00.000Z'), 'Widget snapshot freshness timestamp wrong');
+  const widgetDedupe = await page.evaluate(() => {
+    const before = window.__novaNativeCalls.updateDailyBriefWidget.length;
+    for (const key of ['nova_world_weather', 'nova_world_news', 'nova_daily_streak']) {
+      window.dispatchEvent(new CustomEvent('nova:ls', { detail: key }));
+    }
+    return { before, after: window.__novaNativeCalls.updateDailyBriefWidget.length };
+  });
+  assert.equal(widgetDedupe.after, widgetDedupe.before, 'Unchanged Daily Brief data must not re-send the widget snapshot');
+  const widgetSecond = await page.evaluate(() => {
+    const todayDate = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const today = `${todayDate.getFullYear()}-${pad(todayDate.getMonth() + 1)}-${pad(todayDate.getDate())}`;
+    localStorage.setItem('nova_world_weather', JSON.stringify([{
+      id: 'widget-karachi', city: 'Karachi', country: 'Pakistan', temperature: 26, feelsLike: 28, humidity: 55,
+      windKph: 8, code: 3, observedAt: '2026-12-21T09:05:30.000Z',
+    }]));
+    localStorage.setItem('nova_world_news', JSON.stringify([]));
+    localStorage.setItem('nova_world_news_updated', JSON.stringify('2026-12-21T09:06:00.000Z'));
+    localStorage.setItem('nova_weather_unit', JSON.stringify('f'));
+    localStorage.setItem('nova_daily_streak', JSON.stringify({ count: 5, last: today }));
+    const before = window.__novaNativeCalls.updateDailyBriefWidget.length;
+    for (const key of ['nova_world_weather', 'nova_world_news', 'nova_world_news_updated', 'nova_weather_unit', 'nova_daily_streak']) {
+      window.dispatchEvent(new CustomEvent('nova:ls', { detail: key }));
+    }
+    const calls = window.__novaNativeCalls.updateDailyBriefWidget;
+    return { before, count: calls.length, last: JSON.parse(calls[calls.length - 1]) };
+  });
+  assert.equal(widgetSecond.count, widgetSecond.before + 1, 'Changed cache keys should push exactly one updated widget snapshot');
+  const widgetSnap2 = widgetSecond.last;
+  assert.equal(widgetSnap2.city, 'Karachi', 'Updated widget snapshot did not pick up new cached city');
+  assert.equal(widgetSnap2.temp, '79°', `Fahrenheit widget snapshot temp wrong: ${widgetSnap2.temp}`);
+  assert.equal(widgetSnap2.unit, 'f', 'Widget snapshot did not reflect Fahrenheit unit');
+  assert.equal(widgetSnap2.condition, 'Overcast', 'Widget snapshot condition wrong after update');
+  assert.equal(widgetSnap2.aqi, null, 'Widget snapshot without air quality should send null AQI');
+  assert.equal(widgetSnap2.aqiCategory, '', 'Widget snapshot without AQI should have an empty category');
+  assert.equal(widgetSnap2.headline, 'Saved fallback headline', 'Widget snapshot should fall back to a saved headline when news is empty');
+  assert.equal(widgetSnap2.headlineSource, 'Saved Wire', 'Widget saved-headline source wrong');
+  assert.equal(widgetSnap2.streak, 5, 'Widget snapshot did not reflect updated streak');
+  assert.equal(widgetSnap2.updatedAt, Date.parse('2026-12-21T09:06:00.000Z'), 'Widget snapshot freshness timestamp wrong after update');
+  // Restore the cached unit so later checks keep their expected Celsius/°F state.
+  await page.evaluate(() => {
+    localStorage.setItem('nova_weather_unit', JSON.stringify('c'));
+    window.dispatchEvent(new CustomEvent('nova:ls', { detail: 'nova_weather_unit' }));
+  });
+
   // Search bar -> "icon_change" opens 16 built-in mascot variants picker and saves choice
   await page.keyboard.press('Control+k');
   await page.getByRole('textbox', { name: 'Search NOVA' }).fill('icon_change');
@@ -1374,6 +1470,51 @@ try {
   }));
   assert.equal(afterIconPick.stored, 7, 'Chosen mascot icon #7 did not persist in nova_launcher_icon_idx');
   assert.deepEqual(afterIconPick.calls, [7], 'Selecting #7 should invoke NovaNative.setLauncherIcon(7)');
+
+  // Launcher icon stability: auto-switch is off by default (choosing an icon keeps it
+  // fixed), enabling auto applies the daily emblem, and the next explicit pick locks it again.
+  const autoAfterPick = await page.evaluate(() => localStorage.getItem('nova_launcher_icon_auto'));
+  assert.equal(autoAfterPick, 'false', `Explicit icon pick must persist auto-switch off, got ${autoAfterPick}`);
+  await page.evaluate(() => { location.hash = 'settings/theme'; });
+  const launcherRow = page.locator('[data-testid="settings-launcher-icon-row"]');
+  await launcherRow.waitFor({ timeout: 5000 });
+  assert.match(await launcherRow.textContent(), /Off \(default\)/, 'Settings should show launcher icon auto-switch off by default');
+  const launcherAutoSwitch = launcherRow.getByRole('switch', { name: 'Auto-switch launcher icon' });
+  assert.equal(await launcherAutoSwitch.getAttribute('aria-checked'), 'false', 'Auto-switch toggle should start off');
+  await launcherAutoSwitch.click();
+  await page.waitForTimeout(200);
+  const autoOn = await page.evaluate(() => ({
+    auto: localStorage.getItem('nova_launcher_icon_auto'),
+    idx: Number(localStorage.getItem('nova_launcher_icon_idx')),
+    calls: window.__novaNativeCalls.setLauncherIcon,
+  }));
+  assert.equal(autoOn.auto, 'true', 'Toggling auto-switch on did not persist');
+  assert.equal(autoOn.calls[autoOn.calls.length - 1], autoOn.idx, 'Enabling auto-switch should apply the daily emblem natively');
+  assert.match(await launcherRow.textContent(), /On:/, 'Settings should describe auto-switch as on');
+  await page.getByRole('button', { name: 'Choose icon' }).click();
+  const lockDialog = page.locator('[data-testid="icon-picker-modal"]');
+  await lockDialog.waitFor({ timeout: 4000 });
+  assert.equal(await lockDialog.getByRole('switch', { name: 'Auto-switch launcher icon' }).getAttribute('aria-checked'), 'true', 'Picker toggle should reflect auto-switch on');
+  await lockDialog.locator('[data-testid="launcher-icon-option-0"]').click();
+  await page.waitForTimeout(200);
+  const afterCrystalPick = await page.evaluate(() => ({
+    stored: Number(localStorage.getItem('nova_launcher_icon_idx')),
+    auto: localStorage.getItem('nova_launcher_icon_auto'),
+    calls: window.__novaNativeCalls.setLauncherIcon,
+  }));
+  assert.equal(afterCrystalPick.stored, 0, 'Picking Crystal should persist icon #0');
+  assert.equal(afterCrystalPick.auto, 'false', 'Picking an icon must switch auto-switch off so the choice stays fixed');
+  assert.equal(afterCrystalPick.calls[afterCrystalPick.calls.length - 1], 0, 'Picking Crystal should reconcile native alias #0');
+  // Restore mascot #7 via Settings → Appearance "Choose icon" for the later persistence-across-reload checks.
+  await page.getByRole('button', { name: 'Choose icon' }).click();
+  const iconDialog2 = page.locator('[data-testid="icon-picker-modal"]');
+  await iconDialog2.waitFor({ timeout: 4000 });
+  assert.equal(await iconDialog2.getByRole('switch', { name: 'Auto-switch launcher icon' }).getAttribute('aria-checked'), 'false', 'Picker toggle should show auto-switch off after an explicit pick');
+  await iconDialog2.locator('[data-testid="launcher-icon-option-7"]').click();
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => localStorage.getItem('nova_launcher_icon_auto')), 'false', 'Re-picking #7 must leave auto-switch off');
+  await page.evaluate(() => { location.hash = 'home'; });
+  await page.waitForTimeout(200);
 
   // Search bar -> Change app name modal (1-5 chars + restart message)
   await page.keyboard.press('Control+k');

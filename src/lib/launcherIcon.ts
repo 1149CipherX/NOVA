@@ -3,9 +3,12 @@
 //   0      = default Neon Crystal Emblem (`@mipmap/ic_nova`, MainActivityNova)
 //   1..16  = 16 upright mascot emotion icons (`@mipmap/ic_nova_emo_1..16`)
 //   17     = Futuristic Chrome Star (`@mipmap/ic_nova_chrome`, MainActivityChrome)
-// The launcher never cycles on every restart. The two brand emblems alternate
-// automatically once per local calendar day; mascot/emoji icons only switch on
-// real in-app events (`nova:mascot-event` milestones / `nova:launcher-icon`).
+// The launcher never cycles on every restart, and by default it does not change
+// on its own at all (`nova_launcher_icon_auto` is off): an icon the user picks
+// stays fixed and beats automatic updates. Only when auto-switching is enabled
+// do the two brand emblems alternate once per local calendar day and mascot
+// icons react to real in-app events (`nova:mascot-event` milestones /
+// `nova:launcher-icon`).
 import { getNovaNativeBridge } from '@/lib/androidBridge';
 import { lsGet, lsSet } from '@/lib/storage';
 import { dayKeyFromIndex, getDailyLogoVariant, localDayIndex } from '@/lib/dailyLogo';
@@ -31,6 +34,8 @@ import emo16 from '@/assets/launcher/emo-16.webp';
 export const LAUNCHER_EMOJI_COUNT = 16;
 export const LAUNCHER_ICON_KEY = 'nova_launcher_icon_idx';
 export const LAUNCHER_ICON_DAY_KEY = 'nova_launcher_icon_day';
+/** Off by default: a chosen icon stays fixed until the user opts into auto-switching. */
+export const LAUNCHER_ICON_AUTO_KEY = 'nova_launcher_icon_auto';
 export const ICON_CHANGE_TRIGGER_CODE = 'icon_change';
 /** 0 = default Neon Crystal Emblem (`ic_nova`). */
 export const LAUNCHER_BASE_INDEX = 0;
@@ -134,9 +139,10 @@ function readStoredIdx(): number {
 function applyNative(idx: number): void {
   try {
     const clean = normalizeLauncherIconIdx(idx);
-    if (clean >= 1 && clean <= LAUNCHER_EMOJI_COUNT) {
-      getNovaNativeBridge()?.setLauncherIcon?.(clean);
-    }
+    // 0..17 are all real aliases: 0 = Crystal, 1..16 = mascots, 17 = Chrome.
+    // Applying the emblem indices explicitly is what makes an explicit pick
+    // (including reset-to-Crystal) actually replace a previously enabled alias.
+    getNovaNativeBridge()?.setLauncherIcon?.(clean);
   } catch {
     /* web preview / bridge absent */
   }
@@ -145,6 +151,75 @@ function applyNative(idx: number): void {
 /** Current persisted launcher icon index (0 = Crystal default, 17 = Chrome). */
 export function getActiveLauncherIconIdx(): number {
   return readStoredIdx();
+}
+
+/** Human label for an icon index (used by the picker and Settings). */
+export function launcherIconLabel(idx: number): string {
+  const clean = normalizeLauncherIconIdx(idx);
+  if (clean === LAUNCHER_BASE_INDEX) return 'Crystal';
+  if (clean === LAUNCHER_CHROME_INDEX) return 'Chrome';
+  return LAUNCHER_ICON_VARIANTS.find(v => v.index === clean)?.label ?? `#${clean}`;
+}
+
+/**
+ * Auto-switching is opt-in. When off (the default) the launcher icon never
+ * changes on its own: no daily Crystal/Chrome alternation and no milestone
+ * mascot swaps. Explicit picks still apply immediately.
+ */
+export function isLauncherIconAutoEnabled(): boolean {
+  try {
+    return lsGet<unknown>(LAUNCHER_ICON_AUTO_KEY, false) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Enables or disables automatic launcher-icon changes. Enabling immediately
+ * applies today's daily emblem so the change is visible; disabling keeps the
+ * current icon exactly as it is.
+ */
+export function setLauncherIconAuto(enabled: boolean, now = new Date()): number {
+  try {
+    lsSet(LAUNCHER_ICON_AUTO_KEY, !!enabled);
+  } catch {
+    /* storage blocked — native call below still applies */
+  }
+  if (!enabled) return readStoredIdx();
+  const today = dayKeyFromIndex(localDayIndex(now));
+  const daily = getDailyLauncherIndex(now);
+  try {
+    lsSet(LAUNCHER_ICON_KEY, daily);
+    lsSet(LAUNCHER_ICON_DAY_KEY, today);
+  } catch {
+    /* storage blocked — still apply natively */
+  }
+  applyNative(daily);
+  return daily;
+}
+
+/**
+ * Explicit user pick from the icon picker. Always applies, and switches
+ * auto-switching off so the chosen icon has the highest priority and is not
+ * overridden by the daily emblem or milestone events.
+ */
+export function chooseLauncherIcon(index: number): number {
+  // Apply explicitly even when the stored index matches, so a manual pick
+  // always reconciles Android's enabled alias with the user's choice.
+  try {
+    lsSet(LAUNCHER_ICON_AUTO_KEY, false);
+  } catch {
+    /* storage blocked */
+  }
+  const applied = normalizeLauncherIconIdx(index);
+  try {
+    lsSet(LAUNCHER_ICON_KEY, applied);
+    lsSet(LAUNCHER_ICON_DAY_KEY, dayKeyFromIndex(localDayIndex()));
+  } catch {
+    /* storage blocked — still apply natively */
+  }
+  applyNative(applied);
+  return applied;
 }
 
 /** Daily emblem index: day 0 = Crystal, day 1 = Chrome, alternating. */
@@ -157,10 +232,12 @@ function isEmblemIndex(idx: number): boolean {
 }
 
 /**
- * Boot sync: re-applies the stored icon without cycling. Emblem picks advance
- * at most once per local calendar day (automatic daily Crystal ↔ Chrome switch);
- * an explicit emblem pick made today is respected until the next day. Mascot
- * emoji picks (1..16) stay put until an explicit event changes them.
+ * Boot sync: re-applies the stored icon without cycling. When auto-switching is
+ * off (default) the icon is left exactly as the user chose it. When enabled,
+ * emblem picks advance at most once per local calendar day (automatic daily
+ * Crystal ↔ Chrome switch); an explicit emblem pick made today is respected
+ * until the next day. Mascot emoji picks (1..16) stay put until an explicit
+ * event changes them.
  */
 export function syncLauncherIconOnBoot(now = new Date()): number {
   const today = dayKeyFromIndex(localDayIndex(now));
@@ -168,6 +245,11 @@ export function syncLauncherIconOnBoot(now = new Date()): number {
   try { rawStored = lsGet<unknown>(LAUNCHER_ICON_KEY, null); } catch { /* ignore */ }
   const hasStored = rawStored !== null && rawStored !== undefined && rawStored !== '';
   let stored = readStoredIdx();
+  if (!isLauncherIconAutoEnabled()) {
+    // Locked: never advance the daily emblem and never react to events on boot.
+    if (hasStored) applyNative(stored);
+    return stored;
+  }
   let lastDay: string | null = null;
   try { lastDay = lsGet<string | null>(LAUNCHER_ICON_DAY_KEY, null); } catch { /* ignore */ }
   let shouldApply = hasStored;
@@ -213,9 +295,9 @@ export function setLauncherIconFromEvent(index: number): number {
   return next;
 }
 
-/** Restores the default Neon Crystal Emblem launcher icon (#0). */
+/** Restores the default Neon Crystal Emblem launcher icon (#0) and keeps it fixed. */
 export function resetLauncherIconToDefault(): number {
-  return setLauncherIconFromEvent(LAUNCHER_BASE_INDEX);
+  return chooseLauncherIcon(LAUNCHER_BASE_INDEX);
 }
 
 /**
@@ -227,6 +309,8 @@ export function resetLauncherIconToDefault(): number {
 export function registerLauncherIconEvents(): () => void {
   if (typeof window === 'undefined') return () => {};
   const onMascot = (e: Event) => {
+    // Auto-switching off means milestone events must not touch the icon.
+    if (!isLauncherIconAutoEnabled()) return;
     const detail = (e as CustomEvent<{ emotion?: string; source?: string; milestone?: boolean }>).detail;
     if (!detail?.emotion) return;
     // Only milestone-worthy events change the home-screen icon; routine toasts keep it calm.

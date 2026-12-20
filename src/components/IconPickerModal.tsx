@@ -1,51 +1,73 @@
 import { Check, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Btn, Modal } from '@/components/ui';
+import { Btn, Modal, Toggle } from '@/components/ui';
 import {
   LAUNCHER_BASE_INDEX,
   LAUNCHER_CHROME_INDEX,
+  LAUNCHER_ICON_AUTO_KEY,
   LAUNCHER_ICON_KEY,
   LAUNCHER_ICON_VARIANTS,
+  chooseLauncherIcon,
   getActiveLauncherIconIdx,
   getDailyLauncherIndex,
-  setLauncherIconFromEvent,
+  isLauncherIconAutoEnabled,
+  launcherIconLabel,
+  setLauncherIconAuto,
 } from '@/lib/launcherIcon';
 import { playChime, toast } from '@/lib/utils';
 import { cn } from '@/utils/cn';
 
 /**
- * Launcher icon picker triggered by typing `icon_change` in NOVA Search.
- * Includes the two new brand emblems (Crystal default #0 and Chrome #17) plus
- * all 16 built-in mascot icons (#1..#16). Choices save to
- * `nova_launcher_icon_idx` and are applied natively on selection only.
+ * Launcher icon picker triggered by typing `icon_change` in NOVA Search (or the
+ * Settings → Appearance "Choose icon" button). Includes the two brand emblems
+ * (Crystal default #0 and Chrome #17) plus all 16 built-in mascot icons (#1..#16).
+ *
+ * Choosing an icon always applies it immediately and turns auto-switching off,
+ * so an explicit pick is never overridden. Auto-switching is opt-in: only when
+ * enabled do Crystal/Chrome alternate daily and milestone events swap mascots.
  */
 export function IconPickerModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [selected, setSelected] = useState<number>(() => getActiveLauncherIconIdx());
+  const [auto, setAuto] = useState<boolean>(() => isLauncherIconAutoEnabled());
   const dailyIdx = getDailyLauncherIndex();
 
   useEffect(() => {
     if (!open) return;
     setSelected(getActiveLauncherIconIdx());
+    setAuto(isLauncherIconAutoEnabled());
     const sync = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === LAUNCHER_ICON_KEY) {
-        setSelected(getActiveLauncherIconIdx());
-      }
+      const key = (e as CustomEvent<string>).detail;
+      if (key === LAUNCHER_ICON_KEY) setSelected(getActiveLauncherIconIdx());
+      if (key === LAUNCHER_ICON_AUTO_KEY) setAuto(isLauncherIconAutoEnabled());
     };
     window.addEventListener('nova:ls', sync);
     return () => window.removeEventListener('nova:ls', sync);
   }, [open]);
 
   const choose = (index: number, label: string) => {
-    const applied = setLauncherIconFromEvent(index);
+    const applied = chooseLauncherIcon(index);
     setSelected(applied);
+    setAuto(false);
     playChime('ok');
     toast(index === LAUNCHER_BASE_INDEX || index === LAUNCHER_CHROME_INDEX
       ? `Launcher logo set to ${label}`
       : `Launcher icon set to #${applied} (${label})`, {
-      body: 'Saved for your home screen. Crystal and Chrome alternate automatically each day; Android may take a few seconds to refresh.',
+      body: 'Saved for your home screen and kept fixed — auto-switching is off, so Android will not replace it on its own.',
       mascot: 'proud',
     });
     onClose();
+  };
+
+  const toggleAuto = (enabled: boolean) => {
+    const applied = setLauncherIconAuto(enabled);
+    setAuto(enabled);
+    setSelected(applied);
+    playChime(enabled ? 'ok' : 'tap');
+    toast(enabled ? 'Launcher icon auto-switch on' : 'Launcher icon auto-switch off', {
+      body: enabled
+        ? `Today's emblem (${launcherIconLabel(applied)}) applied. Crystal and Chrome alternate daily, and milestone events may switch mascots.`
+        : `Your current icon (${launcherIconLabel(applied)}) is now fixed until you pick another.`,
+    });
   };
 
   return (
@@ -54,14 +76,26 @@ export function IconPickerModal({ open, onClose }: { open: boolean; onClose: () 
         <div className="bento-hero nova-mask-reveal p-3 text-center">
           <p className="micro text-[var(--accent-2)]">Home screen icon picker</p>
           <p className="mt-1 text-[10.5px] leading-relaxed text-[var(--muted)]">
-            Crystal Emblem is the default and automatically swaps with Chrome Star every day. Choose either logo or any of the 16 centered mascot icons below — mascot switches only fire on real app events.
+            Crystal Emblem is the default. Picking any icon below applies it right away and keeps it fixed — your choice always wins over daily and event changes.
           </p>
+        </div>
+
+        <div className="bento flex items-center justify-between gap-2 p-3" data-testid="icon-picker-auto-row">
+          <div className="min-w-0">
+            <span className="block text-[11px] font-semibold">Auto-switch launcher icon</span>
+            <span className="block text-[9.5px] leading-relaxed text-[var(--muted)]">
+              {auto
+                ? 'On: Crystal and Chrome alternate once a day, and milestone events may switch to a mascot.'
+                : 'Off (default): the icon stays exactly as you picked it until you toggle this on.'}
+            </span>
+          </div>
+          <Toggle checked={auto} onChange={toggleAuto} label="Auto-switch launcher icon" />
         </div>
 
         <div className="grid grid-cols-3 gap-2 min-[380px]:grid-cols-4">
           {LAUNCHER_ICON_VARIANTS.map(v => {
             const active = selected === v.index;
-            const autoToday = v.index === dailyIdx;
+            const autoToday = auto && v.index === dailyIdx;
             return (
               <button
                 key={v.index}
@@ -101,7 +135,7 @@ export function IconPickerModal({ open, onClose }: { open: boolean; onClose: () 
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span className="text-[9.5px] text-[var(--muted)]">
-            Active: {selected === LAUNCHER_BASE_INDEX ? 'Crystal (#0)' : selected === LAUNCHER_CHROME_INDEX ? 'Chrome (#17)' : `#${selected}`} · Command: <code className="font-mono">icon_change</code>
+            Active: {selected === LAUNCHER_BASE_INDEX ? 'Crystal (#0)' : selected === LAUNCHER_CHROME_INDEX ? 'Chrome (#17)' : `#${selected}`} · {auto ? 'Auto-switch on' : 'Fixed'} · Command: <code className="font-mono">icon_change</code>
           </span>
           <Btn small variant="soft" onClick={() => choose(LAUNCHER_BASE_INDEX, 'Crystal')}>
             <RotateCcw size={12} /> Default (Crystal)

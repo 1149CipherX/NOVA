@@ -15,6 +15,9 @@ diff
     report (added/removed/changed entries, duplicates, signature entries and
     hashes for tracked entries).
 
+entry-hash
+    Print size + SHA-256 for the requested entries of one APK as JSON.
+
 The script only uses the Python standard library so it runs on the same
 Windows/JDK toolchain documented in AGENTS.md section 6.
 """
@@ -61,12 +64,12 @@ def parse_replacements(values: list[str]) -> dict[str, bytes]:
     return payload
 
 
-def read_manifest_from_apk(path: Path) -> bytes:
+def read_apk_entry(path: Path, name: str) -> bytes:
     with zipfile.ZipFile(path) as apk:
         try:
-            return apk.read('AndroidManifest.xml')
+            return apk.read(name)
         except KeyError as exc:
-            raise SystemExit(f'{path} has no AndroidManifest.xml entry') from exc
+            raise SystemExit(f'{path} has no {name} entry') from exc
 
 
 def command_repack(args: argparse.Namespace) -> None:
@@ -78,15 +81,39 @@ def command_repack(args: argparse.Namespace) -> None:
             raise SystemExit(f'{label} not found: {path}')
 
     payload = parse_replacements(args.replace)
+    rebuilt_infos: dict[str, zipfile.ZipInfo] = {}
+    from_rebuilt: list[str] = []
+    with zipfile.ZipFile(reference) as ref_check, zipfile.ZipFile(rebuilt) as rb:
+        ref_names = ref_check.namelist()
+        rb_names = rb.namelist()
+        if len(rb_names) != len(set(rb_names)):
+            raise SystemExit('Rebuilt APK contains duplicate entry names; refusing to read.')
+        rb_set = set(rb_names)
+        ref_set = set(ref_names)
+        for name in args.from_rebuilt:
+            if name not in rb_set:
+                raise SystemExit(f'Entry not found in rebuilt APK: {name}')
+            payload[name] = rb.read(name)
+            rebuilt_infos[name] = rb.getinfo(name)
+            from_rebuilt.append(name)
+        for prefix in args.new_from_rebuilt:
+            for name in sorted(rb_set - ref_set):
+                if not name.startswith(prefix):
+                    continue
+                if name in payload:
+                    continue
+                payload[name] = rb.read(name)
+                rebuilt_infos[name] = rb.getinfo(name)
+                from_rebuilt.append(name)
     if args.manifest_from_rebuilt:
-        payload['AndroidManifest.xml'] = read_manifest_from_apk(rebuilt)
+        payload['AndroidManifest.xml'] = read_apk_entry(rebuilt, 'AndroidManifest.xml')
 
     with zipfile.ZipFile(reference) as ref:
         names = ref.namelist()
         if len(names) != len(set(names)):
             raise SystemExit('Reference APK contains duplicate entry names; refusing to repack.')
         existing = set(names)
-        missing = sorted(set(payload) - existing)
+        missing = sorted(set(payload) - existing - set(rebuilt_infos))
         if missing and not args.allow_add:
             raise SystemExit(
                 'Replacement entries are missing from the reference APK '
@@ -109,9 +136,21 @@ def command_repack(args: argparse.Namespace) -> None:
                 out.writestr(info, data)
                 written.append(info.filename)
             for name in sorted(set(payload) - existing):
-                info = zipfile.ZipInfo(name, date_time=time.localtime()[:6])
-                info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = 0o600 << 16
+                src = rebuilt_infos.get(name)
+                if src is not None:
+                    # Preserve the rebuilt APK's ZipInfo (compression, timestamp,
+                    # attributes) for entries copied out of the apktool rebuild.
+                    info = zipfile.ZipInfo(filename=src.filename, date_time=src.date_time)
+                    info.compress_type = src.compress_type
+                    info.external_attr = src.external_attr
+                    info.internal_attr = src.internal_attr
+                    info.create_system = src.create_system
+                    info.comment = src.comment
+                    info.extra = src.extra
+                else:
+                    info = zipfile.ZipInfo(name, date_time=time.localtime()[:6])
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    info.external_attr = 0o600 << 16
                 out.writestr(info, payload[name])
                 written.append(name)
 
@@ -132,6 +171,7 @@ def command_repack(args: argparse.Namespace) -> None:
         'sha256': sha256_bytes(output.read_bytes()),
         'entries': len(names),
         'replaced': sorted(payload),
+        'fromRebuilt': sorted(from_rebuilt),
         'added': sorted(set(payload) - existing),
         'dropped': dropped,
         'meta': meta,
@@ -139,6 +179,18 @@ def command_repack(args: argparse.Namespace) -> None:
         'duplicates': duplicates,
         'testzip': None,
     }
+    print(json.dumps(report, ensure_ascii=False))
+
+
+def command_entry_hash(args: argparse.Namespace) -> None:
+    apk = Path(args.apk)
+    if not apk.is_file():
+        raise SystemExit(f'APK not found: {apk}')
+    report = {'apk': str(apk), 'entries': {}}
+    with zipfile.ZipFile(apk) as archive:
+        names = set(archive.namelist())
+        for name in args.entry:
+            report['entries'][name] = entry_hash(archive.read(name)) if name in names else None
     print(json.dumps(report, ensure_ascii=False))
 
 
@@ -218,6 +270,10 @@ def build_parser() -> argparse.ArgumentParser:
     repack.add_argument('--output', required=True, help='unsigned APK to write')
     repack.add_argument('--replace', action='append', default=[], metavar='ENTRY=PATH',
                         help='replace an entry with the bytes of PATH (repeatable)')
+    repack.add_argument('--from-rebuilt', action='append', default=[], metavar='ENTRY',
+                        help='copy an entry (bytes + ZipInfo) from the rebuilt APK (repeatable)')
+    repack.add_argument('--new-from-rebuilt', action='append', default=[], metavar='PREFIX',
+                        help='copy rebuilt entries starting with PREFIX that are absent from the reference (repeatable)')
     repack.add_argument('--manifest-from-rebuilt', action='store_true',
                         help='take AndroidManifest.xml from the apktool rebuild')
     repack.add_argument('--allow-add', action='store_true',
@@ -230,6 +286,12 @@ def build_parser() -> argparse.ArgumentParser:
     diff.add_argument('--track', action='append', default=[], metavar='ENTRY[,ENTRY]',
                       help='include hashes for these entries (repeatable)')
     diff.set_defaults(func=command_diff)
+
+    entry_hash = sub.add_parser('entry-hash', help='print size + SHA-256 for APK entries')
+    entry_hash.add_argument('--apk', required=True, help='APK to inspect')
+    entry_hash.add_argument('--entry', action='append', default=[], metavar='ENTRY',
+                            help='entry name to hash (repeatable)')
+    entry_hash.set_defaults(func=command_entry_hash)
 
     return parser
 

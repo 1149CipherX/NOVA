@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nova_brief_widget_title">NOVA · DAILY BRIEF</string>
+    <string name="nova_brief_widget_empty_title">Daily Brief</string>
+    <string name="nova_brief_widget_empty_body">Open NOVA to load cached weather, top headlines and your streak.</string>
+    <string name="nova_brief_widget_empty_meta">Tap to open NOVA</string>
+    <string name="nova_brief_widget_label">Nova Daily Brief</string>
+    <string name="nova_brief_widget_description">Cached weather, top headline and study streak at a glance. Tap to open NOVA.</string>
+    <string name="nova_brief_tile_label">Daily Brief</string>
+</resources>

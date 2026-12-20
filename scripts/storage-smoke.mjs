@@ -544,6 +544,7 @@ storage.lsSet('nova_media_placeholders', []);
 // Verify notification schedule, daily logo origin, custom launcher icon, badges & studio name round-trip cleanly
 storage.saveStudioPrefs({ appTitle: 'MYAPP' });
 storage.lsSet('nova_launcher_icon_idx', 17);
+storage.lsSet('nova_launcher_icon_auto', true);
 storage.lsSet('nova_logo_origin_day', '2026-12-19');
 storage.lsSet('nova_new_badges', { cyber: 1766000000000 });
 storage.lsSet('nova_nudge_prefs', { 'streak-guard': { enabled: true, time: '20:45' } });
@@ -555,13 +556,17 @@ if (!extInsp.ok || extInsp.quantitative?.appTitle !== 'MYAPP' || extInsp.quantit
 }
 storage.resetStudioPrefs();
 storage.lsSet('nova_launcher_icon_idx', 0);
+storage.lsSet('nova_launcher_icon_auto', false);
 storage.lsSet('nova_nudge_prefs', {});
 const extRes = await storage.importSecureBackup(extRaw);
-if (!extRes.ok || storage.getStudioPrefs().appTitle !== 'MYAPP' || storage.lsGet('nova_launcher_icon_idx', 0) !== 17 || !storage.lsGet('nova_nudge_prefs', {})['streak-guard']?.enabled) {
+if (!extRes.ok || storage.getStudioPrefs().appTitle !== 'MYAPP' || storage.lsGet('nova_launcher_icon_idx', 0) !== 17 || storage.lsGet('nova_launcher_icon_auto', false) !== true || !storage.lsGet('nova_nudge_prefs', {})['streak-guard']?.enabled) {
   throw new Error('Smart notifications / launcher icon / logo origin / app name failed backup round-trip');
 }
 if (storage.importBackup(signBackup(4, { nova_launcher_icon_idx: 99 })).ok) {
   throw new Error('Out-of-range launcher icon index was accepted');
+}
+if (storage.importBackup(signBackup(4, { nova_launcher_icon_auto: 'yes' })).ok) {
+  throw new Error('Non-boolean launcher icon auto-switch flag was accepted');
 }
 
 console.log(`Storage smoke tests passed (${events.length} change events, including pre-read file limit, durable snapshot verification, Life OS audio & Subject file backup sync, IDB failure recovery, quota-safe restore, backup inspect, media placeholder & notification/icon backup validation, schema v1-v4 migration, and oversized/corrupted rejection).`);

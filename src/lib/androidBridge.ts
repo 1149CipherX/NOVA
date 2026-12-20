@@ -105,6 +105,8 @@ export interface NovaNativeBridge {
   setLauncherIcon?: (index: number) => void;
   /** No-op hook kept so situational icon sync never overrides event-driven icon changes. */
   updateLauncherIcon?: (id: string, label: string) => void;
+  /** Pushes the cached Daily Brief snapshot (weather, top headline, streak) to the home-screen widget + quick-settings tile. */
+  updateDailyBriefWidget?: (snapshotJson: string) => void;
   /** Opens Android's Text-to-speech settings / voice-data installer. */
   openTtsVoiceInstaller?: () => void;
   /** Speaks text through Android's system TextToSpeech engine (downloadable voices). */

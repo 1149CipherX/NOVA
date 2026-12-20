@@ -56,7 +56,7 @@ export const ALL_LS_KEYS = [
   // Activity brain (open/session/battery rhythm), exploration coverage/missions & streak guardian state
   'nova_activity_signals', 'nova_exploration', 'nova_streak_guard',
   // User-centered daily pillar time plan & 7/day notification budget counter
-  'nova_user_plan', 'nova_notif_daily_counts', 'nova_launcher_icon_idx', 'nova_launcher_icon_day', 'nova_logo_origin_day',
+  'nova_user_plan', 'nova_notif_daily_counts', 'nova_launcher_icon_idx', 'nova_launcher_icon_day', 'nova_launcher_icon_auto', 'nova_logo_origin_day',
   // Section "New" badge first-seen/seen registry (expires after 3 days or once opened)
   'nova_new_badges',
 ] as const;
@@ -1120,6 +1120,9 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
   if ('nova_launcher_icon_idx' in data && data.nova_launcher_icon_idx != null) {
     const idx = data.nova_launcher_icon_idx;
     if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 0 || idx > 17) return 'Invalid launcher icon index.';
+  }
+  if ('nova_launcher_icon_auto' in data && data.nova_launcher_icon_auto != null) {
+    if (typeof data.nova_launcher_icon_auto !== 'boolean') return 'Invalid launcher icon auto-switch flag.';
   }
   if ('nova_nudge_gate' in data && data.nova_nudge_gate != null && !isPlainObj(data.nova_nudge_gate)) {
     return 'Invalid notification delivery gate.';

@@ -12,6 +12,7 @@ import { APP_LOCK_SECURITY_NOTE, biometricSupported, disableAppLock, getAppLock,
 import { detectAndroidCapabilities, getNativeBatteryInfo, getNativeDeviceInfo, getNativeNetworkStatus, openExternalUrl } from '@/lib/androidBridge';
 import { PatternPad } from '@/components/AppLockGate';
 import { useDailyLogo } from '@/lib/dailyLogo';
+import { getActiveLauncherIconIdx, isLauncherIconAutoEnabled, launcherIconLabel, setLauncherIconAuto } from '@/lib/launcherIcon';
 import { NovaLoadingScreen } from '@/components/LoadingScreen';
 import { USEFUL_LINKS, VERIFIED_LINKS } from '@/data/knowledge/knowledge';
 import { MODULES, resolvedModeSet } from './registry';
@@ -426,7 +427,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
   const qs = storageQuotaStatus();
   const qLc = secQuery.trim().toLowerCase();
   const SEC_KEYWORDS: Record<Exclude<SettingsCategory, 'all'>, string> = {
-    theme: 'appearance themes dark light font scale high contrast reduce motion haptics academic focus player study',
+    theme: 'appearance themes dark light font scale high contrast reduce motion haptics academic focus player study launcher icon fixed auto-switch',
     modes: 'customize modes collect modules study tools entertainment all filter',
     security: 'app lock barrier privacy pin pattern biometric fingerprint password lock auto hide',
     labs: 'experimental lab swipe wake lock radar battery lite ruler zen dyslexia compact scratchpad sound',
@@ -619,6 +620,39 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                   <Toggle checked={settings.contentMode === 'study'} onChange={v => update({ contentMode: v ? 'study' : 'all', focusMode: v })} label="Academic focus mode" />
                 </div>
               )}
+              {(() => {
+                const auto = isLauncherIconAutoEnabled();
+                const idx = getActiveLauncherIconIdx();
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-2" data-testid="settings-launcher-icon-row">
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-[11.5px] font-semibold">Auto-switch launcher icon</span>
+                      <span className="block text-[9.5px] leading-relaxed text-[var(--muted)]">
+                        {auto
+                          ? 'On: Crystal and Chrome alternate daily and milestone events may swap to a mascot.'
+                          : `Off (default): ${launcherIconLabel(idx)} is fixed until you pick another icon.`}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Btn small variant="soft" onClick={() => window.dispatchEvent(new CustomEvent('nova:open-icon-picker'))}>
+                        Choose icon
+                      </Btn>
+                      <Toggle
+                        checked={auto}
+                        onChange={v => {
+                          const applied = setLauncherIconAuto(v);
+                          toast(v ? 'Launcher icon auto-switch on' : 'Launcher icon auto-switch off', {
+                            body: v
+                              ? `Today's emblem (${launcherIconLabel(applied)}) applied. Turning it off later keeps whatever icon is active.`
+                              : `Current icon (${launcherIconLabel(applied)}) is now fixed until you choose another.`,
+                          });
+                        }}
+                        label="Auto-switch launcher icon"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </Accordion>
         </div>
@@ -916,6 +950,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
               defaultOpen={category === 'about' || Boolean(qLc)}
             >
               <ul className="space-y-1.5 text-[11px] leading-relaxed">
+                <li>• <b>{b('Launcher icon lock & Daily Brief widget (11.50.1011):')}</b> {b('the launcher icon now stays exactly as you picked it until you turn on auto-switch (off by default), and your chosen icon takes priority over daily or event-driven changes; plus a home-screen Daily Brief widget and quick-settings tile show cached weather, the top headline and your study streak — tap either to open NOVA on Home.')}</li>
                 <li>• <b>{b('Daily Brief & offline reading polish (11.50.1010):')}</b> {b('Daily Brief now shows how fresh its cached data is and cycles through multiple cached cities; saved headlines keep a short plain-text excerpt so World News → Saved reads cleanly offline; and stale refresh failures keep the cached copy with a Retry action.')}</li>
                 <li>• <b>{b('Daily Brief & World Desk upgrades (11.50.1009):')}</b> {b('a cached Daily Brief on Home with weather + AQI, top headline and today in history; save headlines for offline reading under World News → Saved; switch °C / °F (auto by country); severe-weather alert pills; featured article thumbnails; and a new What’s-new changelog.')}</li>
                 <li>• <b>{b('Richer live data (11.50.1008):')}</b> {b('hourly and 5-day weather forecasts with Air Quality, eight international news feeds with source filters, Wikipedia Discover today, and NOAA Kp + strongest earthquakes in Live Earth.')}</li>

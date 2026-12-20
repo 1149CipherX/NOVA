@@ -36,10 +36,20 @@ try {
     key: i => Array.from(store.keys())[i] ?? null,
     get length() { return store.size; },
   };
+  const windowListeners = new Map();
   globalThis.window = {
-    dispatchEvent: ev => { dispatched.push(ev); return true; },
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    dispatchEvent: ev => {
+      dispatched.push(ev);
+      for (const fn of windowListeners.get(ev.type) ?? []) {
+        try { fn(ev); } catch { /* listener errors are not fatal in tests */ }
+      }
+      return true;
+    },
+    addEventListener: (type, fn) => {
+      if (!windowListeners.has(type)) windowListeners.set(type, new Set());
+      windowListeners.get(type).add(fn);
+    },
+    removeEventListener: (type, fn) => { windowListeners.get(type)?.delete(fn); },
     location: { hash: '#home', pathname: '/' },
   };
   globalThis.document = {
@@ -276,15 +286,51 @@ try {
   api.lsSet(api.LAUNCHER_ICON_KEY, 0);
   api.lsSet(api.LAUNCHER_ICON_DAY_KEY, api.dayKeyFromIndex(api.localDayIndex(new Date())));
   assert.equal(api.syncLauncherIconOnBoot(), 0);
-  assert.deepEqual(nativeCalls, [], 'Startup sync with Crystal logo (0) must not invoke native wrap');
+  assert.deepEqual(nativeCalls, [0], 'Locked boot with Crystal logo (0) reconciles native alias 0');
   api.setLauncherIconFromEvent(7);
   assert.equal(api.getActiveLauncherIconIdx(), 7);
-  assert.deepEqual(nativeCalls, [7]);
+  assert.deepEqual(nativeCalls, [0, 7]);
   assert.equal(api.syncLauncherIconOnBoot(), 7, 'Startup sync must preserve chosen icon without rotating');
-  assert.deepEqual(nativeCalls, [7, 7]);
+  assert.deepEqual(nativeCalls, [0, 7, 7]);
   api.setLauncherIconFromEvent(17);
   assert.equal(api.getActiveLauncherIconIdx(), 17);
-  assert.deepEqual(nativeCalls, [7, 7], 'Chrome emblem (17) must not wrap onto native 1..16 emoji alias');
+  assert.deepEqual(nativeCalls, [0, 7, 7, 17], 'Chrome emblem (17) must apply natively as index 17 (never wrap to an emoji alias)');
+
+  // Launcher-icon stability: auto-switching is opt-in (off by default), an explicit
+  // pick locks it off, and automatic boot/event changes only run while auto is on.
+  const stopIconEvents = api.registerLauncherIconEvents();
+  api.lsSet(api.LAUNCHER_ICON_AUTO_KEY, false);
+  const tomorrow = new Date(Date.now() + 36 * 60 * 60 * 1000);
+  const day1 = new Date('2026-12-21T09:00:00Z');
+  const day2 = new Date('2026-12-22T09:00:00Z');
+  api.setLauncherIconFromEvent(7);
+  nativeCalls.length = 0;
+  assert.equal(api.isLauncherIconAutoEnabled(), false, 'Auto-switch must default to off');
+  assert.equal(api.syncLauncherIconOnBoot(tomorrow), 7, 'Locked icon must stay fixed across days');
+  assert.deepEqual(nativeCalls, [7], 'Locked boot only re-applies the stored icon');
+  window.dispatchEvent(new CustomEvent('nova:mascot-event', { detail: { emotion: 'playful', source: 'settings', milestone: true } }));
+  assert.equal(api.getActiveLauncherIconIdx(), 7, 'Milestone events must not change a fixed icon');
+  api.chooseLauncherIcon(17);
+  nativeCalls.length = 0;
+  assert.equal(api.syncLauncherIconOnBoot(tomorrow), 17, 'Explicit Chrome pick must remain fixed across days');
+  assert.deepEqual(nativeCalls, [17], 'Explicit pick is re-applied on boot and never overridden');
+  // Enabling auto applies today's daily emblem and allows automatic changes again.
+  const autoDay = api.dayKeyFromIndex(api.localDayIndex(day1));
+  assert.equal(typeof autoDay, 'string');
+  window.dispatchEvent(new CustomEvent('nova:mascot-event', { detail: { emotion: 'playful', source: 'settings', milestone: true } }));
+  assert.equal(api.getActiveLauncherIconIdx(), 17, 'Milestone events stay ignored while auto is off even after explicit pick');
+  const enabledIdx = api.setLauncherIconAuto(true, day1);
+  assert.equal(api.isLauncherIconAutoEnabled(), true, 'setLauncherIconAuto(true) must enable auto-switching');
+  assert.equal(enabledIdx, api.getDailyLauncherIndex(day1), 'Enabling auto applies the daily emblem');
+  assert.equal(api.syncLauncherIconOnBoot(day2), api.getDailyLauncherIndex(day2), 'With auto on, emblem alternates on a new day');
+  window.dispatchEvent(new CustomEvent('nova:mascot-event', { detail: { emotion: 'playful', source: 'settings', milestone: true } }));
+  assert.equal(api.getActiveLauncherIconIdx(), api.launcherIconIndexForEmotion('playful'), 'With auto on, milestone events may switch to a mascot');
+  api.chooseLauncherIcon(4);
+  assert.equal(api.isLauncherIconAutoEnabled(), false, 'An explicit pick must switch auto-switching off (user choice wins)');
+  assert.equal(api.getActiveLauncherIconIdx(), 4);
+  window.dispatchEvent(new CustomEvent('nova:mascot-event', { detail: { emotion: 'playful', source: 'settings', milestone: true } }));
+  assert.equal(api.getActiveLauncherIconIdx(), 4, 'Milestone events stay ignored after an explicit pick locked the icon');
+  stopIconEvents();
 
   const t0 = new Date('2026-12-18T10:00:00Z');
   api.resetActivitySignals();

@@ -141,6 +141,16 @@ export function Shell({
     return () => window.removeEventListener('scroll', onScroll);
   }, [current, routeKey]);
 
+  // Settings → Appearance can open the same launcher icon picker as `icon_change`.
+  useEffect(() => {
+    const openPicker = () => {
+      setPaletteOpen(false);
+      setIconPickerOpen(true);
+    };
+    window.addEventListener('nova:open-icon-picker', openPicker);
+    return () => window.removeEventListener('nova:open-icon-picker', openPicker);
+  }, []);
+
   const onTouchStartSwipe = (e: TouchEvent<HTMLElement>) => {
     if (settings.experimental?.swipeNav === false || e.touches.length !== 1) {
       touchStartRef.current = null;

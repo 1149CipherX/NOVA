@@ -17,6 +17,7 @@ import {
 } from '@/lib/online';
 import { timeAgo } from '@/lib/utils';
 import { useBrand } from '@/lib/brand';
+import { syncDailyBriefWidget } from '@/lib/briefWidget';
 
 function shortDate(value?: string): string {
   if (!value) return '';
@@ -92,6 +93,12 @@ export default function DailyBrief({ onNavigate }: Pick<ModuleProps, 'onNavigate
   useEffect(() => {
     if (weather.length > 0 && cityIndex >= weather.length) setCityIndex(0);
   }, [weather.length, cityIndex]);
+
+  // Keep the home-screen widget + quick-settings tile in step with the cached
+  // Daily Brief data (weather, top headline, study streak). Web previews no-op.
+  useEffect(() => {
+    try { syncDailyBriefWidget(); } catch { /* widget sync optional */ }
+  }, [weather, news, newsUpdated, savedNews, unitPref, unit, headline]);
 
   useEffect(() => {
     if (!online) return;
