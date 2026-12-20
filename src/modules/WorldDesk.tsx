@@ -1,6 +1,6 @@
-import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, ExternalLink, Globe2, History, Newspaper, RefreshCw, Search, Sparkles, Sun, Trash2, Wind, BookOpen, Navigation, ArrowUpRight, X } from 'lucide-react';
+import { CalendarDays, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, Droplets, ExternalLink, Gauge, Globe2, History, Newspaper, RefreshCw, Search, Sparkles, Sun, Trash2, Wind, BookOpen, Navigation, ArrowUpRight, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { bootWorldDesk, fetchCityWeather, fetchWorldHeadlines, refreshWeather, requestGpsWeather, type LiveWeather, type WorldHeadline, WIKI_LANGS, wikiArticle, wikiRandomTitle, wikiSearch, type WikiArticle, type WikiHit } from '@/lib/online';
+import { bootWorldDesk, fetchCityWeather, fetchWikiDiscovery, fetchWorldHeadlines, getWikiDiscoveryCache, refreshWeather, requestGpsWeather, type LiveWeather, type WikiDiscovery, type WorldHeadline, WIKI_LANGS, wikiArticle, wikiRandomTitle, wikiSearch, type WikiArticle, type WikiHit } from '@/lib/online';
 import { openExternalUrl } from '@/lib/androidBridge';
 import { trackInterestSignal } from '@/lib/interestEngine';
 import { useOnlineStatus } from '@/lib/netClient';
@@ -20,6 +20,26 @@ function weatherView(code: number): { label: string; Icon: typeof Sun } {
   if ([71, 73, 75, 77, 85, 86].includes(code)) return { label: 'Snow', Icon: CloudSnow };
   if ([95, 96, 99].includes(code)) return { label: 'Thunderstorm', Icon: CloudLightning };
   return { label: 'Current conditions', Icon: Cloud };
+}
+
+function hourLabel(time: string): string {
+  const m = /T(\d{2}):(\d{2})/.exec(time);
+  if (!m) return time;
+  const h24 = Number(m[1]);
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  return `${h24 % 12 || 12}${ampm === 'PM' ? 'p' : 'a'}`;
+}
+
+function dayLabel(dateStr: string, index: number): string {
+  if (index === 0) return 'Today';
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
+  if (!m) return dateStr;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.toLocaleDateString(undefined, { weekday: 'short' });
+}
+
+function aqiTone(aqi: number): 'ok' | 'warn' | 'bad' {
+  return aqi <= 50 ? 'ok' : aqi <= 150 ? 'warn' : 'bad';
 }
 
 function dateLabel(value?: string): string {
@@ -47,9 +67,12 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
   const [cityBusy, setCityBusy] = useState(false);
   const [gpsBusy, setGpsBusy] = useState(false);
   const [weatherRefreshId, setWeatherRefreshId] = useState('');
+  const [hourlyId, setHourlyId] = useState('');
   const [newsBusy, setNewsBusy] = useState(false);
-  const [weatherError, setWeatherError] = useState('');
   const [newsError, setNewsError] = useState('');
+  const [newsQuery, setNewsQuery] = useState('');
+  const [newsCountry, setNewsCountry] = useState('all');
+  const [weatherError, setWeatherError] = useState('');
   const [wikiLang, setWikiLang] = useState('en');
   const [wikiQuery, setWikiQuery] = useState('');
   const [wikiBusy, setWikiBusy] = useState(false);
@@ -57,12 +80,32 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
   const [wikiHits, setWikiHits] = useState<WikiHit[]>([]);
   const [wikiPage, setWikiPage] = useState<WikiArticle | null>(null);
   const [wikiHistory, setWikiHistory] = useState<WikiHistoryEntry[]>(() => getWikiHistory());
+  const [discovery, setDiscovery] = useState<WikiDiscovery | null>(() => getWikiDiscoveryCache());
+  const [discoveryBusy, setDiscoveryBusy] = useState(false);
   useEffect(() => {
-    if (online && (!weather.length || !news.length)) {
-      void bootWorldDesk(false);
-    }
+    if (!online) return;
+    const stamps = [
+      ...weather.map(w => Date.parse(w.observedAt) || 0),
+      Date.parse(newsUpdated) || 0,
+    ];
+    const newest = Math.max(0, ...stamps);
+    const missing = !weather.length || !news.length;
+    const stale = !missing && Date.now() - newest > 45 * 60_000;
+    if (missing || stale) void bootWorldDesk(stale && !missing);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [online]);
+  useEffect(() => {
+    if (tab !== 'wiki' || !online) return;
+    const cached = getWikiDiscoveryCache();
+    if (cached) { setDiscovery(cached); return; }
+    const ctrl = new AbortController();
+    setDiscoveryBusy(true);
+    fetchWikiDiscovery(ctrl.signal)
+      .then(d => setDiscovery(d))
+      .catch(() => undefined)
+      .finally(() => setDiscoveryBusy(false));
+    return () => ctrl.abort();
+  }, [tab, online]);
   const wikiSuggestions = useMemo(() => computeWikiSuggestions(8), [wikiHistory]);
   const wikiTypeahead = useMemo(
     () => (wikiQuery.trim().length >= 1 ? filterWikiTypeahead(wikiQuery, wikiHistory, wikiSuggestions) : []),
@@ -137,6 +180,24 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
       setWikiBusy(false);
     }
   };
+  const openDiscovery = (title: string) => {
+    setWikiLang('en');
+    void openWiki(title, 'en');
+  };
+
+  const newsCountries = useMemo(
+    () => Array.from(new Set(news.map(item => item.country || 'International'))).slice(0, 8),
+    [news],
+  );
+  const visibleNews = useMemo(() => {
+    const needle = newsQuery.trim().toLowerCase();
+    return news.filter(item => {
+      if (newsCountry !== 'all' && (item.country || 'International') !== newsCountry) return false;
+      if (!needle) return true;
+      return `${item.title} ${item.source} ${item.country ?? ''}`.toLowerCase().includes(needle);
+    });
+  }, [news, newsCountry, newsQuery]);
+  const focusPlace = weather.find(w => w.id === hourlyId) ?? weather[0];
 
   return (
     <ModuleShell title="World Desk" sub="Weather · international headlines · Wikipedia" onBack={onBack} icon={<Globe2 size={17} />}>
@@ -185,12 +246,91 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
                   <div className="mt-2 flex items-center justify-between gap-1 text-[8.5px] text-[var(--muted)]"><span className="flex items-center gap-1"><Cloud size={10} />{place.humidity}%</span><span className="flex items-center gap-1"><Wind size={10} />{Math.round(place.windKph)} km/h</span></div>
                   {(place.highC !== undefined || place.lowC !== undefined || place.rainChance !== undefined) && <p className="mt-2 text-[8.5px] text-[var(--muted)]">Today {place.highC !== undefined ? `↑${Math.round(place.highC)}°` : ''}{place.lowC !== undefined ? ` ↓${Math.round(place.lowC)}°` : ''}{place.rainChance !== undefined ? ` · Rain ${place.rainChance}%` : ''}</p>}
                   {(place.sunrise || place.sunset) && <p className="mt-1 text-[8px] text-[var(--muted)]">{place.sunrise ? `Sunrise ${dateLabel(place.sunrise)}` : ''}{place.sunrise && place.sunset ? ' · ' : ''}{place.sunset ? `Sunset ${dateLabel(place.sunset)}` : ''}</p>}
+                  {(place.air?.aqi !== undefined || place.gustKph !== undefined || place.pressure !== undefined) && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1 text-[8px] text-[var(--muted)]">
+                      {place.air?.aqi !== undefined && <Chip tone={aqiTone(place.air.aqi)}>AQI {place.air.aqi}</Chip>}
+                      {place.gustKph !== undefined && <span>Gust {Math.round(place.gustKph)} km/h</span>}
+                      {place.pressure !== undefined && <span>{Math.round(place.pressure)} hPa</span>}
+                    </div>
+                  )}
+                  {place.daily && place.daily.length > 1 && (
+                    <div className="mt-2 grid grid-cols-4 gap-1 border-t border-white/[.06] pt-1.5 text-center text-[8px] text-[var(--muted)]">
+                      {place.daily.slice(1, 5).map((d, di) => (
+                        <div key={d.date} className="min-w-0">
+                          <p className="truncate">{dayLabel(d.date, di + 1)}</p>
+                          <p className="truncate font-semibold text-[var(--ink)] tabular">{Math.round(d.high)}° <span className="font-normal text-[var(--muted)]">{Math.round(d.low)}°</span></p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <p className="mt-1.5 truncate text-[8px] text-[var(--muted)]">Updated {dateLabel(place.observedAt)}{place.isGps ? ' · location not saved' : ''}</p>
                 </article>;
               })}
             </div>
           )}
         </Section>
+        {focusPlace && weather.length > 1 && (
+          <div className="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto">
+            {weather.slice(0, 8).map(place => (
+              <button
+                key={place.id}
+                type="button"
+                onClick={() => setHourlyId(place.id)}
+                className={focusPlace.id === place.id ? 'grad min-h-7 shrink-0 rounded-full px-2.5 text-[9px] font-bold text-white' : 'min-h-7 shrink-0 rounded-full border border-white/10 px-2.5 text-[9px] text-[var(--muted)]'}
+              >{place.city}</button>
+            ))}
+          </div>
+        )}
+        {focusPlace?.hourly && focusPlace.hourly.length > 0 && (
+          <Section title={`Next 12 hours · ${focusPlace.city}`}>
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1" aria-label={`Hourly forecast for ${focusPlace.city}`}>
+              {focusPlace.hourly.map(h => {
+                const { Icon } = weatherView(h.code);
+                return (
+                  <div key={h.time} className="bento min-w-[58px] shrink-0 p-2 text-center">
+                    <p className="text-[8px] text-[var(--muted)]">{hourLabel(h.time)}</p>
+                    <Icon size={14} className="mx-auto my-1 text-[var(--accent-2)]" />
+                    <p className="text-[12px] font-bold tabular">{Math.round(h.temp)}°</p>
+                    <p className="flex items-center justify-center gap-0.5 text-[8px] text-[var(--muted)]"><Droplets size={8} />{h.rain}%</p>
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+        )}
+        {focusPlace?.daily && focusPlace.daily.length > 0 && (
+          <Section title={`5-day outlook · ${focusPlace.city}`} right={<span className="flex items-center gap-1 text-[8.5px] text-[var(--muted)]"><CalendarDays size={10} /> Open-Meteo</span>}>
+            <div className="bento divide-y divide-white/[.05]">
+              {focusPlace.daily.slice(0, 5).map((d, i) => {
+                const { label, Icon } = weatherView(d.code);
+                return (
+                  <div key={d.date} className="flex items-center gap-2 px-3 py-2 text-[10px]">
+                    <span className="w-9 shrink-0 text-[var(--muted)]">{dayLabel(d.date, i)}</span>
+                    <Icon size={13} className="shrink-0 text-[var(--accent-2)]" />
+                    <span className="min-w-0 flex-1 truncate">{label}</span>
+                    <span className="flex w-9 shrink-0 items-center justify-end gap-0.5 text-[8.5px] text-[var(--muted)]"><Droplets size={8} />{d.rain}%</span>
+                    <span className="w-16 shrink-0 text-right font-semibold tabular"><span className="text-[var(--muted)]">{Math.round(d.low)}°</span> / {Math.round(d.high)}°</span>
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+        )}
+        {focusPlace?.air?.aqi !== undefined && (
+          <Section title={`Air quality · ${focusPlace.city}`} right={<Chip tone={aqiTone(focusPlace.air.aqi)}>{focusPlace.air.category ?? `AQI ${focusPlace.air.aqi}`}</Chip>}>
+            <div className="bento flex items-center gap-3 p-3">
+              <div className="grad grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white"><Gauge size={18} /></div>
+              <div className="min-w-0">
+                <p className="text-[18px] font-bold leading-none tabular">{focusPlace.air.aqi}<span className="ml-1 text-[9px] font-medium text-[var(--muted)]">US AQI</span></p>
+                <p className="mt-1 text-[8.5px] text-[var(--muted)]">
+                  {focusPlace.air.pm25 !== undefined ? `PM2.5 ${focusPlace.air.pm25} µg/m³` : ''}
+                  {focusPlace.air.pm10 !== undefined ? ` · PM10 ${focusPlace.air.pm10} µg/m³` : ''}
+                  {focusPlace.air.ozone !== undefined ? ` · O₃ ${focusPlace.air.ozone} µg/m³` : ''}
+                </p>
+              </div>
+            </div>
+          </Section>
+        )}
         <p className="text-[9px] leading-relaxed text-[var(--muted)]">Conditions provided by Open-Meteo. GPS coordinates are sent only to retrieve your local forecast and are not stored by {b('NOVA')}. Weather may be delayed or unavailable offline.</p>
       </>}
 
@@ -200,7 +340,20 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
           <div className="min-w-0 flex-1"><p className="text-[13px] font-bold">International brief</p><p className="text-[10px] leading-relaxed text-[var(--muted)]">English-language updates from international publishers and Google News World.</p></div>
           <Btn small disabled={newsBusy} onClick={() => void refreshNews()}><RefreshCw size={12} className={newsBusy ? 'spin' : ''} />Refresh</Btn>
         </div>
-        {newsUpdated && <p className="mb-2 text-right text-[8.5px] text-[var(--muted)]">Updated {dateLabel(newsUpdated)} · BBC · DW · Google News / Wikimedia</p>}
+        {news.length > 0 && (
+          <div className="mb-2 space-y-1.5">
+            <input className="field" value={newsQuery} onChange={e => setNewsQuery(e.target.value)} placeholder="Search headlines or sources…" aria-label="Search headlines" />
+            {newsCountries.length > 0 && (
+              <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+                <button type="button" onClick={() => setNewsCountry('all')} className={newsCountry === 'all' ? 'grad min-h-7 shrink-0 rounded-full px-2.5 text-[9px] font-bold text-white' : 'min-h-7 shrink-0 rounded-full border border-white/10 px-2.5 text-[9px] text-[var(--muted)]'}>All sources</button>
+                {newsCountries.map(c => (
+                  <button key={c} type="button" onClick={() => setNewsCountry(newsCountry === c ? 'all' : c)} className={newsCountry === c ? 'grad min-h-7 shrink-0 rounded-full px-2.5 text-[9px] font-bold text-white' : 'min-h-7 shrink-0 rounded-full border border-white/10 px-2.5 text-[9px] text-[var(--muted)]'}>{c}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {newsUpdated && <p className="mb-2 text-right text-[8.5px] text-[var(--muted)]">Updated {dateLabel(newsUpdated)} · BBC · DW · Al Jazeera · Guardian · NPR · France 24 · Dawn · Google News / Wikimedia</p>}
         {newsBusy && (
           <p className="bento mb-2 flex items-center gap-2 px-3 py-2 text-[10.5px] text-[var(--muted)]">
             <RefreshCw size={12} className="spin text-[var(--accent-2)]" />
@@ -218,9 +371,14 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
             ]}
           />
         )}
-        {news.length === 0 ? <Empty icon={<Newspaper size={20} />} title={newsBusy ? 'Loading world headlines…' : 'No headlines available'} body="Headlines refresh when the app opens. A connection is needed to fetch current reporting." action={!newsBusy ? <Btn small onClick={() => void refreshNews()}>Try now</Btn> : undefined} /> : (
+        {newsError && news.length > 0 && (
+          <p className="mb-2 text-[9px] text-[var(--muted)]">Showing saved headlines from {dateLabel(newsUpdated)} while the live feeds are unreachable.</p>
+        )}
+        {news.length === 0 ? <Empty icon={<Newspaper size={20} />} title={newsBusy ? 'Loading world headlines…' : 'No headlines available'} body="Headlines refresh when the app opens. A connection is needed to fetch current reporting." action={!newsBusy ? <Btn small onClick={() => void refreshNews()}>Try now</Btn> : undefined} /> : visibleNews.length === 0 ? (
+          <Empty icon={<Newspaper size={20} />} title="No headlines match this filter" body="Try another source or clear the search text." action={<Btn small onClick={() => { setNewsQuery(''); setNewsCountry('all'); }}>Clear filters</Btn>} />
+        ) : (
           <div className="space-y-1.5">
-            {news.slice(0, 24).map((item, i) => <a key={`${item.url}-${i}`} href={item.url} target="_blank" rel="noreferrer noopener" onClick={e => { e.preventDefault(); void openExternalUrl(item.url); }} className="bento bento-tile block p-3">
+            {visibleNews.slice(0, 32).map((item, i) => <a key={`${item.url}-${i}`} href={item.url} target="_blank" rel="noreferrer noopener" onClick={e => { e.preventDefault(); void openExternalUrl(item.url); }} className="bento bento-tile block p-3">
               <div className="mb-1.5 flex items-center gap-1.5"><Chip tone="accent">{item.country || 'International'}</Chip><span className="truncate text-[9px] text-[var(--muted)]">{item.source}</span><ArrowUpRight size={12} className="ml-auto shrink-0 text-[var(--accent-2)]" /></div>
               <p className="text-[11.5px] font-semibold leading-snug">{item.title}</p>
               {item.publishedAt && <p className="mt-1 text-[8.5px] text-[var(--muted)]">{dateLabel(item.publishedAt)}</p>}
@@ -280,6 +438,33 @@ export default function WorldDesk({ onBack, onNavigate }: ModuleProps) {
               { label: 'Search All App', onClick: () => onNavigate('more') },
             ]}
           />
+        )}
+        {!wikiPage && !wikiBusy && wikiHits.length === 0 && wikiQuery.trim().length < 2 && (discovery?.featured || (discovery?.onThisDay.length ?? 0) > 0) && (
+          <Section title="Discover today · Wikipedia" right={<span className="text-[8px] text-[var(--muted)]">{discoveryBusy ? 'Updating…' : 'Live feed'}</span>}>
+            {discovery?.featured && (
+              <button type="button" onClick={() => openDiscovery(discovery.featured!.title)} className="bento bento-tile mb-2 block w-full p-3 text-left">
+                <span className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[.07em] text-[var(--accent-2)]"><Sparkles size={11} /> Featured article</span>
+                <span className="mt-1 block text-[13.5px] font-bold">{discovery.featured.title}</span>
+                {discovery.featured.description && <span className="mt-0.5 block text-[9px] text-[var(--muted)]">{discovery.featured.description}</span>}
+                <span className="mt-1.5 block line-clamp-3 text-[9.5px] leading-relaxed text-[var(--muted)]">{discovery.featured.extract}</span>
+              </button>
+            )}
+            {(discovery?.onThisDay.length ?? 0) > 0 && (
+              <div className="bento divide-y divide-white/[.05]">
+                {discovery!.onThisDay.slice(0, 4).map((ev, i) => ev.title ? (
+                  <button key={`${ev.year ?? 'y'}-${i}`} type="button" onClick={() => openDiscovery(ev.title!)} className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-white/[.03]">
+                    <span className="w-9 shrink-0 text-[9px] font-bold text-[var(--accent-2)] tabular">{ev.year ?? '•'}</span>
+                    <span className="min-w-0 text-[9.5px] leading-snug">{ev.text}</span>
+                  </button>
+                ) : (
+                  <div key={`${ev.year ?? 'y'}-${i}`} className="flex items-start gap-2 px-3 py-2">
+                    <span className="w-9 shrink-0 text-[9px] font-bold text-[var(--accent-2)] tabular">{ev.year ?? '•'}</span>
+                    <span className="min-w-0 text-[9.5px] leading-snug">{ev.text}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Section>
         )}
         {wikiPage ? <article className="bento p-3.5" dir={wikiLang === 'ur' ? 'rtl' : 'ltr'}>
           <button onClick={() => setWikiPage(null)} className="mb-2 text-[9.5px] font-semibold text-[var(--accent-2)]">← Back to results</button>

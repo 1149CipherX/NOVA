@@ -13,6 +13,20 @@ const html = readFileSync('dist/index.html');
   assert.match(htmlText, /<link rel="icon" type="image\/png" href="data:image\/png;base64,[A-Za-z0-9+/=]{100,}" \/>/, 'NOVA emblem PNG favicon missing from single-file index.html');
   assert.match(htmlText, /<link rel="apple-touch-icon" href="data:image\/png;base64,[A-Za-z0-9+/=]{100,}" \/>/, 'NOVA apple-touch-icon missing from single-file index.html');
   assert.match(htmlText, /<div class="mark"><img src="data:image\/webp;base64,[A-Za-z0-9+/=]{100,}" alt="NOVA Emblem Logo" \/><\/div>/, 'NOVA logo boot splash mark missing from index.html');
+  for (const marker of [
+    'air-quality-api.open-meteo.com', // Weather air quality (AQI/PM2.5)
+    'Next 12 hours', // Hourly forecast strip
+    '5-day outlook', // Multi-day outlook
+    'noaa-planetary-k-index', // Live Earth NOAA Kp
+    'Geomagnetic Kp',
+    'Strongest quakes',
+    'onthisday/events', // Wikipedia Discover today
+    'Discover today',
+    'France 24 World', // Expanded headline feeds
+    'Al Jazeera',
+  ]) {
+    assert.ok(htmlText.includes(marker), `Online-data enhancement marker missing from built bundle: ${marker}`);
+  }
 }
 const server = http.createServer((_req, res) => {
   res.setHeader('content-type', 'text/html; charset=utf-8');
@@ -1143,6 +1157,7 @@ try {
   const allLsBlock = /export const ALL_LS_KEYS = \[([\s\S]*?)\] as const;/.exec(storageSrc)?.[1] ?? '';
   assert.ok(allLsBlock.includes("'nova_launcher_icon_idx'"), 'nova_launcher_icon_idx must be registered in ALL_LS_KEYS');
   assert.ok(allLsBlock.includes("'nova_new_badges'"), 'nova_new_badges must be registered in ALL_LS_KEYS');
+  assert.ok(allLsBlock.includes("'nova_wiki_today'"), 'nova_wiki_today must be registered in ALL_LS_KEYS');
   assert.match(storageSrc, /appTitle:\s*'Nova'/, 'Default app title must be Nova');
   assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '11.50.0', 'package.json version must remain 11.50.0');
 

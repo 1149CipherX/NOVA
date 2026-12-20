@@ -18,6 +18,7 @@ export type NetProviderId =
   | 'rss2json-news'
   | 'usgs-quakes'
   | 'wheretheiss'
+  | 'noaa-swpc'
   | 'ipify'
   | 'cloudflare-doh'
   | 'lan-http-probe'
@@ -43,16 +44,16 @@ export const NET_PROVIDERS: Record<NetProviderId, NetProviderMeta> = {
   },
   'open-meteo': {
     id: 'open-meteo',
-    label: 'Open-Meteo Weather & Geocoding',
-    host: 'api.open-meteo.com / geocoding-api.open-meteo.com',
+    label: 'Open-Meteo Weather, Air Quality & Geocoding',
+    host: 'api.open-meteo.com / air-quality-api.open-meteo.com / geocoding-api.open-meteo.com',
     dataSent: brandText('City query or temporary GPS latitude/longitude (not stored remotely by NOVA).'),
-    purpose: 'Current weather & daily high/low forecast in World Desk.',
+    purpose: 'Current conditions, next-12-hour & 5-day forecast, air quality (AQI/PM2.5) and city lookup in World Desk.',
   },
   'rss2json-news': {
     id: 'rss2json-news',
     label: 'RSS2JSON News Bridge',
     host: 'api.rss2json.com',
-    dataSent: 'Public RSS feed URLs (Google News World, DW, BBC World).',
+    dataSent: 'Public RSS feed URLs (Google News World, BBC, DW, Al Jazeera, Guardian, NPR, France 24, Dawn).',
     purpose: 'Aggregated world headlines inside World Desk.',
   },
   'usgs-quakes': {
@@ -68,6 +69,13 @@ export const NET_PROVIDERS: Record<NetProviderId, NetProviderMeta> = {
     host: 'api.wheretheiss.at',
     dataSent: 'Standard HTTP GET for satellite 25544 only (no personal data sent).',
     purpose: 'Current International Space Station position & velocity in Live Earth.',
+  },
+  'noaa-swpc': {
+    id: 'noaa-swpc',
+    label: 'NOAA Space Weather Prediction Center',
+    host: 'services.swpc.noaa.gov',
+    dataSent: 'Standard HTTP GET for the public planetary K-index feed (no personal data sent).',
+    purpose: 'Live geomagnetic Kp index & storm level in Live Earth.',
   },
   ipify: {
     id: 'ipify',

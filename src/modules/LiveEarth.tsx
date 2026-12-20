@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chip, Btn, Modal, ModuleShell, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
 import { EARTH_EXTRA, EARTH_NOTES } from '@/data/expansions/earthExtra';
-import { NET_PROVIDERS, netJson, useOnlineStatus } from '@/lib/netClient';
+import { NET_PROVIDERS, useOnlineStatus } from '@/lib/netClient';
+import { fetchLiveEarth, type LiveEarthCache } from '@/lib/online';
 import { getBatterySaverStatus } from '@/lib/reminders';
 import { fmtNum, toast } from '@/lib/utils';
 
@@ -29,6 +30,13 @@ const fmtRate = (r: number) =>
       : r * 60 >= 1 ? `${fmtNum(r * 60)} / minute`
         : r * 3600 >= 1 ? `${fmtNum(r * 3600)} / hour`
           : `${fmtNum(r * 86400)} / day`;
+const quakeAgo = (ms: number): string => {
+  if (!ms) return '';
+  const diff = Math.max(0, Date.now() - ms);
+  const h = Math.floor(diff / 3600000);
+  const m = Math.floor((diff % 3600000) / 60000);
+  return h ? `${h}h ${m}m ago` : `${m}m ago`;
+};
 
 export function LiveEarth({ onBack }: ModuleProps) {
   const [domain, setDomain] = useState(0);
@@ -49,12 +57,7 @@ export function LiveEarth({ onBack }: ModuleProps) {
   const [saverActive, setSaverActive] = useState(() => getBatterySaverStatus().active);
   const online = useOnlineStatus();
   const earthAbortRef = useRef<AbortController | null>(null);
-  const [liveData, setLiveData] = useState<{
-    fetchedAt: string;
-    quakeCount24h?: number;
-    topQuake?: { mag: number; place: string };
-    iss?: { lat: number; lon: number; altKm: number; velKmh: number; visibility: string };
-  } | null>(() => {
+  const [liveData, setLiveData] = useState<LiveEarthCache | null>(() => {
     try {
       const raw = localStorage.getItem('nova_live_earth_cache');
       return raw ? JSON.parse(raw) : null;
@@ -92,7 +95,8 @@ export function LiveEarth({ onBack }: ModuleProps) {
       if (d) setLiveData(d);
     };
     window.addEventListener('nova:live-earth', onBootFeed);
-    if (online && !liveData) {
+    const age = liveData?.fetchedIso ? Date.now() - Date.parse(liveData.fetchedIso) : Infinity;
+    if (online && (!liveData || age > 30 * 60_000)) {
       void fetchLiveFeeds();
     }
     return () => window.removeEventListener('nova:live-earth', onBootFeed);
@@ -106,49 +110,15 @@ export function LiveEarth({ onBack }: ModuleProps) {
     setLiveLoading(true);
     setLiveError('');
     try {
-      const [quakeRes, issRes] = await Promise.all([
-        netJson<{ features?: { properties?: { mag?: number; place?: string } }[] }>({
-          providerId: 'usgs-quakes',
-          url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson',
-          timeoutMs: 7000,
-          signal: ctrl.signal,
-        }),
-        netJson<{ latitude?: number; longitude?: number; altitude?: number; velocity?: number; visibility?: string }>({
-          providerId: 'wheretheiss',
-          url: 'https://api.wheretheiss.at/v1/satellites/25544',
-          timeoutMs: 7000,
-          signal: ctrl.signal,
-        }),
-      ]);
-      const next: NonNullable<typeof liveData> = { fetchedAt: new Date().toLocaleTimeString() };
-      if (quakeRes.ok && Array.isArray(quakeRes.data?.features)) {
-        const feats = quakeRes.data.features;
-        next.quakeCount24h = feats.length;
-        const strongest = feats.reduce<{ mag: number; place: string } | undefined>((best, f) => {
-          const m = f.properties?.mag ?? 0;
-          if (!best || m > best.mag) return { mag: m, place: f.properties?.place ?? 'Unknown region' };
-          return best;
-        }, undefined);
-        if (strongest) next.topQuake = strongest;
-      }
-      if (issRes.ok && typeof issRes.data?.latitude === 'number' && Number.isFinite(issRes.data.latitude)) {
-        next.iss = {
-          lat: Number(issRes.data.latitude.toFixed(2)),
-          lon: Number((issRes.data.longitude ?? 0).toFixed(2)),
-          altKm: Math.round(Number(issRes.data.altitude ?? 418)),
-          velKmh: Math.round(Number(issRes.data.velocity ?? 27600)),
-          visibility: String(issRes.data.visibility ?? 'unknown'),
-        };
-      }
-      if (next.quakeCount24h === undefined && !next.iss) {
-        const msg = (!quakeRes.ok && quakeRes.error.message) || (!issRes.ok && issRes.error.message) || 'Could not reach live feeds.';
-        throw new Error(msg);
-      }
+      const next = await fetchLiveEarth(ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      try { localStorage.setItem('nova_live_earth_cache', JSON.stringify(next)); } catch { /* storage full */ }
       setLiveData(next);
     } catch (e) {
+      if (ctrl.signal.aborted) return;
       setLiveError(e instanceof Error ? e.message : 'Unable to fetch live telemetry.');
     } finally {
-      setLiveLoading(false);
+      if (!ctrl.signal.aborted) setLiveLoading(false);
     }
   };
 
@@ -178,7 +148,7 @@ export function LiveEarth({ onBack }: ModuleProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-1.5">
-              <p className="micro text-[var(--accent-2)]">Live public telemetry (USGS &amp; ISS)</p>
+              <p className="micro text-[var(--accent-2)]">Live public telemetry (USGS · ISS · NOAA)</p>
               <Chip tone={online ? 'ok' : 'warn'}>{online ? 'Online' : 'Offline'}</Chip>
             </div>
             <p className="text-[10px] text-[var(--muted)]">{liveData ? `Updated at ${liveData.fetchedAt}` : 'Tap Fetch Live when online, or add custom counters below'}</p>
@@ -193,29 +163,52 @@ export function LiveEarth({ onBack }: ModuleProps) {
           </div>
         </div>
         {liveLoading && (
-          <p className="text-[10px] text-[var(--accent-2)]">Fetching ISS orbit &amp; USGS seismic feed…</p>
+          <p className="text-[10px] text-[var(--accent-2)]">Fetching ISS orbit, NOAA Kp index &amp; USGS seismic feed…</p>
         )}
         <p className="text-[9px] text-[var(--muted)]">
-          <b>External requests:</b> Queries <code>{NET_PROVIDERS['usgs-quakes'].host}</code> &amp; <code>{NET_PROVIDERS.wheretheiss.host}</code> only when you tap Fetch Live (no personal data sent).
+          <b>External requests:</b> Queries <code>{NET_PROVIDERS['usgs-quakes'].host}</code>, <code>{NET_PROVIDERS.wheretheiss.host}</code> &amp; <code>{NET_PROVIDERS['noaa-swpc'].host}</code> when online (auto-refreshes if older than 30 min, no personal data sent).
         </p>
         {liveError && <p className="text-[10px] text-[var(--warn)]">{liveError}</p>}
         {liveData && (
-          <div className="grid grid-cols-2 gap-1.5 pt-1 text-[10px]">
-            {liveData.iss && (
-              <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
-                <p className="micro">ISS Live Orbit</p>
-                <p className="mt-0.5 font-mono font-bold text-[var(--accent-2)]">{liveData.iss.lat}°, {liveData.iss.lon}°</p>
-                <p className="text-[9px] text-[var(--muted)]">{liveData.iss.altKm} km alt · {liveData.iss.velKmh.toLocaleString()} km/h · {liveData.iss.visibility}</p>
+          <>
+            <div className="grid grid-cols-2 gap-1.5 pt-1 text-[10px]">
+              {liveData.iss && (
+                <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                  <p className="micro">ISS Live Orbit</p>
+                  <p className="mt-0.5 font-mono font-bold text-[var(--accent-2)]">{liveData.iss.lat}°, {liveData.iss.lon}°</p>
+                  <p className="text-[9px] text-[var(--muted)]">{liveData.iss.altKm} km alt · {liveData.iss.velKmh.toLocaleString()} km/h · {liveData.iss.visibility}</p>
+                </div>
+              )}
+              {liveData.quakeCount24h !== undefined && (
+                <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                  <p className="micro">M2.5+ Quakes (24h)</p>
+                  <p className="mt-0.5 font-mono font-bold text-[var(--warn)]">{liveData.quakeCount24h} events</p>
+                  {liveData.topQuake && <p className="truncate text-[9px] text-[var(--muted)]">Max M{liveData.topQuake.mag.toFixed(1)} · {liveData.topQuake.place}</p>}
+                </div>
+              )}
+              {liveData.space && (
+                <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
+                  <p className="micro">Geomagnetic Kp</p>
+                  <p className="mt-0.5 font-mono font-bold text-[var(--accent-2)]">Kp {liveData.space.kp.toFixed(1)} · <span className="text-[var(--ink)]">{liveData.space.label}</span></p>
+                  {liveData.space.timeTag && <p className="truncate text-[9px] text-[var(--muted)]">NOAA SWPC · {liveData.space.timeTag.replace('T', ' ')} UTC</p>}
+                </div>
+              )}
+            </div>
+            {liveData.quakes && liveData.quakes.length > 0 && (
+              <div className="pt-1">
+                <p className="micro mb-1">Strongest quakes · last 24h</p>
+                <div className="space-y-1">
+                  {liveData.quakes.slice(0, 5).map((q, i) => (
+                    <div key={`${q.time}-${i}`} className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[.02] px-2 py-1 text-[9.5px]">
+                      <span className="w-9 shrink-0 font-mono font-bold text-[var(--warn)]">M{q.mag.toFixed(1)}</span>
+                      <span className="min-w-0 flex-1 truncate">{q.place}</span>
+                      <span className="shrink-0 text-[8px] text-[var(--muted)]">{q.depthKm !== undefined ? `${q.depthKm} km · ` : ''}{quakeAgo(q.time)}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
-            {liveData.quakeCount24h !== undefined && (
-              <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
-                <p className="micro">M2.5+ Quakes (24h)</p>
-                <p className="mt-0.5 font-mono font-bold text-[var(--warn)]">{liveData.quakeCount24h} events</p>
-                {liveData.topQuake && <p className="truncate text-[9px] text-[var(--muted)]">Max M{liveData.topQuake.mag.toFixed(1)} · {liveData.topQuake.place}</p>}
-              </div>
-            )}
-          </div>
+          </>
         )}
       </div>
 

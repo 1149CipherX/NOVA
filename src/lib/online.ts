@@ -1,10 +1,12 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // NOVA ✦ · NETWORK LAYER — the ONLY file in the app that calls fetch().
 // Network access is limited to these clearly labeled features:
-//   1. Wikipedia search & plain-text articles (World Desk → Wikipedia).
-//   2. World Desk current weather + international headlines at app startup.
-// Other NOVA modules remain offline/local. Wikipedia's APIs are CORS-open
-// (origin=*), return clean JSON, and need no key. To add another language,
+//   1. Wikipedia search, plain-text articles, featured article & On this day.
+//   2. World Desk live weather (current + hourly + 5-day + air quality) and
+//      international headlines at app startup.
+//   3. Live Earth USGS earthquakes, ISS orbit & NOAA planetary K-index.
+// Other NOVA modules remain offline/local. All feeds are keyless and CORS-open
+// (origin=* / Access-Control-Allow-Origin) for WebView. To add another language,
 // append to WIKI_LANGS — search, articles and RTL reading adapt automatically.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -93,16 +95,102 @@ export async function wikiRandomTitle(lang: string, signal?: AbortSignal): Promi
   return res.data.title;
 }
 
+// ── Wikipedia Discover today (featured article + On this day) ────────────────
+export interface WikiDiscovery {
+  date: string; // local YYYY-MM-DD
+  fetchedAt: string;
+  featured?: { title: string; description?: string; extract: string; thumb?: string; url: string };
+  onThisDay: { year?: number; text: string; title?: string; url?: string }[];
+}
+
+export function localDayKey(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function getWikiDiscoveryCache(): WikiDiscovery | null {
+  const cached = lsGet<WikiDiscovery | null>('nova_wiki_today', null);
+  if (!cached || typeof cached !== 'object' || cached.date !== localDayKey()) return null;
+  return cached;
+}
+
+/** Daily Wikimedia featured article + selected On-this-day events (English feed API). */
+export async function fetchWikiDiscovery(signal?: AbortSignal): Promise<WikiDiscovery> {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(Math.max(1, now.getDate())).padStart(2, '0');
+  const [featRes, otdRes] = await Promise.all([
+    netJson<{ tfa?: { title?: string; description?: string; extract?: string; thumbnail?: { source?: string }; content_urls?: { desktop?: { page?: string } } } }>({
+      providerId: 'wikipedia',
+      url: `https://en.wikipedia.org/api/rest_v1/feed/featured/${y}/${m}/${d}`,
+      timeoutMs: 9000,
+      signal,
+    }),
+    netJson<{ events?: { year?: number; text?: string; pages?: { title?: string; content_urls?: { desktop?: { page?: string } } }[] }[] }>({
+      providerId: 'wikipedia',
+      url: `https://en.wikipedia.org/api/rest_v1/feed/onthisday/events/${m}/${d}`,
+      timeoutMs: 9000,
+      signal,
+    }),
+  ]);
+  const out: WikiDiscovery = { date: localDayKey(now), fetchedAt: now.toISOString(), onThisDay: [] };
+  const tfa = featRes.ok ? featRes.data?.tfa : undefined;
+  if (tfa?.title && tfa.extract) {
+    out.featured = {
+      title: stripTags(tfa.title.replace(/_/g, ' ')),
+      description: tfa.description ? stripTags(tfa.description) : undefined,
+      extract: stripTags(tfa.extract).slice(0, 420),
+      thumb: tfa.thumbnail?.source,
+      url: tfa.content_urls?.desktop?.page ?? `https://en.wikipedia.org/wiki/${encodeURIComponent(tfa.title)}`,
+    };
+  }
+  if (otdRes.ok && Array.isArray(otdRes.data?.events)) {
+    out.onThisDay = otdRes.data.events.slice(0, 6).map(ev => {
+      const page = ev.pages?.[0];
+      return {
+        year: typeof ev.year === 'number' ? ev.year : undefined,
+        text: stripTags(ev.text ?? ''),
+        title: page?.title ? page.title.replace(/_/g, ' ') : undefined,
+        url: page?.content_urls?.desktop?.page,
+      };
+    }).filter(ev => ev.text);
+  }
+  if (!out.featured && !out.onThisDay.length) {
+    if (!featRes.ok) throw new Error(featRes.error.message);
+    if (!otdRes.ok) throw new Error(otdRes.error.message);
+    throw new Error('Wikipedia discovery feed is unavailable right now.');
+  }
+  lsSet('nova_wiki_today', out);
+  return out;
+}
+
 // ── World Desk: current weather + international headlines ────────────────────
 // Open-Meteo is keyless; international headlines are parsed from public RSS
 // feeds through rss2json. GPS coordinates are only sent to Open-Meteo for the
 // requested forecast; they are never saved to storage.
+export interface WeatherAir {
+  aqi?: number; pm25?: number; pm10?: number; ozone?: number; category?: string;
+}
+export interface WeatherHour { time: string; temp: number; code: number; rain: number }
+export interface WeatherDay { date: string; code: number; high: number; low: number; rain: number }
+
 export interface LiveWeather {
   id: string; city: string; country: string; temperature: number; feelsLike: number;
   humidity: number; windKph: number; code: number; observedAt: string; isGps?: boolean; latitude?: number; longitude?: number;
   highC?: number; lowC?: number; rainChance?: number; sunrise?: string; sunset?: string;
+  windDir?: number; gustKph?: number; pressure?: number; cloud?: number;
+  air?: WeatherAir; hourly?: WeatherHour[]; daily?: WeatherDay[];
 }
 export interface WorldHeadline { title: string; url: string; source: string; country?: string; publishedAt?: string }
+
+export function aqiCategory(aqi: number): string {
+  if (aqi <= 50) return 'Good';
+  if (aqi <= 100) return 'Moderate';
+  if (aqi <= 150) return 'Unhealthy (sensitive)';
+  if (aqi <= 200) return 'Unhealthy';
+  if (aqi <= 300) return 'Very unhealthy';
+  return 'Hazardous';
+}
 
 /** Keep WebView requests finite; retry once only for network/timeout failures. */
 async function fetchWithTimeout(url: string, timeoutMs = 10000): Promise<Response> {
@@ -136,25 +224,91 @@ const POPULAR_CITIES = [
   { id: 'city-tokyo', city: 'Tokyo', country: 'Japan', lat: 35.6762, lon: 139.6503 },
 ];
 
+async function fetchAirQuality(lat: number, lon: number): Promise<WeatherAir | undefined> {
+  try {
+    const params = new URLSearchParams({
+      latitude: String(lat), longitude: String(lon),
+      current: 'pm2_5,pm10,us_aqi,ozone',
+      timezone: 'auto',
+    });
+    const res = await fetchWithTimeout(`https://air-quality-api.open-meteo.com/v1/air-quality?${params}`, 6500);
+    if (!res.ok) return undefined;
+    const body = await res.json() as { current?: { pm2_5?: number; pm10?: number; us_aqi?: number; ozone?: number } };
+    const c = body.current;
+    if (!c || typeof c.us_aqi !== 'number' || !Number.isFinite(c.us_aqi)) return undefined;
+    return {
+      aqi: Math.round(c.us_aqi),
+      pm25: typeof c.pm2_5 === 'number' ? Math.round(c.pm2_5 * 10) / 10 : undefined,
+      pm10: typeof c.pm10 === 'number' ? Math.round(c.pm10 * 10) / 10 : undefined,
+      ozone: typeof c.ozone === 'number' ? Math.round(c.ozone * 10) / 10 : undefined,
+      category: aqiCategory(c.us_aqi),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 async function currentWeather(lat: number, lon: number, id: string, city: string, country: string, isGps = false): Promise<LiveWeather> {
   const params = new URLSearchParams({
     latitude: String(lat), longitude: String(lon),
-    current: 'temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m',
-    daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset',
-    forecast_days: '1',
+    current: 'temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,cloud_cover',
+    hourly: 'temperature_2m,weather_code,precipitation_probability',
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset',
+    forecast_days: '6',
     timezone: 'auto',
   });
-  const res = await fetchWithTimeout(`https://api.open-meteo.com/v1/forecast?${params}`);
+  const [res, air] = await Promise.all([
+    fetchWithTimeout(`https://api.open-meteo.com/v1/forecast?${params}`),
+    fetchAirQuality(lat, lon),
+  ]);
   if (!res.ok) throw new Error(`Weather service responded ${res.status}`);
-  const body = await res.json() as { current?: { temperature_2m?: number; relative_humidity_2m?: number; apparent_temperature?: number; weather_code?: number; wind_speed_10m?: number; time?: string }; daily?: { temperature_2m_max?: number[]; temperature_2m_min?: number[]; precipitation_probability_max?: number[]; sunrise?: string[]; sunset?: string[] } };
+  const body = await res.json() as {
+    current?: { temperature_2m?: number; relative_humidity_2m?: number; apparent_temperature?: number; weather_code?: number; wind_speed_10m?: number; wind_direction_10m?: number; wind_gusts_10m?: number; pressure_msl?: number; cloud_cover?: number; time?: string };
+    hourly?: { time?: string[]; temperature_2m?: (number | null)[]; weather_code?: (number | null)[]; precipitation_probability?: (number | null)[] };
+    daily?: { time?: string[]; weather_code?: (number | null)[]; temperature_2m_max?: (number | null)[]; temperature_2m_min?: (number | null)[]; precipitation_probability_max?: (number | null)[]; sunrise?: string[]; sunset?: string[] };
+  };
   const c = body.current;
   if (!c || typeof c.temperature_2m !== 'number') throw new Error('Weather service returned no current conditions.');
+  const hourly: WeatherHour[] = [];
+  const hTimes = body.hourly?.time ?? [];
+  const hStart = Math.max(0, c.time ? hTimes.findIndex(t => t >= c.time!) : 0);
+  for (let i = hStart; i < hTimes.length && hourly.length < 12; i++) {
+    const temp = body.hourly?.temperature_2m?.[i];
+    if (typeof temp !== 'number') continue;
+    hourly.push({
+      time: hTimes[i],
+      temp: Math.round(temp * 10) / 10,
+      code: body.hourly?.weather_code?.[i] ?? 0,
+      rain: Math.round(body.hourly?.precipitation_probability?.[i] ?? 0),
+    });
+  }
+  const daily: WeatherDay[] = [];
+  const dTimes = body.daily?.time ?? [];
+  for (let i = 0; i < dTimes.length && daily.length < 5; i++) {
+    const high = body.daily?.temperature_2m_max?.[i];
+    const low = body.daily?.temperature_2m_min?.[i];
+    if (typeof high !== 'number' || typeof low !== 'number') continue;
+    daily.push({
+      date: dTimes[i],
+      code: body.daily?.weather_code?.[i] ?? 0,
+      high: Math.round(high * 10) / 10,
+      low: Math.round(low * 10) / 10,
+      rain: Math.round(body.daily?.precipitation_probability_max?.[i] ?? 0),
+    });
+  }
   return {
     id, city, country, temperature: c.temperature_2m, feelsLike: c.apparent_temperature ?? c.temperature_2m,
     humidity: c.relative_humidity_2m ?? 0, windKph: c.wind_speed_10m ?? 0,
     code: c.weather_code ?? 0, observedAt: c.time ?? new Date().toISOString(), ...(isGps ? { isGps: true } : { latitude: lat, longitude: lon }),
-    highC: body.daily?.temperature_2m_max?.[0], lowC: body.daily?.temperature_2m_min?.[0],
-    rainChance: body.daily?.precipitation_probability_max?.[0], sunrise: body.daily?.sunrise?.[0], sunset: body.daily?.sunset?.[0],
+    highC: body.daily?.temperature_2m_max?.[0] ?? undefined, lowC: body.daily?.temperature_2m_min?.[0] ?? undefined,
+    rainChance: body.daily?.precipitation_probability_max?.[0] ?? undefined, sunrise: body.daily?.sunrise?.[0], sunset: body.daily?.sunset?.[0],
+    windDir: typeof c.wind_direction_10m === 'number' ? c.wind_direction_10m : undefined,
+    gustKph: typeof c.wind_gusts_10m === 'number' ? c.wind_gusts_10m : undefined,
+    pressure: typeof c.pressure_msl === 'number' ? c.pressure_msl : undefined,
+    cloud: typeof c.cloud_cover === 'number' ? c.cloud_cover : undefined,
+    ...(air ? { air } : {}),
+    ...(hourly.length ? { hourly } : {}),
+    ...(daily.length ? { daily } : {}),
   };
 }
 
@@ -203,9 +357,14 @@ async function fetchWikimediaFeaturedNews(): Promise<WorldHeadline[]> {
 
 export async function fetchWorldHeadlines(): Promise<WorldHeadline[]> {
   const feeds = [
-    { label: 'Google News · World', url: 'https://news.google.com/rss/search?q=world+news&hl=en-US&gl=US&ceid=US:en' },
-    { label: 'Deutsche Welle', url: 'https://rss.dw.com/rdf/rss-en-all' },
-    { label: 'BBC World', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
+    { label: 'Google News · World', country: 'Global', url: 'https://news.google.com/rss/search?q=world+news&hl=en-US&gl=US&ceid=US:en' },
+    { label: 'BBC World', country: 'United Kingdom', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
+    { label: 'Deutsche Welle', country: 'Germany', url: 'https://rss.dw.com/rdf/rss-en-all' },
+    { label: 'Al Jazeera', country: 'Middle East', url: 'https://www.aljazeera.com/xml/rss/all.xml' },
+    { label: 'The Guardian World', country: 'United Kingdom', url: 'https://www.theguardian.com/world/rss' },
+    { label: 'NPR World', country: 'United States', url: 'https://feeds.npr.org/1004/rss.xml' },
+    { label: 'France 24 World', country: 'France', url: 'https://www.france24.com/en/world/rss' },
+    { label: 'Dawn World', country: 'Pakistan', url: 'https://www.dawn.com/feeds/world' },
   ];
   const readFeed = async (feed: typeof feeds[number]): Promise<WorldHeadline[]> => {
     const bridge = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(feed.url)}`;
@@ -221,7 +380,7 @@ export async function fetchWorldHeadlines(): Promise<WorldHeadline[]> {
       if (!item.title || !/^https?:\/\//i.test(item.link ?? '')) return [];
       const sourceMatch = /\s+-\s+([^\-]+)$/.exec(item.title);
       const title = sourceMatch ? item.title.slice(0, sourceMatch.index).trim() : item.title.trim();
-      return [{ title, url: item.link!, source: item.author || sourceMatch?.[1]?.trim() || body.feed?.title || feed.label, publishedAt: item.pubDate }];
+      return [{ title, url: item.link!, source: item.author || sourceMatch?.[1]?.trim() || body.feed?.title || feed.label, country: feed.country, publishedAt: item.pubDate }];
     });
   };
   const batches = await Promise.allSettled(feeds.map(readFeed));
@@ -233,7 +392,7 @@ export async function fetchWorldHeadlines(): Promise<WorldHeadline[]> {
     headlines = await fetchWikimediaFeaturedNews().catch(() => []);
   }
   if (!headlines.length) throw new Error('International news feeds are unavailable right now. Check your connection and try again.');
-  return headlines.slice(0, 30);
+  return headlines.slice(0, 40);
 }
 
 export async function refreshWorldHeadlines(): Promise<WorldHeadline[]> {
@@ -344,60 +503,115 @@ export async function fetchWebSearchBrief(query: string, signal?: AbortSignal): 
   };
 }
 
+export interface LiveQuake { mag: number; place: string; time: number; depthKm?: number; url?: string }
 export interface LiveEarthCache {
   fetchedAt: string;
+  fetchedIso?: string;
   quakeCount24h?: number;
   topQuake?: { mag: number; place: string };
+  quakes?: LiveQuake[];
   iss?: { lat: number; lon: number; altKm: number; velKmh: number; visibility: string };
+  space?: { kp: number; label: string; timeTag?: string };
 }
 
-let earthBootStarted = false;
-let earthBootInFlight: Promise<LiveEarthCache | null> | null = null;
-/** Fetches USGS 24h seismic summary & live ISS orbit into nova_live_earth_cache quietly at launch. */
-export function bootLiveEarth(force = false): Promise<LiveEarthCache | null> {
-  if (!isOnlineNow()) return Promise.resolve(lsGet<LiveEarthCache | null>('nova_live_earth_cache', null));
-  if (earthBootInFlight) return earthBootInFlight;
-  if (earthBootStarted && !force) return Promise.resolve(lsGet<LiveEarthCache | null>('nova_live_earth_cache', null));
-  earthBootStarted = true;
-  earthBootInFlight = Promise.all([
-    netJson<{ features?: { properties?: { mag?: number; place?: string } }[] }>({
+export function kpLabel(kp: number): string {
+  if (kp < 4) return 'Quiet';
+  if (kp < 5) return 'Unsettled';
+  if (kp < 6) return 'Active';
+  if (kp < 7) return 'G1 storm';
+  if (kp < 8) return 'G2 storm';
+  if (kp < 9) return 'G3+ storm';
+  return 'Extreme storm';
+}
+
+/** Live USGS M2.5+ quakes (top 6 by magnitude), ISS orbit and NOAA Kp index. */
+export async function fetchLiveEarth(signal?: AbortSignal): Promise<LiveEarthCache> {
+  const [quakeRes, issRes, kpRes] = await Promise.all([
+    netJson<{ features?: { properties?: { mag?: number; place?: string; time?: number; url?: string }; geometry?: { coordinates?: number[] } }[] }>({
       providerId: 'usgs-quakes',
       url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson',
       timeoutMs: 7000,
+      signal,
     }),
     netJson<{ latitude?: number; longitude?: number; altitude?: number; velocity?: number; visibility?: string }>({
       providerId: 'wheretheiss',
       url: 'https://api.wheretheiss.at/v1/satellites/25544',
       timeoutMs: 7000,
+      signal,
     }),
-  ]).then(([quakeRes, issRes]) => {
-    const next: LiveEarthCache = { fetchedAt: new Date().toLocaleTimeString() };
-    if (quakeRes.ok && Array.isArray(quakeRes.data?.features)) {
-      const feats = quakeRes.data.features;
-      next.quakeCount24h = feats.length;
-      const strongest = feats.reduce<{ mag: number; place: string } | undefined>((best, f) => {
-        const m = f.properties?.mag ?? 0;
-        if (!best || m > best.mag) return { mag: m, place: f.properties?.place ?? 'Unknown region' };
-        return best;
-      }, undefined);
-      if (strongest) next.topQuake = strongest;
+    netJson<(string | number)[] | { Kp?: number | string; time_tag?: string }[]>({
+      providerId: 'noaa-swpc',
+      url: 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json',
+      timeoutMs: 7000,
+      signal,
+    }),
+  ]);
+  const next: LiveEarthCache = { fetchedAt: new Date().toLocaleTimeString(), fetchedIso: new Date().toISOString() };
+  if (quakeRes.ok && Array.isArray(quakeRes.data?.features)) {
+    const feats = quakeRes.data.features;
+    next.quakeCount24h = feats.length;
+    const parsed: LiveQuake[] = feats.flatMap(f => {
+      const m = f.properties?.mag;
+      if (typeof m !== 'number' || !Number.isFinite(m)) return [];
+      const depth = f.geometry?.coordinates?.[2];
+      return [{
+        mag: Math.round(m * 10) / 10,
+        place: f.properties?.place ?? 'Unknown region',
+        time: f.properties?.time ?? 0,
+        depthKm: typeof depth === 'number' ? Math.round(depth) : undefined,
+        url: typeof f.properties?.url === 'string' && /^https:\/\//.test(f.properties.url) ? f.properties.url : undefined,
+      }];
+    }).sort((a, b) => b.mag - a.mag || b.time - a.time);
+    if (parsed.length) {
+      next.topQuake = { mag: parsed[0].mag, place: parsed[0].place };
+      next.quakes = parsed.slice(0, 6);
     }
-    if (issRes.ok && typeof issRes.data?.latitude === 'number' && Number.isFinite(issRes.data.latitude)) {
-      next.iss = {
-        lat: Number(issRes.data.latitude.toFixed(2)),
-        lon: Number((issRes.data.longitude ?? 0).toFixed(2)),
-        altKm: Math.round(Number(issRes.data.altitude ?? 418)),
-        velKmh: Math.round(Number(issRes.data.velocity ?? 27600)),
-        visibility: String(issRes.data.visibility ?? 'unknown'),
-      };
+  }
+  if (issRes.ok && typeof issRes.data?.latitude === 'number' && Number.isFinite(issRes.data.latitude)) {
+    next.iss = {
+      lat: Number(issRes.data.latitude.toFixed(2)),
+      lon: Number((issRes.data.longitude ?? 0).toFixed(2)),
+      altKm: Math.round(Number(issRes.data.altitude ?? 418)),
+      velKmh: Math.round(Number(issRes.data.velocity ?? 27600)),
+      visibility: String(issRes.data.visibility ?? 'unknown'),
+    };
+  }
+  if (kpRes.ok && Array.isArray(kpRes.data) && kpRes.data.length > 0) {
+    const rows = kpRes.data;
+    const last: unknown = rows[rows.length - 1];
+    let kp = NaN;
+    let timeTag: string | undefined;
+    if (Array.isArray(last)) {
+      kp = Number(last[1]);
+      timeTag = typeof last[0] === 'string' ? last[0] : undefined;
+    } else if (last && typeof last === 'object') {
+      const obj = last as { Kp?: unknown; kp?: unknown; time_tag?: unknown };
+      kp = Number(obj.Kp ?? obj.kp);
+      timeTag = typeof obj.time_tag === 'string' ? obj.time_tag : undefined;
     }
-    if (next.quakeCount24h !== undefined || next.iss) {
-      lsSet('nova_live_earth_cache', next);
-      window.dispatchEvent(new CustomEvent('nova:live-earth', { detail: next }));
-      return next;
+    if (Number.isFinite(kp)) {
+      next.space = { kp: Math.round(kp * 10) / 10, label: kpLabel(kp), timeTag: timeTag ? timeTag.replace(' ', 'T').slice(0, 16) : undefined };
     }
-    earthBootStarted = false;
-    return null;
+  }
+  if (next.quakeCount24h === undefined && !next.iss && !next.space) {
+    const msg = (!quakeRes.ok && quakeRes.error.message) || (!issRes.ok && issRes.error.message) || 'Could not reach live feeds.';
+    throw new Error(msg);
+  }
+  return next;
+}
+
+let earthBootStarted = false;
+let earthBootInFlight: Promise<LiveEarthCache | null> | null = null;
+/** Fetches USGS seismic summary, live ISS orbit & NOAA Kp into nova_live_earth_cache quietly at launch. */
+export function bootLiveEarth(force = false): Promise<LiveEarthCache | null> {
+  if (!isOnlineNow()) return Promise.resolve(lsGet<LiveEarthCache | null>('nova_live_earth_cache', null));
+  if (earthBootInFlight) return earthBootInFlight;
+  if (earthBootStarted && !force) return Promise.resolve(lsGet<LiveEarthCache | null>('nova_live_earth_cache', null));
+  earthBootStarted = true;
+  earthBootInFlight = fetchLiveEarth().then(next => {
+    lsSet('nova_live_earth_cache', next);
+    window.dispatchEvent(new CustomEvent('nova:live-earth', { detail: next }));
+    return next;
   }).catch(() => {
     earthBootStarted = false;
     return null;
