@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/nova_weather_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/nova_weather_widget_bg"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/nova_weather_widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.12"
+        android:maxLines="1"
+        android:text="@string/nova_weather_widget_title"
+        android:textColor="#FF7DD3FC"
+        android:textSize="9sp" />
+
+    <TextView
+        android:id="@+id/nova_weather_widget_temp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:text="@string/nova_weather_widget_empty_temp"
+        android:textColor="#FFF8FAFC"
+        android:textSize="26sp" />
+
+    <TextView
+        android:id="@+id/nova_weather_widget_condition"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="1dp"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:text="@string/nova_weather_widget_empty_condition"
+        android:textColor="#FFBAE6FD"
+        android:textSize="10sp" />
+
+    <TextView
+        android:id="@+id/nova_weather_widget_city"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:text="@string/nova_weather_widget_empty_city"
+        android:textColor="#FFE2E8F0"
+        android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/nova_weather_widget_meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/nova_weather_widget_empty_meta"
+        android:textColor="#FF7C93A8"
+        android:textSize="8.5sp" />
+</LinearLayout>

@@ -96,6 +96,15 @@ def command_repack(args: argparse.Namespace) -> None:
             payload[name] = rb.read(name)
             rebuilt_infos[name] = rb.getinfo(name)
             from_rebuilt.append(name)
+        for prefix in args.replace_from_rebuilt:
+            matched = [name for name in sorted(rb_set & ref_set) if name.startswith(prefix)]
+            if not matched:
+                raise SystemExit(f'No existing reference entries match --replace-from-rebuilt prefix: {prefix}')
+            for name in matched:
+                payload[name] = rb.read(name)
+                rebuilt_infos[name] = rb.getinfo(name)
+                if name not in from_rebuilt:
+                    from_rebuilt.append(name)
         for prefix in args.new_from_rebuilt:
             for name in sorted(rb_set - ref_set):
                 if not name.startswith(prefix):
@@ -272,6 +281,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help='replace an entry with the bytes of PATH (repeatable)')
     repack.add_argument('--from-rebuilt', action='append', default=[], metavar='ENTRY',
                         help='copy an entry (bytes + ZipInfo) from the rebuilt APK (repeatable)')
+    repack.add_argument('--replace-from-rebuilt', action='append', default=[], metavar='PREFIX',
+                        help='replace existing reference entries starting with PREFIX with rebuilt copies (repeatable)')
     repack.add_argument('--new-from-rebuilt', action='append', default=[], metavar='PREFIX',
                         help='copy rebuilt entries starting with PREFIX that are absent from the reference (repeatable)')
     repack.add_argument('--manifest-from-rebuilt', action='store_true',

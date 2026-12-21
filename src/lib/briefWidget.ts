@@ -1,7 +1,9 @@
-// Native Daily Brief widget + quick-settings tile sync (`src/lib/briefWidget.ts`).
+// Native Daily Brief widgets + quick-settings tile sync (`src/lib/briefWidget.ts`).
 // The native side (`native/glasiar-shell/java/nova/sami/app/NovaBriefWidget.java`)
-// persists this compact snapshot in SharedPreferences and renders it into the
-// home-screen widget and the quick-settings tile. Everything here reads the same
+// persists this compact snapshot in SharedPreferences and renders it into every
+// home-screen widget surface (full 4x2 Daily Brief, compact 2x2 and wide 4x1
+// Daily Brief, focused Weather, Top Headline and Study Streak cards) plus the
+// quick-settings tile. Everything here reads the same
 // on-device caches the Home Daily Brief card uses, so no network call is made and
 // web/desktop previews silently no-op when the NovaNative bridge is absent.
 import { getNovaNativeBridge } from '@/lib/androidBridge';

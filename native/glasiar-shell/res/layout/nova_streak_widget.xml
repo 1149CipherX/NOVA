@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/nova_streak_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/nova_streak_widget_bg"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/nova_streak_widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.12"
+        android:maxLines="1"
+        android:text="@string/nova_streak_widget_title"
+        android:textColor="#FFFCD34D"
+        android:textSize="9sp" />
+
+    <TextView
+        android:id="@+id/nova_streak_widget_streak"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:text="@string/nova_streak_widget_empty"
+        android:textColor="#FFFDE68A"
+        android:textSize="24sp" />
+
+    <TextView
+        android:id="@+id/nova_streak_widget_caption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:text="@string/nova_streak_widget_caption"
+        android:textColor="#FFFEF3C7"
+        android:textSize="10.5sp" />
+
+    <TextView
+        android:id="@+id/nova_streak_widget_meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/nova_brief_widget_empty_meta"
+        android:textColor="#FFC4A97E"
+        android:textSize="8.5sp" />
+</LinearLayout>

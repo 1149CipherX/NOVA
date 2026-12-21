@@ -4,6 +4,36 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/nova_brief_widget_info"/>
         </receiver>
+        <receiver android:name="nova.sami.app.NovaBriefCompactWidgetProvider" android:exported="true" android:icon="@mipmap/ic_nova" android:label="@string/nova_brief_compact_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nova_brief_compact_widget_info"/>
+        </receiver>
+        <receiver android:name="nova.sami.app.NovaBriefWideWidgetProvider" android:exported="true" android:icon="@mipmap/ic_nova" android:label="@string/nova_brief_wide_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nova_brief_wide_widget_info"/>
+        </receiver>
+        <receiver android:name="nova.sami.app.NovaWeatherWidgetProvider" android:exported="true" android:icon="@mipmap/ic_nova" android:label="@string/nova_weather_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nova_weather_widget_info"/>
+        </receiver>
+        <receiver android:name="nova.sami.app.NovaHeadlineWidgetProvider" android:exported="true" android:icon="@mipmap/ic_nova" android:label="@string/nova_headline_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nova_headline_widget_info"/>
+        </receiver>
+        <receiver android:name="nova.sami.app.NovaStudyStreakWidgetProvider" android:exported="true" android:icon="@mipmap/ic_nova" android:label="@string/nova_streak_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nova_streak_widget_info"/>
+        </receiver>
         <service android:name="nova.sami.app.NovaBriefTileService" android:exported="true" android:icon="@mipmap/ic_nova" android:label="@string/nova_brief_tile_label" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE"/>

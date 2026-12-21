@@ -17,7 +17,9 @@
  *   - --native-overlay DIR merges overlay res/ and smali/ into the decoded tree
  *     and inserts manifest-components.xml before </application>. When active,
  *     AndroidManifest.xml, resources.arsc, classes.dex and the newly added res/
- *     entries are taken from the apktool rebuild (hash-verified against it),
+ *     entries are taken from the apktool rebuild (hash-verified against it).
+ *     Overlay mipmap-* directories also replace the prior APK's existing
+ *     res/mipmap-* entries from the rebuild (used for transparent launcher icons),
  *     while every untouched entry still comes from the prior APK.
  *
  * The keystore password is read from an environment variable and is passed to
@@ -26,7 +28,7 @@
  * Example:
  *   npm run appmint:build
  *   $env:NOVA_KEYSTORE_PASS = '…'
- *   npm run apk:release -- --version-code 1151014 --version-name "11.50.1011 Glasiar" `
+ *   npm run apk:release -- --version-code 1151015 --version-name "11.50.1012 Glasiar" `
  *     --native-overlay native/glasiar-shell --native-java native/glasiar-shell/java
  *
  * See AGENTS.md section 6 for the full toolchain and release rules.
@@ -44,6 +46,35 @@ const repoRoot = path.resolve(scriptDir, '..');
 const projectRoot = path.resolve(repoRoot, '..');
 const packScript = path.join(scriptDir, 'apk-pack.py');
 const DEFAULT_CERT_SHA256 = 'f5bb53f9f5e73a11e177dab09456adc3b228d9e9b32e8d5bf2553bfbc3e8f98a';
+const LAUNCHER_ICON_CHECK = `
+import io, json, sys, zipfile
+from PIL import Image
+apk = sys.argv[1]
+z = zipfile.ZipFile(apk)
+failures = []
+checked = 0
+for name in sorted(z.namelist()):
+    if not (name.startswith('res/mipmap-') and (name.endswith('.png') or name.endswith('.webp'))):
+        continue
+    checked += 1
+    try:
+        im = Image.open(io.BytesIO(z.read(name)))
+        if im.mode != 'RGBA':
+            failures.append(name + ': mode ' + im.mode)
+            continue
+        a = im.getchannel('A')
+        hist = a.histogram()
+        total = im.width * im.height
+        transparent = sum(hist[:16]) / total
+        if transparent < 0.5:
+            failures.append(name + ': transparent fraction %.3f' % transparent)
+        w, h = im.size
+        if any(a.getpixel(p) > 8 for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))):
+            failures.append(name + ': opaque corner')
+    except Exception as exc:
+        failures.append(name + ': ' + repr(exc))
+print(json.dumps({'checked': checked, 'failures': failures}))
+`;
 
 const KNOWN_FLAGS = new Set(['force', 'keep-temp', 'verbose', 'help']);
 const KNOWN_OPTIONS = new Set([
@@ -311,10 +342,62 @@ function mergeCopyDir(srcDir, destDir) {
   }
 }
 
+// When an overlay adds values resources (e.g. res/values/nova_brief_widget.xml),
+// apktool's decode of the prior APK has often folded the previous release's copy
+// of those same names into res/values/strings.xml. Copying the overlay as-is
+// would then define each name twice and aapt2 rejects the merge, so strip any
+// same-named scalar value from the decoded files first.
+function reconcileOverlayValues(resSrc, resDest) {
+  const valuesSrc = path.join(resSrc, 'values');
+  const valuesDest = path.join(resDest, 'values');
+  if (!fs.existsSync(valuesSrc) || !fs.existsSync(valuesDest)) return [];
+  const overlayFiles = fs.readdirSync(valuesSrc).filter(name => name.endsWith('.xml'));
+  if (!overlayFiles.length) return [];
+  const overlayFileSet = new Set(overlayFiles);
+  const defs = new Map();
+  const typePattern = /<(string|dimen|color|integer|bool)\s+name="([^"]+)"/g;
+  for (const file of overlayFiles) {
+    const text = fs.readFileSync(path.join(valuesSrc, file), 'utf8');
+    for (const match of text.matchAll(typePattern)) {
+      const type = match[1];
+      const name = match[2];
+      if (!defs.has(type)) defs.set(type, new Set());
+      defs.get(type).add(name);
+    }
+  }
+  const removed = [];
+  for (const file of fs.readdirSync(valuesDest)) {
+    if (!file.endsWith('.xml') || overlayFileSet.has(file)) continue;
+    const filePath = path.join(valuesDest, file);
+    let text = fs.readFileSync(filePath, 'utf8');
+    let changed = false;
+    for (const [type, names] of defs) {
+      for (const name of names) {
+        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(
+          `^[ \\t]*<${type}\\s+name="${escaped}"[^>]*?(?:\\/>|>[\\s\\S]*?<\\/${type}>)[ \\t]*\\r?\\n?`,
+          'm',
+        );
+        if (re.test(text)) {
+          text = text.replace(re, '');
+          changed = true;
+          removed.push(`${type}/${name} from ${file}`);
+        }
+      }
+    }
+    if (changed) fs.writeFileSync(filePath, text);
+  }
+  return removed;
+}
+
 function applyNativeOverlay(tree, overlayDir) {
   const resSrc = path.join(overlayDir, 'res');
   const smaliSrc = path.join(overlayDir, 'smali');
-  if (fs.existsSync(resSrc)) mergeCopyDir(resSrc, path.join(tree, 'res'));
+  let replacedValues = [];
+  if (fs.existsSync(resSrc)) {
+    replacedValues = reconcileOverlayValues(resSrc, path.join(tree, 'res'));
+    mergeCopyDir(resSrc, path.join(tree, 'res'));
+  }
   if (fs.existsSync(smaliSrc)) mergeCopyDir(smaliSrc, path.join(tree, 'smali'));
   let insertedComponents = false;
   const componentsFile = path.join(overlayDir, 'manifest-components.xml');
@@ -326,10 +409,29 @@ function applyNativeOverlay(tree, overlayDir) {
     const lineStart = text.lastIndexOf('\n', close);
     const insertAt = lineStart !== -1 ? lineStart + 1 : close;
     const eol = text.includes('\r\n') ? '\r\n' : '\n';
-    const block = fs.readFileSync(componentsFile, 'utf8').replace(/\r\n/g, '\n').trimEnd().split('\n').join(eol) + eol;
-    text = text.slice(0, insertAt) + block + text.slice(insertAt);
+    const declaredNames = new Set(
+      [...text.matchAll(/android:name="(nova\.sami\.app\.[A-Za-z0-9_$]+)"/g)].map(match => match[1]),
+    );
+    const sourceXml = fs.readFileSync(componentsFile, 'utf8').replace(/\r\n/g, '\n');
+    const keptBlocks = [];
+    let droppedBlocks = 0;
+    for (const match of sourceXml.matchAll(/[ \t]*<(receiver|service|activity|provider|activity-alias)\b[\s\S]*?<\/\1>/g)) {
+      const blockXml = match[0];
+      const name = /android:name="([^"]+)"/.exec(blockXml)?.[1];
+      if (name && declaredNames.has(name)) {
+        droppedBlocks += 1;
+        continue;
+      }
+      keptBlocks.push(blockXml.trimEnd());
+    }
+    const block = keptBlocks.length
+      ? keptBlocks.join('\n').replace(/\n/g, eol) + eol
+      : '';
+    if (block) text = text.slice(0, insertAt) + block + text.slice(insertAt);
+    else if (droppedBlocks === 0) throw new Error('manifest-components.xml has no component blocks to insert.');
+    if (droppedBlocks) console.log(`Native overlay manifest: skipped ${droppedBlocks} component(s) already declared in the decoded manifest.`);
     fs.writeFileSync(manifestPath, text);
-    insertedComponents = true;
+    insertedComponents = keptBlocks.length > 0;
   }
   return { insertedComponents };
 }
@@ -515,6 +617,12 @@ function main() {
   if (nativeOverlayDir && (!fs.existsSync(nativeOverlayDir) || !fs.statSync(nativeOverlayDir).isDirectory())) {
     throw new Error(`Native overlay directory not found: ${nativeOverlayDir}`);
   }
+  const overlayResDir = nativeOverlayDir ? path.join(nativeOverlayDir, 'res') : null;
+  const overlayReplacesMipmaps = Boolean(
+    overlayResDir && fs.existsSync(overlayResDir) &&
+    fs.readdirSync(overlayResDir, { withFileTypes: true })
+      .some(entry => entry.isDirectory() && entry.name.startsWith('mipmap-')),
+  );
   const nativeJavaDir = args['native-java'] ? resolvePath(args['native-java']) : null;
   if (nativeJavaDir && (!fs.existsSync(nativeJavaDir) || !fs.statSync(nativeJavaDir).isDirectory())) {
     throw new Error(`Native Java source directory not found: ${nativeJavaDir}`);
@@ -603,6 +711,9 @@ function main() {
     ];
     if (nativeOverlayDir) {
       packArgs.push('--from-rebuilt', 'resources.arsc', '--from-rebuilt', 'classes.dex', '--new-from-rebuilt', 'res/');
+      if (overlayReplacesMipmaps) {
+        packArgs.push('--replace-from-rebuilt', 'res/mipmap-');
+      }
     }
     if (resolvedNativeDex) {
       packArgs.push('--replace', `classes2.dex=${resolvedNativeDex}`, '--allow-add');
@@ -612,17 +723,23 @@ function main() {
     assert.equal(packReport.testzip, null, 'Repacked APK failed zip integrity.');
     assert.equal(packReport.duplicates, 0, 'Repacked APK contains duplicate entries.');
 
-    const newResEntries = nativeOverlayDir
+    const rebuiltResEntries = nativeOverlayDir
       ? (packReport.fromRebuilt || []).filter(name => name !== 'resources.arsc' && name !== 'classes.dex')
       : [];
+    const addedEntrySet = new Set(packReport.added || []);
+    const newResEntries = rebuiltResEntries.filter(name => addedEntrySet.has(name));
+    const replacedResEntries = rebuiltResEntries.filter(name => !addedEntrySet.has(name));
     let rebuiltHashes = {};
     if (nativeOverlayDir) {
       assert.ok(newResEntries.length > 0, 'Native overlay did not add any new res/ entries.');
+      if (overlayReplacesMipmaps) {
+        assert.ok(replacedResEntries.length > 0, 'Native overlay mipmaps did not replace any existing res/ entries.');
+      }
       const hashArgs = [packScript, 'entry-hash', '--apk', rebuilt];
-      for (const name of ['resources.arsc', 'classes.dex', ...newResEntries]) hashArgs.push('--entry', name);
+      for (const name of ['resources.arsc', 'classes.dex', ...newResEntries, ...replacedResEntries]) hashArgs.push('--entry', name);
       const hashResult = run(python.cmd, [...python.prefix, ...hashArgs], { quiet: true, verbose });
       rebuiltHashes = JSON.parse(hashResult.stdout.trim()).entries;
-      for (const name of ['resources.arsc', 'classes.dex', ...newResEntries]) {
+      for (const name of ['resources.arsc', 'classes.dex', ...newResEntries, ...replacedResEntries]) {
         assert.ok(rebuiltHashes[name], `Apktool rebuild is missing ${name}.`);
       }
     }
@@ -689,13 +806,33 @@ function main() {
         if (cursor < priorStructure.length && line === priorStructure[cursor]) cursor += 1;
       }
       assert.equal(cursor, priorStructure.length, 'Manifest changed outside the declared native overlay components.');
-      assert.match(
-        manifest,
-        /E: receiver[\s\S]{0,900}?name\(0x01010003\)="nova\.sami\.app\.NovaBriefWidgetProvider"[\s\S]{0,900}?exported\(0x01010010\)=true/,
-        'Manifest is missing the exported NovaBriefWidgetProvider receiver.',
+      const widgetProviders = [
+        'NovaBriefWidgetProvider',
+        'NovaBriefCompactWidgetProvider',
+        'NovaBriefWideWidgetProvider',
+        'NovaWeatherWidgetProvider',
+        'NovaHeadlineWidgetProvider',
+        'NovaStudyStreakWidgetProvider',
+      ];
+      for (const providerClass of widgetProviders) {
+        assert.match(
+          manifest,
+          new RegExp(`E: receiver[\\s\\S]{0,900}?name\\(0x01010003\\)="nova\\.sami\\.app\\.${providerClass}"[\\s\\S]{0,900}?exported\\(0x01010010\\)=true`),
+          `Manifest is missing the exported ${providerClass} receiver.`,
+        );
+      }
+      // aapt2 dump prints each action value twice (decoded value + Raw:), so
+      // match the decoded attribute form only.
+      assert.equal(
+        (manifest.match(/name\(0x01010003\)="android\.appwidget\.action\.APPWIDGET_UPDATE"/g) || []).length,
+        widgetProviders.length,
+        'Every widget receiver must declare APPWIDGET_UPDATE.',
       );
-      assert.match(manifest, /android\.appwidget\.action\.APPWIDGET_UPDATE/, 'Widget receiver is missing APPWIDGET_UPDATE.');
-      assert.match(manifest, /android\.appwidget\.provider/, 'Widget receiver is missing the appwidget provider metadata.');
+      assert.equal(
+        (manifest.match(/name\(0x01010003\)="android\.appwidget\.provider"/g) || []).length,
+        widgetProviders.length,
+        'Every widget receiver must declare appwidget provider metadata.',
+      );
       assert.match(
         manifest,
         /E: service[\s\S]{0,900}?name\(0x01010003\)="nova\.sami\.app\.NovaBriefTileService"[\s\S]{0,900}?exported\(0x01010010\)=true/,
@@ -711,37 +848,91 @@ function main() {
       );
     }
 
+    if (overlayReplacesMipmaps) {
+      console.log('Checking launcher icon transparency (PNG/WebP alpha)…');
+      const iconResult = run(python.cmd, [...python.prefix, '-c', LAUNCHER_ICON_CHECK, signed], { quiet: true, verbose });
+      const iconReport = JSON.parse(iconResult.stdout.trim());
+      assert.equal(
+        iconReport.failures.length,
+        0,
+        `Launcher icons must be transparent RGBA images: ${iconReport.failures.slice(0, 5).join('; ')}`,
+      );
+      assert.equal(iconReport.checked, 108, `Expected 108 transparent launcher icon entries, checked ${iconReport.checked}.`);
+    }
+
     if (nativeOverlayDir) {
       const resourcesDump = run(buildTools.aapt2, ['dump', 'resources', signed], { quiet: true }).stdout;
-      for (const marker of ['nova_brief_widget_bg', 'nova_brief_tile_icon', 'nova_brief_widget_info', 'nova_brief_widget_label', 'nova_brief_widget_description', 'nova_brief_tile_label']) {
+      for (const marker of [
+        'nova_brief_widget_bg', 'nova_brief_tile_icon',
+        'nova_brief_widget_info', 'nova_brief_compact_widget_info', 'nova_brief_wide_widget_info',
+        'nova_weather_widget_info', 'nova_headline_widget_info', 'nova_streak_widget_info',
+        'nova_weather_widget_bg', 'nova_headline_widget_bg', 'nova_streak_widget_bg',
+        'nova_brief_widget_label', 'nova_brief_compact_label', 'nova_brief_wide_label',
+        'nova_weather_widget_label', 'nova_headline_widget_label', 'nova_streak_widget_label',
+        'nova_brief_widget_description', 'nova_brief_compact_description', 'nova_brief_wide_description',
+        'nova_weather_widget_description', 'nova_headline_widget_description', 'nova_streak_widget_description',
+        'nova_brief_tile_label',
+        'nova_weather_widget_title', 'nova_headline_widget_title', 'nova_streak_widget_title',
+      ]) {
         assert.ok(resourcesDump.includes(marker), `Signed APK resource table is missing ${marker}.`);
       }
-      const widgetIdNames = [
-        'nova_brief_widget_root',
-        'nova_brief_widget_title',
-        'nova_brief_widget_streak',
-        'nova_brief_widget_weather',
-        'nova_brief_widget_condition',
-        'nova_brief_widget_headline',
-        'nova_brief_widget_meta',
+      // Each widget layout must compile and reference every id its provider binds.
+      const layoutChecks = [
+        ['res/layout/nova_brief_widget.xml', [
+          'nova_brief_widget_root', 'nova_brief_widget_title', 'nova_brief_widget_streak',
+          'nova_brief_widget_weather', 'nova_brief_widget_condition', 'nova_brief_widget_headline',
+          'nova_brief_widget_meta',
+        ]],
+        ['res/layout/nova_brief_compact_widget.xml', [
+          'nova_brief_compact_root', 'nova_brief_compact_title', 'nova_brief_compact_streak',
+          'nova_brief_compact_weather', 'nova_brief_compact_condition', 'nova_brief_compact_headline',
+        ]],
+        ['res/layout/nova_brief_wide_widget.xml', [
+          'nova_brief_wide_root', 'nova_brief_wide_title', 'nova_brief_wide_streak',
+          'nova_brief_wide_weather', 'nova_brief_wide_condition', 'nova_brief_wide_headline',
+          'nova_brief_wide_meta',
+        ]],
+        ['res/layout/nova_weather_widget.xml', [
+          'nova_weather_widget_root', 'nova_weather_widget_title', 'nova_weather_widget_temp',
+          'nova_weather_widget_condition', 'nova_weather_widget_city', 'nova_weather_widget_meta',
+        ]],
+        ['res/layout/nova_headline_widget.xml', [
+          'nova_headline_widget_root', 'nova_headline_widget_title', 'nova_headline_widget_source',
+          'nova_headline_widget_headline',
+        ]],
+        ['res/layout/nova_streak_widget.xml', [
+          'nova_streak_widget_root', 'nova_streak_widget_title', 'nova_streak_widget_streak',
+          'nova_streak_widget_caption', 'nova_streak_widget_meta',
+        ]],
       ];
-      const widgetIdHex = {};
-      for (const name of widgetIdNames) {
-        const match = new RegExp(`resource (0x[0-9a-f]+) id/${name}\\b`).exec(resourcesDump);
-        assert.ok(match, `Signed APK resource table is missing id/${name}.`);
-        widgetIdHex[name] = match[1];
+      for (const [layoutEntry, idNames] of layoutChecks) {
+        const layoutTree = run(buildTools.aapt2, ['dump', 'xmltree', signed, '--file', layoutEntry], { quiet: true, allowFailure: true });
+        assert.equal(layoutTree.status, 0, `Compiled ${layoutEntry} is missing from the signed APK.`);
+        for (const name of idNames) {
+          const match = new RegExp(`resource (0x[0-9a-f]+) id/${name}\\b`).exec(resourcesDump);
+          assert.ok(match, `Signed APK resource table is missing id/${name}.`);
+          assert.ok(
+            layoutTree.stdout.includes(`@${match[1]}`),
+            `${layoutEntry} is missing a reference to id/${name} (${match[1]}).`,
+          );
+        }
       }
-      const layoutTree = run(buildTools.aapt2, ['dump', 'xmltree', signed, '--file', 'res/layout/nova_brief_widget.xml'], { quiet: true, allowFailure: true });
-      assert.equal(layoutTree.status, 0, 'Compiled res/layout/nova_brief_widget.xml is missing from the signed APK.');
-      for (const name of widgetIdNames) {
-        assert.ok(
-          layoutTree.stdout.includes(`@${widgetIdHex[name]}`),
-          `Widget layout is missing a reference to id/${name} (${widgetIdHex[name]}).`,
-        );
+      // Each provider info XML must compile with the intended target cell size.
+      const providerChecks = [
+        ['res/xml/nova_brief_widget_info.xml', 4, 2],
+        ['res/xml/nova_brief_compact_widget_info.xml', 2, 2],
+        ['res/xml/nova_brief_wide_widget_info.xml', 4, 1],
+        ['res/xml/nova_weather_widget_info.xml', 2, 2],
+        ['res/xml/nova_headline_widget_info.xml', 4, 1],
+        ['res/xml/nova_streak_widget_info.xml', 2, 2],
+      ];
+      for (const [providerEntry, cellsWide, cellsHigh] of providerChecks) {
+        const providerTree = run(buildTools.aapt2, ['dump', 'xmltree', signed, '--file', providerEntry], { quiet: true, allowFailure: true });
+        assert.equal(providerTree.status, 0, `Compiled ${providerEntry} is missing from the signed APK.`);
+        assert.match(providerTree.stdout, /appwidget-provider/, `${providerEntry} is not an appwidget-provider XML.`);
+        assert.match(providerTree.stdout, new RegExp(`targetCellWidth\\(0x[0-9a-f]+\\)=${cellsWide}\\b`), `${providerEntry} has the wrong targetCellWidth.`);
+        assert.match(providerTree.stdout, new RegExp(`targetCellHeight\\(0x[0-9a-f]+\\)=${cellsHigh}\\b`), `${providerEntry} has the wrong targetCellHeight.`);
       }
-      const providerTree = run(buildTools.aapt2, ['dump', 'xmltree', signed, '--file', 'res/xml/nova_brief_widget_info.xml'], { quiet: true, allowFailure: true });
-      assert.equal(providerTree.status, 0, 'Compiled res/xml/nova_brief_widget_info.xml is missing from the signed APK.');
-      assert.match(providerTree.stdout, /appwidget-provider/, 'App widget provider info XML is malformed.');
     }
 
     const diffArgs = [
@@ -749,7 +940,10 @@ function main() {
       '--reference', priorAbs,
       '--candidate', signed,
     ];
-    for (const entry of ['AndroidManifest.xml', 'assets/index.html', 'assets/sw.js', 'classes.dex', 'classes2.dex', 'resources.arsc', ...newResEntries]) {
+    for (const entry of [
+      'AndroidManifest.xml', 'assets/index.html', 'assets/sw.js', 'classes.dex', 'classes2.dex', 'resources.arsc',
+      ...newResEntries, ...replacedResEntries,
+    ]) {
       diffArgs.push('--track', entry);
     }
     const diffResult = run(python.cmd, [...python.prefix, ...diffArgs], { quiet: true, verbose });
@@ -764,6 +958,7 @@ function main() {
     if (nativeOverlayDir) {
       allowed.add('resources.arsc');
       allowed.add('classes.dex');
+      for (const name of replacedResEntries) allowed.add(name);
     }
     for (const name of changed) {
       assert.ok(allowed.has(name), `Unexpected entry changed: ${name}`);
@@ -800,6 +995,16 @@ function main() {
         assert.ok(tracked?.candidate, `Entry diff is missing ${name}.`);
         assert.equal(tracked.candidate.sha256, rebuiltHashes[name].sha256, `New resource ${name} does not match the apktool rebuild.`);
         assert.ok(diff.added.includes(name), `New resource ${name} was not added.`);
+      }
+      if (overlayReplacesMipmaps) {
+        assert.ok(replacedResEntries.length > 0, 'Replaced res/ entries were not reported by the repack (expected mipmap icon replacements).');
+      }
+      for (const name of replacedResEntries) {
+        const tracked = diff.tracked[name];
+        assert.ok(tracked?.candidate, `Entry diff is missing replaced resource ${name}.`);
+        assert.equal(tracked.candidate.sha256, rebuiltHashes[name].sha256, `Replaced resource ${name} does not match the apktool rebuild.`);
+        assert.ok(changed.includes(name), `Replaced resource ${name} was not reported as changed.`);
+        assert.ok(!diff.added.includes(name), `Replaced resource ${name} must not be reported as added.`);
       }
     } else {
       assert.equal(dexTracked.candidate.sha256, dexTracked.reference.sha256, 'classes.dex must stay byte-identical.');

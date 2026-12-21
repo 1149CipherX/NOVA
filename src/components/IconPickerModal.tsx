@@ -29,12 +29,21 @@ import { cn } from '@/utils/cn';
 export function IconPickerModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [selected, setSelected] = useState<number>(() => getActiveLauncherIconIdx());
   const [auto, setAuto] = useState<boolean>(() => isLauncherIconAutoEnabled());
+  const [wasOpen, setWasOpen] = useState(open);
   const dailyIdx = getDailyLauncherIndex();
+
+  // Refresh the visible state during the same render that opens the dialog, so
+  // the first painted frame never shows a stale icon or auto-switch value.
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setSelected(getActiveLauncherIconIdx());
+      setAuto(isLauncherIconAutoEnabled());
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
-    setSelected(getActiveLauncherIconIdx());
-    setAuto(isLauncherIconAutoEnabled());
     const sync = (e: Event) => {
       const key = (e as CustomEvent<string>).detail;
       if (key === LAUNCHER_ICON_KEY) setSelected(getActiveLauncherIconIdx());

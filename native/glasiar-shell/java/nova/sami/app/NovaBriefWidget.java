@@ -19,17 +19,32 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Native Daily Brief home-screen widget and quick-settings tile support.
+ * Native Daily Brief home-screen widgets and quick-settings tile support.
  *
  * The WebView bundle pushes the cached Daily Brief snapshot (weather, top
  * headline and study streak) through {@code NovaNative.updateDailyBriefWidget}
  * which calls {@link #updateSnapshot(Context, String)}. The snapshot is stored
- * in a private SharedPreferences file so the widget and tile stay useful after
- * the app process is gone, then all placed widgets and the QS tile are
- * refreshed. Tapping either surface opens {@code MainActivity} on Home.
+ * in a private SharedPreferences file so widgets and the tile stay useful after
+ * the app process is gone, then every placed widget and the QS tile are
+ * refreshed. Tapping any surface opens {@code MainActivity} on Home.
+ *
+ * Widget family:
+ *  - NovaBriefWidgetProvider          : full 4x2 Daily Brief (existing surface)
+ *  - NovaBriefCompactWidgetProvider   : compact 2x2 Daily Brief
+ *  - NovaBriefWideWidgetProvider      : wide 4x1 Daily Brief
+ *  - NovaWeatherWidgetProvider        : focused 2x2 weather card
+ *  - NovaHeadlineWidgetProvider       : focused 4x1 top-headline card
+ *  - NovaStudyStreakWidgetProvider    : focused 2x2 study-streak card
  */
 public final class NovaBriefWidget {
     static final String PREFS_NAME = "nova_brief_widget";
+
+    static final String LAYOUT_BRIEF = "nova_brief_widget";
+    static final String LAYOUT_BRIEF_COMPACT = "nova_brief_compact_widget";
+    static final String LAYOUT_BRIEF_WIDE = "nova_brief_wide_widget";
+    static final String LAYOUT_WEATHER = "nova_weather_widget";
+    static final String LAYOUT_HEADLINE = "nova_headline_widget";
+    static final String LAYOUT_STREAK = "nova_streak_widget";
 
     private static final String K_CITY = "city";
     private static final String K_TEMP = "temp";
@@ -138,7 +153,7 @@ public final class NovaBriefWidget {
         refreshAll(app);
     }
 
-    /** Refreshes all placed widgets and requests a QS tile listening pass. */
+    /** Refreshes every placed widget across all providers and requests a QS tile pass. */
     static void refreshAll(Context context) {
         if (context == null) return;
         Context app = context.getApplicationContext();
@@ -146,32 +161,69 @@ public final class NovaBriefWidget {
         try {
             AppWidgetManager manager = AppWidgetManager.getInstance(app);
             if (manager != null) {
-                int[] ids = manager.getAppWidgetIds(new ComponentName(app, NovaBriefWidgetProvider.class));
-                if (ids != null && ids.length > 0) {
-                    for (int id : ids) {
-                        try {
-                            RemoteViews views = buildRemoteViews(app);
-                            if (views != null) manager.updateAppWidget(id, views);
-                        } catch (Throwable ignored) { /* keep other widgets updating */ }
-                    }
-                }
+                refreshProvider(app, manager, NovaBriefWidgetProvider.class, LAYOUT_BRIEF);
+                refreshProvider(app, manager, NovaBriefCompactWidgetProvider.class, LAYOUT_BRIEF_COMPACT);
+                refreshProvider(app, manager, NovaBriefWideWidgetProvider.class, LAYOUT_BRIEF_WIDE);
+                refreshProvider(app, manager, NovaWeatherWidgetProvider.class, LAYOUT_WEATHER);
+                refreshProvider(app, manager, NovaHeadlineWidgetProvider.class, LAYOUT_HEADLINE);
+                refreshProvider(app, manager, NovaStudyStreakWidgetProvider.class, LAYOUT_STREAK);
             }
         } catch (Throwable ignored) { /* widget host unavailable */ }
         try { NovaBriefTileService.requestRefresh(app); } catch (Throwable ignored) {}
     }
 
-    /** Builds the widget RemoteViews from the cached snapshot. */
+    private static void refreshProvider(Context app, AppWidgetManager manager, Class<?> providerClass, String layoutName) {
+        try {
+            int[] ids = manager.getAppWidgetIds(new ComponentName(app, providerClass));
+            updateViews(app, manager, ids, layoutName);
+        } catch (Throwable ignored) { /* keep other widgets updating */ }
+    }
+
+    /** Pushes a fresh RemoteViews render to the given widget ids. Never throws. */
+    static void updateViews(Context context, AppWidgetManager manager, int[] ids, String layoutName) {
+        if (context == null || manager == null || ids == null) return;
+        for (int id : ids) {
+            try {
+                RemoteViews views = buildRemoteViews(context, layoutName);
+                if (views != null) manager.updateAppWidget(id, views);
+            } catch (Throwable ignored) { /* never crash the launcher */ }
+        }
+    }
+
+    /** Builds the full 4x2 Daily Brief widget RemoteViews from the cached snapshot. */
     static RemoteViews buildRemoteViews(Context context) {
-        if (context == null) return null;
-        int layoutId = resId(context, "nova_brief_widget", "layout");
+        return buildRemoteViews(context, LAYOUT_BRIEF);
+    }
+
+    /** Builds the RemoteViews for one widget layout name. Never throws. */
+    static RemoteViews buildRemoteViews(Context context, String layoutName) {
+        if (context == null || layoutName == null) return null;
+        try {
+            if (LAYOUT_BRIEF.equals(layoutName)) return buildBriefFull(context);
+            if (LAYOUT_BRIEF_COMPACT.equals(layoutName)) return buildBriefCompact(context);
+            if (LAYOUT_BRIEF_WIDE.equals(layoutName)) return buildBriefWide(context);
+            if (LAYOUT_WEATHER.equals(layoutName)) return buildWeather(context);
+            if (LAYOUT_HEADLINE.equals(layoutName)) return buildHeadline(context);
+            if (LAYOUT_STREAK.equals(layoutName)) return buildStreak(context);
+        } catch (Throwable ignored) { /* host/context unavailable */ }
+        return null;
+    }
+
+    private static RemoteViews create(Context context, String layoutName) {
+        int layoutId = resId(context, layoutName, "layout");
         if (layoutId == 0) return null;
-        RemoteViews views = new RemoteViews(context.getPackageName(), layoutId);
+        return new RemoteViews(context.getPackageName(), layoutId);
+    }
+
+    private static RemoteViews buildBriefFull(Context context) {
+        RemoteViews views = create(context, LAYOUT_BRIEF);
+        if (views == null) return null;
         Snapshot s = load(context);
 
         String weatherLine = weatherLine(s);
         String conditionLine = conditionLine(s);
         String headlineLine = headlineLine(s, weatherLine);
-        String streakLine = s.streak > 0 ? "\uD83D\uDD25 " + s.streak + "d" : "";
+        String streakLine = streakLine(s);
         String metaLine = metaLine(context, s);
 
         setText(views, context, "nova_brief_widget_weather", weatherLine);
@@ -179,12 +231,93 @@ public final class NovaBriefWidget {
         setText(views, context, "nova_brief_widget_headline", headlineLine);
         setText(views, context, "nova_brief_widget_streak", streakLine);
         setText(views, context, "nova_brief_widget_meta", metaLine);
+        bindOpen(views, context, "nova_brief_widget_root");
+        return views;
+    }
 
+    private static RemoteViews buildBriefCompact(Context context) {
+        RemoteViews views = create(context, LAYOUT_BRIEF_COMPACT);
+        if (views == null) return null;
+        Snapshot s = load(context);
+
+        String weatherLine = weatherLine(s);
+        setText(views, context, "nova_brief_compact_weather", weatherLine);
+        setText(views, context, "nova_brief_compact_condition", conditionLine(s));
+        setText(views, context, "nova_brief_compact_headline", headlineLine(s, weatherLine));
+        setText(views, context, "nova_brief_compact_streak", streakLine(s));
+        bindOpen(views, context, "nova_brief_compact_root");
+        return views;
+    }
+
+    private static RemoteViews buildBriefWide(Context context) {
+        RemoteViews views = create(context, LAYOUT_BRIEF_WIDE);
+        if (views == null) return null;
+        Snapshot s = load(context);
+
+        String weatherLine = weatherLine(s);
+        setText(views, context, "nova_brief_wide_weather", weatherLine);
+        setText(views, context, "nova_brief_wide_condition", conditionLine(s));
+        setText(views, context, "nova_brief_wide_headline", headlineLine(s, weatherLine));
+        setText(views, context, "nova_brief_wide_streak", streakLine(s));
+        setText(views, context, "nova_brief_wide_meta", metaLine(context, s));
+        bindOpen(views, context, "nova_brief_wide_root");
+        return views;
+    }
+
+    private static RemoteViews buildWeather(Context context) {
+        RemoteViews views = create(context, LAYOUT_WEATHER);
+        if (views == null) return null;
+        Snapshot s = load(context);
+
+        String temp = s.temp.length() > 0 ? s.temp + s.unit : "\u2014";
+        String condition = conditionLine(s);
+        if (condition.length() == 0) condition = "Open NOVA to load cached weather";
+        String city = s.city.length() > 0 ? s.city : "Tap to open NOVA";
+        setText(views, context, "nova_weather_widget_temp", temp);
+        setText(views, context, "nova_weather_widget_condition", condition);
+        setText(views, context, "nova_weather_widget_city", city);
+        setText(views, context, "nova_weather_widget_meta", metaLine(context, s));
+        bindOpen(views, context, "nova_weather_widget_root");
+        return views;
+    }
+
+    private static RemoteViews buildHeadline(Context context) {
+        RemoteViews views = create(context, LAYOUT_HEADLINE);
+        if (views == null) return null;
+        Snapshot s = load(context);
+
+        String headline = s.headline.length() > 0
+            ? s.headline
+            : "Open NOVA to load today's top headline.";
+        setText(views, context, "nova_headline_widget_headline", headline);
+        setText(views, context, "nova_headline_widget_source", s.headlineSource);
+        bindOpen(views, context, "nova_headline_widget_root");
+        return views;
+    }
+
+    private static RemoteViews buildStreak(Context context) {
+        RemoteViews views = create(context, LAYOUT_STREAK);
+        if (views == null) return null;
+        Snapshot s = load(context);
+
+        String streak = s.streak > 0
+            ? "\uD83D\uDD25 " + s.streak + (s.streak == 1 ? " day" : " days")
+            : "0 days";
+        String caption = s.streak > 0
+            ? "Keep it going today"
+            : "Open NOVA to start your streak";
+        setText(views, context, "nova_streak_widget_streak", streak);
+        setText(views, context, "nova_streak_widget_caption", caption);
+        setText(views, context, "nova_streak_widget_meta", metaLine(context, s));
+        bindOpen(views, context, "nova_streak_widget_root");
+        return views;
+    }
+
+    private static void bindOpen(RemoteViews views, Context context, String rootIdName) {
         try {
-            int rootId = resId(context, "nova_brief_widget_root", "id");
+            int rootId = resId(context, rootIdName, "id");
             if (rootId != 0) views.setOnClickPendingIntent(rootId, openPendingIntent(context));
         } catch (Throwable ignored) { /* tap simply does nothing if host rejects */ }
-        return views;
     }
 
     private static void setText(RemoteViews views, Context context, String idName, String text) {
@@ -228,6 +361,10 @@ public final class NovaBriefWidget {
             return "Open NOVA to load cached weather, top headlines and your streak.";
         }
         return "Open NOVA for today's top headline.";
+    }
+
+    private static String streakLine(Snapshot s) {
+        return s.streak > 0 ? "\uD83D\uDD25 " + s.streak + "d" : "";
     }
 
     private static String metaLine(Context context, Snapshot s) {
@@ -278,7 +415,7 @@ public final class NovaBriefWidget {
         return truncate(join(parts, " \u00B7 "), TILE_SUBTITLE_MAX);
     }
 
-    // ---- Tap-to-open intent (widget + tile) ------------------------------
+    // ---- Tap-to-open intent (widgets + tile) ------------------------------
 
     static Intent openIntent(Context context) {
         Intent intent = new Intent();

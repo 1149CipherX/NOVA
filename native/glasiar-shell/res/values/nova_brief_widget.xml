@@ -7,4 +7,24 @@
     <string name="nova_brief_widget_label">Nova Daily Brief</string>
     <string name="nova_brief_widget_description">Cached weather, top headline and study streak at a glance. Tap to open NOVA.</string>
     <string name="nova_brief_tile_label">Daily Brief</string>
+    <string name="nova_brief_compact_label">Nova Daily Brief · Compact</string>
+    <string name="nova_brief_compact_description">Compact 2×2 Daily Brief: cached weather, top headline and study streak.</string>
+    <string name="nova_brief_wide_label">Nova Daily Brief · Wide</string>
+    <string name="nova_brief_wide_description">Wide 4×1 Daily Brief: cached weather and top headline side by side.</string>
+    <string name="nova_weather_widget_title">NOVA · WEATHER</string>
+    <string name="nova_weather_widget_label">Nova Weather</string>
+    <string name="nova_weather_widget_description">Focused weather widget: cached temperature, condition and air quality. Tap to open NOVA.</string>
+    <string name="nova_weather_widget_empty_temp">—</string>
+    <string name="nova_weather_widget_empty_condition">Open NOVA to load cached weather</string>
+    <string name="nova_weather_widget_empty_city">Tap to open NOVA</string>
+    <string name="nova_weather_widget_empty_meta">Tap to open NOVA</string>
+    <string name="nova_headline_widget_title">NOVA · TOP HEADLINE</string>
+    <string name="nova_headline_widget_label">Nova Top Headline</string>
+    <string name="nova_headline_widget_description">Focused top-headline widget from the cached world news feed. Tap to open NOVA.</string>
+    <string name="nova_headline_widget_empty">Open NOVA to load today\'s top headline.</string>
+    <string name="nova_streak_widget_title">NOVA · STUDY STREAK</string>
+    <string name="nova_streak_widget_label">Nova Study Streak</string>
+    <string name="nova_streak_widget_description">Focused study-streak widget: your daily streak at a glance. Tap to open NOVA.</string>
+    <string name="nova_streak_widget_empty">0 days</string>
+    <string name="nova_streak_widget_caption">Open NOVA to start your streak</string>
 </resources>

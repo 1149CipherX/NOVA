@@ -49,6 +49,7 @@
     "test:net-safety": "node scripts/net-safety-smoke.mjs",
     "test:intelligence": "node scripts/intelligence-smoke.mjs",
     "test:webview": "node scripts/webview-integration-smoke.mjs",
+    "test:overlay": "node scripts/native-overlay-smoke.mjs",
     "test:security": "node scripts/applock-biometric-smoke.mjs",
     "audit:apk": "node scripts/audit-apk-package.mjs",
     "apk:release": "node scripts/apk-release.mjs",
