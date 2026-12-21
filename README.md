@@ -64,6 +64,6 @@ npm run verify
 
 ## Releases & Packaging
 
-- Every push to `main` runs **Verify NOVA** (`audit`, `typecheck`, `appmint:build`, `test:study`, `test:chess`, `test:chapters`, `test:fbise-accuracy`, `test:content-audit`, `test:storage`, `test:security`) and **Release NOVA**, which packages `Nova_latest_AppMint_Upload.zip` and publishes it to the rolling `latest` tag.
+- Every push to `main` runs **Verify NOVA** (`audit`, `typecheck`, `appmint:build`, `test:overlay`, `test:study`, `test:chess`, `test:chapters`, `test:fbise-accuracy`, `test:content-audit`, `test:storage`, `test:security`) and **Release NOVA**, which packages `Nova_latest_AppMint_Upload.zip` and publishes it to the rolling `latest` tag.
 - Tagged releases (`v*`, e.g., `v11.50.0`) automatically publish versioned AppMint ZIP releases with categorized release notes.
-- See [docs/APP-ARCHITECTURE.md](./docs/APP-ARCHITECTURE.md), [docs/NATIVE-NOTIFICATIONS.md](./docs/NATIVE-NOTIFICATIONS.md), and [Contributing](./CONTRIBUTING.md) for full details.
+- See [docs/APP-ARCHITECTURE.md](./docs/APP-ARCHITECTURE.md), [docs/WIDGETS.md](./docs/WIDGETS.md), [docs/NATIVE-NOTIFICATIONS.md](./docs/NATIVE-NOTIFICATIONS.md), and [Contributing](./CONTRIBUTING.md) for full details.

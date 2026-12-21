@@ -6,11 +6,13 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Build;
 import android.text.format.DateFormat;
 import android.view.View;
 import android.widget.RemoteViews;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -26,7 +28,10 @@ import java.util.Locale;
  * which calls {@link #updateSnapshot(Context, String)}. The snapshot is stored
  * in a private SharedPreferences file so widgets and the tile stay useful after
  * the app process is gone, then every placed widget and the QS tile are
- * refreshed. Tapping any surface opens {@code MainActivity} on Home.
+ * refreshed. Tapping a surface opens {@code MainActivity} directly on the screen
+ * that matches it (Daily Brief -> Home, Weather -> World Desk weather, Headline ->
+ * World Desk news, Study Streak -> Review, Exam Countdown -> Exam Prep,
+ * Today's Plan -> Planner); the quick-settings tile opens Home.
  *
  * Widget family:
  *  - NovaBriefWidgetProvider          : full 4x2 Daily Brief (existing surface)
@@ -35,6 +40,8 @@ import java.util.Locale;
  *  - NovaWeatherWidgetProvider        : focused 2x2 weather card
  *  - NovaHeadlineWidgetProvider       : focused 4x1 top-headline card
  *  - NovaStudyStreakWidgetProvider    : focused 2x2 study-streak card
+ *  - NovaExamWidgetProvider           : focused 2x2 exam-countdown card
+ *  - NovaPlanWidgetProvider           : focused 4x2 today's-plan card
  */
 public final class NovaBriefWidget {
     static final String PREFS_NAME = "nova_brief_widget";
@@ -45,6 +52,8 @@ public final class NovaBriefWidget {
     static final String LAYOUT_WEATHER = "nova_weather_widget";
     static final String LAYOUT_HEADLINE = "nova_headline_widget";
     static final String LAYOUT_STREAK = "nova_streak_widget";
+    static final String LAYOUT_EXAM = "nova_exam_widget";
+    static final String LAYOUT_PLAN = "nova_plan_widget";
 
     private static final String K_CITY = "city";
     private static final String K_TEMP = "temp";
@@ -56,9 +65,19 @@ public final class NovaBriefWidget {
     private static final String K_HEADLINE = "headline";
     private static final String K_HEADLINE_SOURCE = "headline_source";
     private static final String K_STREAK = "streak";
+    private static final String K_EXAM_DAYS = "exam_days";
+    private static final String K_EXAM_DATE_LABEL = "exam_date_label";
+    private static final String K_TASKS_TOTAL = "tasks_total";
+    private static final String K_TASKS_DONE = "tasks_done";
+    private static final String K_PLAN_LINES = "plan_lines";
     private static final String K_UPDATED_AT = "updated_at";
 
     private static final int OPEN_REQUEST_CODE = 1011;
+    private static final int OPEN_REQUEST_CODE_WEATHER = 1012;
+    private static final int OPEN_REQUEST_CODE_NEWS = 1013;
+    private static final int OPEN_REQUEST_CODE_REVIEW = 1014;
+    private static final int OPEN_REQUEST_CODE_EXAM = 1015;
+    private static final int OPEN_REQUEST_CODE_PLAN = 1016;
     private static final int TILE_LABEL_MAX = 24;
     private static final int TILE_CITY_MAX = 12;
     private static final int TILE_SUBTITLE_MAX = 64;
@@ -77,6 +96,11 @@ public final class NovaBriefWidget {
         String headline = "";
         String headlineSource = "";
         int streak = 0;
+        int examDays = -1;
+        String examDateLabel = "";
+        int tasksTotal = 0;
+        int tasksDone = 0;
+        List<String> planLines = new ArrayList<String>();
         long updatedAt = 0L;
 
         boolean hasWeather() {
@@ -102,6 +126,11 @@ public final class NovaBriefWidget {
             s.headline = prefs.getString(K_HEADLINE, "");
             s.headlineSource = prefs.getString(K_HEADLINE_SOURCE, "");
             s.streak = prefs.getInt(K_STREAK, 0);
+            s.examDays = prefs.getInt(K_EXAM_DAYS, -1);
+            s.examDateLabel = prefs.getString(K_EXAM_DATE_LABEL, "");
+            s.tasksTotal = prefs.getInt(K_TASKS_TOTAL, 0);
+            s.tasksDone = prefs.getInt(K_TASKS_DONE, 0);
+            s.planLines = splitLines(prefs.getString(K_PLAN_LINES, ""), 3);
             s.updatedAt = prefs.getLong(K_UPDATED_AT, 0L);
         } catch (Throwable ignored) { /* treat as empty snapshot */ }
         return s;
@@ -130,6 +159,21 @@ public final class NovaBriefWidget {
             String headline = clean(o.optString("headline", ""), 240);
             String headlineSource = clean(o.optString("headlineSource", ""), 48);
             int streak = clampInt(o.optInt("streak", 0), 0, 2000);
+            int examDays = -1;
+            if (o.has("examDays") && !o.isNull("examDays")) {
+                examDays = clampInt(o.optInt("examDays", -1), -3650, 3650);
+            }
+            String examDateLabel = clean(o.optString("examDateLabel", ""), 32);
+            int tasksTotal = clampInt(o.optInt("tasksTotal", 0), 0, 999);
+            int tasksDone = clampInt(o.optInt("tasksDone", 0), 0, tasksTotal);
+            List<String> planLines = new ArrayList<String>();
+            JSONArray planArray = o.optJSONArray("planLines");
+            if (planArray != null) {
+                for (int i = 0; i < planArray.length() && planLines.size() < 3; i++) {
+                    String line = clean(planArray.optString(i, ""), 72);
+                    if (line.length() > 0) planLines.add(line);
+                }
+            }
             long updatedAt = o.optLong("updatedAt", 0L);
             if (updatedAt <= 0L) updatedAt = System.currentTimeMillis();
 
@@ -145,6 +189,11 @@ public final class NovaBriefWidget {
                 .putString(K_HEADLINE, headline)
                 .putString(K_HEADLINE_SOURCE, headlineSource)
                 .putInt(K_STREAK, streak)
+                .putInt(K_EXAM_DAYS, examDays)
+                .putString(K_EXAM_DATE_LABEL, examDateLabel)
+                .putInt(K_TASKS_TOTAL, tasksTotal)
+                .putInt(K_TASKS_DONE, tasksDone)
+                .putString(K_PLAN_LINES, join(planLines, "\n"))
                 .putLong(K_UPDATED_AT, updatedAt)
                 .apply();
         } catch (Throwable ignored) {
@@ -167,6 +216,8 @@ public final class NovaBriefWidget {
                 refreshProvider(app, manager, NovaWeatherWidgetProvider.class, LAYOUT_WEATHER);
                 refreshProvider(app, manager, NovaHeadlineWidgetProvider.class, LAYOUT_HEADLINE);
                 refreshProvider(app, manager, NovaStudyStreakWidgetProvider.class, LAYOUT_STREAK);
+                refreshProvider(app, manager, NovaExamWidgetProvider.class, LAYOUT_EXAM);
+                refreshProvider(app, manager, NovaPlanWidgetProvider.class, LAYOUT_PLAN);
             }
         } catch (Throwable ignored) { /* widget host unavailable */ }
         try { NovaBriefTileService.requestRefresh(app); } catch (Throwable ignored) {}
@@ -205,6 +256,8 @@ public final class NovaBriefWidget {
             if (LAYOUT_WEATHER.equals(layoutName)) return buildWeather(context);
             if (LAYOUT_HEADLINE.equals(layoutName)) return buildHeadline(context);
             if (LAYOUT_STREAK.equals(layoutName)) return buildStreak(context);
+            if (LAYOUT_EXAM.equals(layoutName)) return buildExam(context);
+            if (LAYOUT_PLAN.equals(layoutName)) return buildPlan(context);
         } catch (Throwable ignored) { /* host/context unavailable */ }
         return null;
     }
@@ -231,7 +284,7 @@ public final class NovaBriefWidget {
         setText(views, context, "nova_brief_widget_headline", headlineLine);
         setText(views, context, "nova_brief_widget_streak", streakLine);
         setText(views, context, "nova_brief_widget_meta", metaLine);
-        bindOpen(views, context, "nova_brief_widget_root");
+        bindOpen(views, context, "nova_brief_widget_root", "home", "", "Daily Brief. " + weatherLine + ". Tap to open NOVA.");
         return views;
     }
 
@@ -245,7 +298,7 @@ public final class NovaBriefWidget {
         setText(views, context, "nova_brief_compact_condition", conditionLine(s));
         setText(views, context, "nova_brief_compact_headline", headlineLine(s, weatherLine));
         setText(views, context, "nova_brief_compact_streak", streakLine(s));
-        bindOpen(views, context, "nova_brief_compact_root");
+        bindOpen(views, context, "nova_brief_compact_root", "home", "", "Compact Daily Brief. " + weatherLine + ". Tap to open NOVA.");
         return views;
     }
 
@@ -260,7 +313,7 @@ public final class NovaBriefWidget {
         setText(views, context, "nova_brief_wide_headline", headlineLine(s, weatherLine));
         setText(views, context, "nova_brief_wide_streak", streakLine(s));
         setText(views, context, "nova_brief_wide_meta", metaLine(context, s));
-        bindOpen(views, context, "nova_brief_wide_root");
+        bindOpen(views, context, "nova_brief_wide_root", "home", "", "Wide Daily Brief. " + weatherLine + ". Tap to open NOVA.");
         return views;
     }
 
@@ -277,7 +330,8 @@ public final class NovaBriefWidget {
         setText(views, context, "nova_weather_widget_condition", condition);
         setText(views, context, "nova_weather_widget_city", city);
         setText(views, context, "nova_weather_widget_meta", metaLine(context, s));
-        bindOpen(views, context, "nova_weather_widget_root");
+        bindOpen(views, context, "nova_weather_widget_root", "worlddesk", "weather",
+            "Weather. " + temp + " " + condition + " in " + city + ". Tap to open World Desk weather.");
         return views;
     }
 
@@ -291,7 +345,8 @@ public final class NovaBriefWidget {
             : "Open NOVA to load today's top headline.";
         setText(views, context, "nova_headline_widget_headline", headline);
         setText(views, context, "nova_headline_widget_source", s.headlineSource);
-        bindOpen(views, context, "nova_headline_widget_root");
+        bindOpen(views, context, "nova_headline_widget_root", "worlddesk", "news",
+            "Top headline. " + headline + ". Tap to open World Desk news.");
         return views;
     }
 
@@ -309,14 +364,80 @@ public final class NovaBriefWidget {
         setText(views, context, "nova_streak_widget_streak", streak);
         setText(views, context, "nova_streak_widget_caption", caption);
         setText(views, context, "nova_streak_widget_meta", metaLine(context, s));
-        bindOpen(views, context, "nova_streak_widget_root");
+        bindOpen(views, context, "nova_streak_widget_root", "review", "",
+            "Study streak. " + streak + ". " + caption + ". Tap to open Review.");
         return views;
     }
 
-    private static void bindOpen(RemoteViews views, Context context, String rootIdName) {
+    private static RemoteViews buildExam(Context context) {
+        RemoteViews views = create(context, LAYOUT_EXAM);
+        if (views == null) return null;
+        Snapshot s = load(context);
+
+        String daysText;
+        String caption;
+        String dateLine;
+        if (s.examDays < 0) {
+            daysText = "\u2014";
+            caption = "Set your exam date in NOVA";
+            dateLine = "Tap to open Exam Prep";
+        } else if (s.examDays == 0) {
+            daysText = "TODAY";
+            caption = "Board exam day \u2014 you\u2019ve got this";
+            dateLine = s.examDateLabel;
+        } else if (s.examDays > 0) {
+            daysText = String.valueOf(s.examDays);
+            caption = s.examDays == 1 ? "day to go" : "days to go";
+            dateLine = s.examDateLabel.length() > 0 ? "Exam \u00B7 " + s.examDateLabel : "Tap to open Exam Prep";
+        } else {
+            daysText = "DONE";
+            caption = "Exam finished \u2014 review your results";
+            dateLine = s.examDateLabel.length() > 0 ? "Was \u00B7 " + s.examDateLabel : "Tap to open Exam Prep";
+        }
+        setText(views, context, "nova_exam_widget_days", daysText);
+        setText(views, context, "nova_exam_widget_caption", caption);
+        setText(views, context, "nova_exam_widget_date", dateLine);
+        bindOpen(views, context, "nova_exam_widget_root", "examprep", "",
+            "Exam countdown. " + daysText + " " + caption + ". Tap to open Exam Prep.");
+        return views;
+    }
+
+    private static RemoteViews buildPlan(Context context) {
+        RemoteViews views = create(context, LAYOUT_PLAN);
+        if (views == null) return null;
+        Snapshot s = load(context);
+
+        String progress;
+        if (s.tasksTotal > 0) {
+            progress = s.tasksDone + " of " + s.tasksTotal + " done";
+        } else if (!s.planLines.isEmpty()) {
+            progress = "Overdue tasks";
+        } else {
+            progress = "No tasks for today";
+        }
+        String tasks = join(s.planLines, "\n");
+        if (tasks.length() == 0) {
+            tasks = s.tasksTotal > 0
+                ? "All today's tasks are done. Nice work."
+                : "Open Planner to add today's study tasks.";
+        }
+        setText(views, context, "nova_plan_widget_progress", progress);
+        setText(views, context, "nova_plan_widget_tasks", tasks);
+        setText(views, context, "nova_plan_widget_meta", "Tap to open Planner");
+        bindOpen(views, context, "nova_plan_widget_root", "planner", "",
+            "Today's plan. " + progress + ". Tap to open Planner.");
+        return views;
+    }
+
+    private static void bindOpen(RemoteViews views, Context context, String rootIdName,
+                                 String module, String target, String description) {
         try {
             int rootId = resId(context, rootIdName, "id");
-            if (rootId != 0) views.setOnClickPendingIntent(rootId, openPendingIntent(context));
+            if (rootId == 0) return;
+            views.setOnClickPendingIntent(rootId, openPendingIntent(context, module, target));
+            if (description != null && description.length() > 0) {
+                views.setContentDescription(rootId, description);
+            }
         } catch (Throwable ignored) { /* tap simply does nothing if host rejects */ }
     }
 
@@ -418,19 +539,45 @@ public final class NovaBriefWidget {
     // ---- Tap-to-open intent (widgets + tile) ------------------------------
 
     static Intent openIntent(Context context) {
+        return openIntent(context, "home", "");
+    }
+
+    static Intent openIntent(Context context, String module, String target) {
+        String safeModule = module == null || module.length() == 0 ? "home" : module;
+        String safeTarget = target == null ? "" : target;
         Intent intent = new Intent();
         intent.setClassName(context.getPackageName(), "nova.sami.app.MainActivity");
-        intent.putExtra("novaModule", "home");
-        intent.putExtra("novaTarget", "");
+        intent.putExtra("novaModule", safeModule);
+        intent.putExtra("novaTarget", safeTarget);
+        // Mirror the notification route so the exact screen survives even if the
+        // host drops extras (MainActivity.extractRoute reads both forms).
+        intent.setData(Uri.parse("nova://nav/" + safeModule + "/" + safeTarget));
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return intent;
     }
 
     static PendingIntent openPendingIntent(Context context) {
-        Intent intent = openIntent(context);
+        return openPendingIntent(context, "home", "");
+    }
+
+    static PendingIntent openPendingIntent(Context context, String module, String target) {
+        Intent intent = openIntent(context, module, target);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
-        return PendingIntent.getActivity(context.getApplicationContext(), OPEN_REQUEST_CODE, intent, flags);
+        return PendingIntent.getActivity(
+            context.getApplicationContext(), requestCodeFor(module, target), intent, flags);
+    }
+
+    /** One request code per destination so PendingIntents never overwrite each other. */
+    private static int requestCodeFor(String module, String target) {
+        String m = module == null ? "" : module;
+        String t = target == null ? "" : target;
+        if ("worlddesk".equals(m) && "weather".equals(t)) return OPEN_REQUEST_CODE_WEATHER;
+        if ("worlddesk".equals(m) && "news".equals(t)) return OPEN_REQUEST_CODE_NEWS;
+        if ("review".equals(m)) return OPEN_REQUEST_CODE_REVIEW;
+        if ("examprep".equals(m)) return OPEN_REQUEST_CODE_EXAM;
+        if ("planner".equals(m)) return OPEN_REQUEST_CODE_PLAN;
+        return OPEN_REQUEST_CODE;
     }
 
     // ---- Small helpers ----------------------------------------------------
@@ -471,5 +618,16 @@ public final class NovaBriefWidget {
         String s = value.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').trim();
         while (s.contains("  ")) s = s.replace("  ", " ");
         return truncate(s, max);
+    }
+
+    private static List<String> splitLines(String raw, int max) {
+        List<String> out = new ArrayList<String>();
+        if (raw == null || raw.length() == 0) return out;
+        String[] parts = raw.split("\n");
+        for (String part : parts) {
+            String line = part == null ? "" : part.trim();
+            if (line.length() > 0 && out.size() < max) out.add(line);
+        }
+        return out;
     }
 }

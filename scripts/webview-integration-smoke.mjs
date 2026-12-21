@@ -1394,7 +1394,15 @@ try {
     localStorage.setItem('nova_world_saved_news', JSON.stringify(saved));
     localStorage.setItem('nova_weather_unit', JSON.stringify('c'));
     localStorage.setItem('nova_daily_streak', JSON.stringify({ count: 4, last: today }));
-    const keys = ['nova_world_weather', 'nova_world_news', 'nova_world_news_updated', 'nova_world_saved_news', 'nova_weather_unit', 'nova_daily_streak'];
+    const settings = JSON.parse(localStorage.getItem('nova_settings') || '{}');
+    settings.examDate = '2027-05-15';
+    localStorage.setItem('nova_settings', JSON.stringify(settings));
+    localStorage.setItem('nova_study_tasks', JSON.stringify([
+      { id: 'widget-t1', title: 'Ch 3 numericals', subject: 'Physics', due: today, priority: 'High', done: false, created: today },
+      { id: 'widget-t2', title: 'Essay outline', subject: 'English', due: today, priority: 'Normal', done: true, created: today },
+      { id: 'widget-t3', title: 'SQL joins practice', subject: 'Computer Science', due: '2026-12-01', priority: 'Normal', done: false, created: today },
+    ]));
+    const keys = ['nova_world_weather', 'nova_world_news', 'nova_world_news_updated', 'nova_world_saved_news', 'nova_weather_unit', 'nova_daily_streak', 'nova_settings', 'nova_study_tasks'];
     for (const key of keys) window.dispatchEvent(new CustomEvent('nova:ls', { detail: key }));
     const calls = window.__novaNativeCalls.updateDailyBriefWidget;
     return { count: calls.length, last: JSON.parse(calls[calls.length - 1]) };
@@ -1410,6 +1418,11 @@ try {
   assert.equal(widgetSnap1.headline, 'Widget headline: policy briefing', 'Widget snapshot missing top headline');
   assert.equal(widgetSnap1.headlineSource, 'Widget Wire', 'Widget snapshot missing headline source');
   assert.equal(widgetSnap1.streak, 4, 'Widget snapshot missing valid daily streak');
+  assert.ok(typeof widgetSnap1.examDays === 'number' && widgetSnap1.examDays > 0, `Widget snapshot exam countdown wrong: ${widgetSnap1.examDays}`);
+  assert.match(widgetSnap1.examDateLabel, /2027/, `Widget snapshot exam date label wrong: ${widgetSnap1.examDateLabel}`);
+  assert.equal(widgetSnap1.tasksTotal, 2, 'Widget snapshot must count only tasks due today');
+  assert.equal(widgetSnap1.tasksDone, 1, 'Widget snapshot must count completed tasks due today');
+  assert.deepEqual(widgetSnap1.planLines.map(line => line.split(' \u00B7 ')[0]), ['Computer Science', 'Physics'], `Widget plan must surface overdue + open tasks: ${JSON.stringify(widgetSnap1.planLines)}`);
   assert.equal(widgetSnap1.updatedAt, Date.parse('2026-12-21T08:20:00.000Z'), 'Widget snapshot freshness timestamp wrong');
   const widgetDedupe = await page.evaluate(() => {
     const before = window.__novaNativeCalls.updateDailyBriefWidget.length;
@@ -1431,8 +1444,14 @@ try {
     localStorage.setItem('nova_world_news_updated', JSON.stringify('2026-12-21T09:06:00.000Z'));
     localStorage.setItem('nova_weather_unit', JSON.stringify('f'));
     localStorage.setItem('nova_daily_streak', JSON.stringify({ count: 5, last: today }));
+    const settings = JSON.parse(localStorage.getItem('nova_settings') || '{}');
+    settings.examDate = '2027-06-01';
+    localStorage.setItem('nova_settings', JSON.stringify(settings));
+    localStorage.setItem('nova_study_tasks', JSON.stringify([
+      { id: 'widget-t4', title: 'Trig identities drill', subject: 'Math', due: today, priority: 'Normal', done: false, created: today },
+    ]));
     const before = window.__novaNativeCalls.updateDailyBriefWidget.length;
-    for (const key of ['nova_world_weather', 'nova_world_news', 'nova_world_news_updated', 'nova_weather_unit', 'nova_daily_streak']) {
+    for (const key of ['nova_world_weather', 'nova_world_news', 'nova_world_news_updated', 'nova_weather_unit', 'nova_daily_streak', 'nova_settings', 'nova_study_tasks']) {
       window.dispatchEvent(new CustomEvent('nova:ls', { detail: key }));
     }
     const calls = window.__novaNativeCalls.updateDailyBriefWidget;
@@ -1449,6 +1468,11 @@ try {
   assert.equal(widgetSnap2.headline, 'Saved fallback headline', 'Widget snapshot should fall back to a saved headline when news is empty');
   assert.equal(widgetSnap2.headlineSource, 'Saved Wire', 'Widget saved-headline source wrong');
   assert.equal(widgetSnap2.streak, 5, 'Widget snapshot did not reflect updated streak');
+  assert.ok(widgetSnap2.examDays > 0, 'Updated widget snapshot lost the exam countdown');
+  assert.match(widgetSnap2.examDateLabel, /2027/, 'Updated widget snapshot lost the exam date label');
+  assert.equal(widgetSnap2.tasksTotal, 1, 'Updated widget snapshot did not pick up the new today task');
+  assert.equal(widgetSnap2.tasksDone, 0, 'Updated widget snapshot should reset completed count');
+  assert.ok(widgetSnap2.planLines.length === 1 && widgetSnap2.planLines[0].includes('Trig identities drill'), `Updated widget plan wrong: ${JSON.stringify(widgetSnap2.planLines)}`);
   assert.equal(widgetSnap2.updatedAt, Date.parse('2026-12-21T09:06:00.000Z'), 'Widget snapshot freshness timestamp wrong after update');
   // Restore the cached unit so later checks keep their expected Celsius/°F state.
   await page.evaluate(() => {

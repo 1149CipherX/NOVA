@@ -34,6 +34,12 @@ NOVA remains a private, single-user, local-first application built for offline H
 - Question classifications strictly separate **`confirmedChapter` / `confirmedSlo` / `textbookRef`** (`classificationOrigin: 'curated-textbook'`) from **`inferredChapter` / `inferredTopic` / `inferredSlo` / `inferredStage` / `inferredDifficulty`** (`classificationOrigin: 'inferred-heuristic'`).
 - Only audited textbook/syllabus items carry `verificationStatus: 'verified'`; unverified items remain `'unverified'` and ambiguous items carry `'ambiguous'` + `reviewNote`.
 
+## Native Android widgets & tile (`native/glasiar-shell/`)
+
+- Eight `AppWidgetProvider`s (Daily Brief 4×2/2×2/4×1, Weather, Top Headline, Study Streak, Exam Countdown, Today's Plan) plus one quick-settings tile are declared in `manifest-components.xml` and rendered by `NovaBriefWidget.java`.
+- `src/lib/briefWidget.ts` pushes one cached snapshot (`NovaNative.updateDailyBriefWidget`) at boot and on `nova:ls` changes to weather, news, saved headlines, unit, streak, `nova_settings` and `nova_study_tasks`; no network calls, no new storage keys.
+- Each widget taps through to its own destination via per-route `PendingIntent` request codes and `nova://nav/<module>/<target>` data URIs; see [WIDGETS.md](./WIDGETS.md) for the catalog, snapshot schema and manual device test matrix.
+
 ## Offline & privacy contract
 
 - Core study content, exams, games, and local utilities run 100% offline.
@@ -45,5 +51,5 @@ NOVA remains a private, single-user, local-first application built for offline H
 - `npm run audit` & `npm run audit:core` (syntax, imports, key registry, `netClient` HTTP boundary, `v11.50` consistency)
 - `npm run typecheck` (`tsc --noEmit`)
 - `npm run appmint:build` (self-contained `dist/index.html` + `verify-appmint-output.mjs` source-vs-dist check)
-- `npm run verify` (`appmint:build` + all **37** audit, storage, IDB failure recovery, network-safety, intelligence/personalization, backup corruption/size/migration, FBISE provenance, Playwright WebView, Biometric bridge, and 57-route UI tests)
+- `npm run verify` (`appmint:build` + all `audit:*` / `test:*` suites, including `test:overlay` for the native widget/icon overlay, storage, IDB failure recovery, network-safety, intelligence/personalization, backup corruption/size/migration, FBISE provenance, Playwright WebView, Biometric bridge, and route UI tests)
 - Package `dist/` contents with `index.html` at ZIP root into `Nova_v11.50_AppMint_Upload.zip` for AppMint APK builds or Capacitor wrapping.

@@ -31,6 +31,7 @@ const WIDGETS = [
     layout: 'nova_brief_widget',
     info: 'nova_brief_widget_info',
     cells: [4, 2],
+    route: ['home', ''],
     ids: [
       'nova_brief_widget_root', 'nova_brief_widget_title', 'nova_brief_widget_streak',
       'nova_brief_widget_weather', 'nova_brief_widget_condition', 'nova_brief_widget_headline',
@@ -42,6 +43,7 @@ const WIDGETS = [
     layout: 'nova_brief_compact_widget',
     info: 'nova_brief_compact_widget_info',
     cells: [2, 2],
+    route: ['home', ''],
     ids: [
       'nova_brief_compact_root', 'nova_brief_compact_title', 'nova_brief_compact_streak',
       'nova_brief_compact_weather', 'nova_brief_compact_condition', 'nova_brief_compact_headline',
@@ -52,6 +54,7 @@ const WIDGETS = [
     layout: 'nova_brief_wide_widget',
     info: 'nova_brief_wide_widget_info',
     cells: [4, 1],
+    route: ['home', ''],
     ids: [
       'nova_brief_wide_root', 'nova_brief_wide_title', 'nova_brief_wide_streak',
       'nova_brief_wide_weather', 'nova_brief_wide_condition', 'nova_brief_wide_headline',
@@ -63,6 +66,7 @@ const WIDGETS = [
     layout: 'nova_weather_widget',
     info: 'nova_weather_widget_info',
     cells: [2, 2],
+    route: ['worlddesk', 'weather'],
     ids: [
       'nova_weather_widget_root', 'nova_weather_widget_title', 'nova_weather_widget_temp',
       'nova_weather_widget_condition', 'nova_weather_widget_city', 'nova_weather_widget_meta',
@@ -73,6 +77,7 @@ const WIDGETS = [
     layout: 'nova_headline_widget',
     info: 'nova_headline_widget_info',
     cells: [4, 1],
+    route: ['worlddesk', 'news'],
     ids: [
       'nova_headline_widget_root', 'nova_headline_widget_title', 'nova_headline_widget_source',
       'nova_headline_widget_headline',
@@ -83,9 +88,32 @@ const WIDGETS = [
     layout: 'nova_streak_widget',
     info: 'nova_streak_widget_info',
     cells: [2, 2],
+    route: ['review', ''],
     ids: [
       'nova_streak_widget_root', 'nova_streak_widget_title', 'nova_streak_widget_streak',
       'nova_streak_widget_caption', 'nova_streak_widget_meta',
+    ],
+  },
+  {
+    provider: 'NovaExamWidgetProvider',
+    layout: 'nova_exam_widget',
+    info: 'nova_exam_widget_info',
+    cells: [2, 2],
+    route: ['examprep', ''],
+    ids: [
+      'nova_exam_widget_root', 'nova_exam_widget_title', 'nova_exam_widget_days',
+      'nova_exam_widget_caption', 'nova_exam_widget_date',
+    ],
+  },
+  {
+    provider: 'NovaPlanWidgetProvider',
+    layout: 'nova_plan_widget',
+    info: 'nova_plan_widget_info',
+    cells: [4, 2],
+    route: ['planner', ''],
+    ids: [
+      'nova_plan_widget_root', 'nova_plan_widget_title', 'nova_plan_widget_progress',
+      'nova_plan_widget_tasks', 'nova_plan_widget_meta',
     ],
   },
 ];
@@ -132,7 +160,7 @@ const pngInfo = (buf) => {
   };
 };
 
-test('manifest declares all six exported widget receivers + tile service', () => {
+test('manifest declares all eight exported widget receivers + tile service', () => {
   for (const widget of WIDGETS) {
     const pattern = new RegExp(
       `<receiver[^>]*android:name="nova\\.sami\\.app\\.${widget.provider}"[^>]*android:exported="true"[^>]*>[\\s\\S]*?APPWIDGET_UPDATE[\\s\\S]*?android\\.appwidget\\.provider[\\s\\S]*?@xml/${widget.info}`,
@@ -219,7 +247,7 @@ for (const widget of WIDGETS) {
       if (id.endsWith('_title')) continue;
       assert.ok(builder.includes(`"${id}"`), `${dispatch} does not bind id ${id}`);
     }
-    assert.ok(builder.includes(`bindOpen(views, context, "${widget.ids[0]}")`), `${dispatch} must bind the root tap target`);
+    assert.ok(builder.includes(`bindOpen(views, context, "${widget.ids[0]}", "${widget.route[0]}", "${widget.route[1]}"`), `${dispatch} must bind the root tap target to ${widget.route.join('/')}`);
   });
 }
 
@@ -227,6 +255,7 @@ test('NovaBriefWidget refresh iterates every provider and never throws', () => {
   const ids = [
     'NovaBriefWidgetProvider', 'NovaBriefCompactWidgetProvider', 'NovaBriefWideWidgetProvider',
     'NovaWeatherWidgetProvider', 'NovaHeadlineWidgetProvider', 'NovaStudyStreakWidgetProvider',
+    'NovaExamWidgetProvider', 'NovaPlanWidgetProvider',
   ];
   for (const provider of ids) {
     assert.ok(
@@ -236,7 +265,14 @@ test('NovaBriefWidget refresh iterates every provider and never throws', () => {
   }
   assert.ok(widgetJava.includes('NovaBriefTileService.requestRefresh(app)'), 'refreshAll must refresh the QS tile');
   assert.ok(widgetJava.includes('PendingIntent.FLAG_IMMUTABLE'), 'PendingIntent must stay immutable on API 23+');
-  assert.ok(widgetJava.includes('novaModule') && widgetJava.includes('"home"'), 'tap intent must open Home');
+  assert.ok(widgetJava.includes('setContentDescription'), 'widget roots need accessible content descriptions');
+  for (const module of ['home', 'worlddesk', 'review', 'examprep', 'planner']) {
+    assert.ok(widgetJava.includes(`"${module}"`), `tap intent must support the ${module} destination`);
+  }
+  for (const code of ['OPEN_REQUEST_CODE', 'OPEN_REQUEST_CODE_WEATHER', 'OPEN_REQUEST_CODE_NEWS', 'OPEN_REQUEST_CODE_REVIEW', 'OPEN_REQUEST_CODE_EXAM', 'OPEN_REQUEST_CODE_PLAN']) {
+    assert.ok(widgetJava.includes(code), `missing distinct PendingIntent request code ${code}`);
+  }
+  assert.ok(widgetJava.includes('nova://nav/'), 'widget intents must mirror the nova://nav route');
 });
 
 test('transparent launcher icon overlays cover all six density buckets', () => {

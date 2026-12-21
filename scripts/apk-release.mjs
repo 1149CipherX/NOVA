@@ -813,6 +813,8 @@ function main() {
         'NovaWeatherWidgetProvider',
         'NovaHeadlineWidgetProvider',
         'NovaStudyStreakWidgetProvider',
+        'NovaExamWidgetProvider',
+        'NovaPlanWidgetProvider',
       ];
       for (const providerClass of widgetProviders) {
         assert.match(
@@ -866,13 +868,18 @@ function main() {
         'nova_brief_widget_bg', 'nova_brief_tile_icon',
         'nova_brief_widget_info', 'nova_brief_compact_widget_info', 'nova_brief_wide_widget_info',
         'nova_weather_widget_info', 'nova_headline_widget_info', 'nova_streak_widget_info',
+        'nova_exam_widget_info', 'nova_plan_widget_info',
         'nova_weather_widget_bg', 'nova_headline_widget_bg', 'nova_streak_widget_bg',
+        'nova_exam_widget_bg', 'nova_plan_widget_bg',
         'nova_brief_widget_label', 'nova_brief_compact_label', 'nova_brief_wide_label',
         'nova_weather_widget_label', 'nova_headline_widget_label', 'nova_streak_widget_label',
+        'nova_exam_widget_label', 'nova_plan_widget_label',
         'nova_brief_widget_description', 'nova_brief_compact_description', 'nova_brief_wide_description',
         'nova_weather_widget_description', 'nova_headline_widget_description', 'nova_streak_widget_description',
+        'nova_exam_widget_description', 'nova_plan_widget_description',
         'nova_brief_tile_label',
         'nova_weather_widget_title', 'nova_headline_widget_title', 'nova_streak_widget_title',
+        'nova_exam_widget_title', 'nova_plan_widget_title',
       ]) {
         assert.ok(resourcesDump.includes(marker), `Signed APK resource table is missing ${marker}.`);
       }
@@ -904,6 +911,14 @@ function main() {
           'nova_streak_widget_root', 'nova_streak_widget_title', 'nova_streak_widget_streak',
           'nova_streak_widget_caption', 'nova_streak_widget_meta',
         ]],
+        ['res/layout/nova_exam_widget.xml', [
+          'nova_exam_widget_root', 'nova_exam_widget_title', 'nova_exam_widget_days',
+          'nova_exam_widget_caption', 'nova_exam_widget_date',
+        ]],
+        ['res/layout/nova_plan_widget.xml', [
+          'nova_plan_widget_root', 'nova_plan_widget_title', 'nova_plan_widget_progress',
+          'nova_plan_widget_tasks', 'nova_plan_widget_meta',
+        ]],
       ];
       for (const [layoutEntry, idNames] of layoutChecks) {
         const layoutTree = run(buildTools.aapt2, ['dump', 'xmltree', signed, '--file', layoutEntry], { quiet: true, allowFailure: true });
@@ -925,6 +940,8 @@ function main() {
         ['res/xml/nova_weather_widget_info.xml', 2, 2],
         ['res/xml/nova_headline_widget_info.xml', 4, 1],
         ['res/xml/nova_streak_widget_info.xml', 2, 2],
+        ['res/xml/nova_exam_widget_info.xml', 2, 2],
+        ['res/xml/nova_plan_widget_info.xml', 4, 2],
       ];
       for (const [providerEntry, cellsWide, cellsHigh] of providerChecks) {
         const providerTree = run(buildTools.aapt2, ['dump', 'xmltree', signed, '--file', providerEntry], { quiet: true, allowFailure: true });
@@ -1003,7 +1020,15 @@ function main() {
         const tracked = diff.tracked[name];
         assert.ok(tracked?.candidate, `Entry diff is missing replaced resource ${name}.`);
         assert.equal(tracked.candidate.sha256, rebuiltHashes[name].sha256, `Replaced resource ${name} does not match the apktool rebuild.`);
-        assert.ok(changed.includes(name), `Replaced resource ${name} was not reported as changed.`);
+        // A replaced entry may legitimately rebuild to the exact bytes the prior
+        // APK already shipped (e.g. re-applying the same transparent mipmaps), in
+        // which case the diff reports it as unchanged rather than changed.
+        const expectedChanged = tracked.reference.sha256 !== tracked.candidate.sha256;
+        assert.equal(
+          changed.includes(name),
+          expectedChanged,
+          `Replaced resource ${name} change state does not match the rebuilt bytes.`,
+        );
         assert.ok(!diff.added.includes(name), `Replaced resource ${name} must not be reported as added.`);
       }
     } else {

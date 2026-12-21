@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/nova_exam_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/nova_exam_widget_bg"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/nova_exam_widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.12"
+        android:maxLines="1"
+        android:text="@string/nova_exam_widget_title"
+        android:textColor="#FFF9A8D4"
+        android:textSize="9sp" />
+
+    <TextView
+        android:id="@+id/nova_exam_widget_days"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:text="@string/nova_exam_widget_empty_days"
+        android:textColor="#FFFDF2F8"
+        android:textSize="26sp" />
+
+    <TextView
+        android:id="@+id/nova_exam_widget_caption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="1dp"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:text="@string/nova_exam_widget_empty_caption"
+        android:textColor="#FFFBCFE8"
+        android:textSize="10sp" />
+
+    <TextView
+        android:id="@+id/nova_exam_widget_date"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/nova_exam_widget_empty_date"
+        android:textColor="#FFB08AA0"
+        android:textSize="8.5sp" />
+</LinearLayout>

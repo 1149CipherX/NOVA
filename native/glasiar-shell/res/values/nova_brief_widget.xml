@@ -27,4 +27,16 @@
     <string name="nova_streak_widget_description">Focused study-streak widget: your daily streak at a glance. Tap to open NOVA.</string>
     <string name="nova_streak_widget_empty">0 days</string>
     <string name="nova_streak_widget_caption">Open NOVA to start your streak</string>
+    <string name="nova_exam_widget_title">NOVA · EXAM COUNTDOWN</string>
+    <string name="nova_exam_widget_label">Nova Exam Countdown</string>
+    <string name="nova_exam_widget_description">Days left until your board exam from the date saved in NOVA. Tap to open Exam Prep.</string>
+    <string name="nova_exam_widget_empty_days">—</string>
+    <string name="nova_exam_widget_empty_caption">Set your exam date in NOVA</string>
+    <string name="nova_exam_widget_empty_date">Tap to open Exam Prep</string>
+    <string name="nova_plan_widget_title">NOVA · TODAY\'S PLAN</string>
+    <string name="nova_plan_widget_label">Nova Today\'s Plan</string>
+    <string name="nova_plan_widget_description">Today\'s open study tasks and progress from Planner. Tap to open Planner.</string>
+    <string name="nova_plan_widget_empty_progress">No tasks for today</string>
+    <string name="nova_plan_widget_empty_tasks">Open Planner to add today\'s study tasks.</string>
+    <string name="nova_plan_widget_empty_meta">Tap to open Planner</string>
 </resources>
