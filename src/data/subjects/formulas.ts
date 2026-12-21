@@ -452,3 +452,5 @@ import { X19_FORMULAS } from '../expansions/expansionV1154Nexus';
 pushFormulasUnique(X19_FORMULAS);
 import { X20_FORMULAS } from '../expansions/expansionV1160Atlas';
 pushFormulasUnique(X20_FORMULAS);
+import { X21_FORMULAS } from '../expansions/expansionV1161StudyPack';
+pushFormulasUnique(X21_FORMULAS);

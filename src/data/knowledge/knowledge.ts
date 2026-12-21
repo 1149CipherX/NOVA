@@ -427,6 +427,7 @@ import { X16_CYBER, X16_PSYCH, X16_VIRTUES, X16_VICES, X16_LEGAL_MYTHS, X16_ETHI
 import { X18_CYBER, X18_PSYCH } from '../expansions/expansionV1153RichData';
 import { X19_CYBER, X19_PSYCH } from '../expansions/expansionV1154Nexus';
 import { X20_CYBER, X20_PSYCH, X20_ETHIC_SCENARIOS, X20_ISLAM_LAW, X20_USEFUL_LINKS, X20_VERIFIED_LINKS } from '../expansions/expansionV1160Atlas';
+import { X21_CYBER, X21_PSYCH, X21_ETHIC_SCENARIOS, X21_ISLAM_LAW, X21_USEFUL_LINKS, X21_VERIFIED_LINKS } from '../expansions/expansionV1161StudyPack';
 const appendUnique = <T>(target: T[], items: T[], keyFn: (item: T) => string) => {
   const seen = new Set(target.map(keyFn));
   for (const item of items) {
@@ -437,15 +438,17 @@ const appendUnique = <T>(target: T[], items: T[], keyFn: (item: T) => string) =>
     }
   }
 };
-appendUnique(CYBER, [...X6_CYBER, ...X7_CYBER, ...X8_CYBER, ...X9_CYBER, ...X10_CYBER, ...X11_CYBER, ...X12_CYBER, ...X13_CYBER, ...X14_CYBER, ...CYBER_EMPOWER_ITEMS, ...X15_CYBER, ...X16_CYBER, ...X18_CYBER, ...X19_CYBER, ...X20_CYBER], x => normPsych(x.t));
-appendUnique(PSYCH, [...X6_PSYCH, ...X7_PSYCH, ...X8_PSYCH, ...X9_PSYCH, ...X10_PSYCH, ...X11_PSYCH, ...X12_PSYCH, ...X13_PSYCH, ...X14_PSYCH, ...PSYCH_EMPOWER_ITEMS, ...X15_PSYCH, ...X16_PSYCH, ...X18_PSYCH, ...X19_PSYCH, ...X20_PSYCH], x => normPsych(x.t));
+appendUnique(CYBER, [...X6_CYBER, ...X7_CYBER, ...X8_CYBER, ...X9_CYBER, ...X10_CYBER, ...X11_CYBER, ...X12_CYBER, ...X13_CYBER, ...X14_CYBER, ...CYBER_EMPOWER_ITEMS, ...X15_CYBER, ...X16_CYBER, ...X18_CYBER, ...X19_CYBER, ...X20_CYBER, ...X21_CYBER], x => normPsych(x.t));
+appendUnique(PSYCH, [...X6_PSYCH, ...X7_PSYCH, ...X8_PSYCH, ...X9_PSYCH, ...X10_PSYCH, ...X11_PSYCH, ...X12_PSYCH, ...X13_PSYCH, ...X14_PSYCH, ...PSYCH_EMPOWER_ITEMS, ...X15_PSYCH, ...X16_PSYCH, ...X18_PSYCH, ...X19_PSYCH, ...X20_PSYCH, ...X21_PSYCH], x => normPsych(x.t));
 appendUnique(VIRTUES, [...X6_VIRTUES, ...X7_VIRTUES, ...X8_VIRTUES, ...X9_VIRTUES, ...X10_VIRTUES, ...X11_VIRTUES, ...X12_VIRTUES, ...X13_VIRTUES, ...X14_VIRTUES, ...X16_VIRTUES], x => normPsych(x.t));
 appendUnique(VICES, [...X6_VICES, ...X7_VICES, ...X8_VICES, ...X9_VICES, ...X10_VICES, ...X11_VICES, ...X12_VICES, ...X13_VICES, ...X14_VICES, ...X16_VICES], x => normPsych(x.t));
 appendUnique(LEGAL_MYTHS, [...X6_LEGAL_MYTHS, ...X7_LEGAL_MYTHS, ...X8_LEGAL_MYTHS, ...X9_LEGAL_MYTHS, ...X10_LEGAL_MYTHS, ...X11_LEGAL_MYTHS, ...X12_LEGAL_MYTHS, ...X13_LEGAL_MYTHS, ...X14_LEGAL_MYTHS, ...X15_LEGAL_MYTHS, ...X16_LEGAL_MYTHS], x => normPsych(x.myth));
-appendUnique(ETHIC_SCENARIOS, [...X6_ETHIC_SCENARIOS, ...X7_ETHIC_SCENARIOS, ...X8_ETHIC_SCENARIOS, ...X9_ETHIC_SCENARIOS, ...X10_ETHIC_SCENARIOS, ...X11_ETHIC_SCENARIOS, ...X12_ETHIC_SCENARIOS, ...X13_ETHIC_SCENARIOS, ...X14_ETHIC_SCENARIOS, ...X15_ETHIC_SCENARIOS, ...X16_ETHIC_SCENARIOS, ...X20_ETHIC_SCENARIOS], x => normPsych(x.sit));
+appendUnique(ETHIC_SCENARIOS, [...X6_ETHIC_SCENARIOS, ...X7_ETHIC_SCENARIOS, ...X8_ETHIC_SCENARIOS, ...X9_ETHIC_SCENARIOS, ...X10_ETHIC_SCENARIOS, ...X11_ETHIC_SCENARIOS, ...X12_ETHIC_SCENARIOS, ...X13_ETHIC_SCENARIOS, ...X14_ETHIC_SCENARIOS, ...X15_ETHIC_SCENARIOS, ...X16_ETHIC_SCENARIOS, ...X20_ETHIC_SCENARIOS, ...X21_ETHIC_SCENARIOS], x => normPsych(x.sit));
 USEFUL_LINKS.push(...X20_USEFUL_LINKS.filter(l => !USEFUL_LINKS.some(u => u.url === l.url)));
+USEFUL_LINKS.push(...X21_USEFUL_LINKS.filter(l => !USEFUL_LINKS.some(u => u.url === l.url)));
 VERIFIED_LINKS.push(...X20_VERIFIED_LINKS.filter(l => !VERIFIED_LINKS.some(u => u.url === l.url)));
+VERIFIED_LINKS.push(...X21_VERIFIED_LINKS.filter(l => !VERIFIED_LINKS.some(u => u.url === l.url)));
 /** Side-by-side Islamic guidance and Pakistani statutory position for common daily-life topics. */
-export const ISLAM_LAW = X20_ISLAM_LAW;
+export const ISLAM_LAW = [...X20_ISLAM_LAW, ...X21_ISLAM_LAW.filter(x => !X20_ISLAM_LAW.some(y => y.topic === x.topic))];
 appendUnique(UNIVERSITIES, [...X6_UNIVERSITIES, ...X7_UNIVERSITIES, ...X8_UNIVERSITIES, ...X9_UNIVERSITIES, ...X10_UNIVERSITIES, ...X11_UNIVERSITIES, ...X12_UNIVERSITIES, ...X13_UNIVERSITIES, ...X14_UNIVERSITIES], x => x.name.toLowerCase());
 appendUnique(AID_CHECKLIST, [...X6_AID_CHECKLIST, ...X7_AID_CHECKLIST, ...X8_AID_CHECKLIST, ...X9_AID_CHECKLIST, ...X10_AID_CHECKLIST, ...X11_AID_CHECKLIST, ...X12_AID_CHECKLIST, ...X13_AID_CHECKLIST, ...X14_AID_CHECKLIST], x => x);

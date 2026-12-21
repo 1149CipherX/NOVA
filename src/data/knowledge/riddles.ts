@@ -93,7 +93,8 @@ import { X16_RIDDLES } from '../expansions/expansionV1151RichData';
 import { X18_RIDDLES } from '../expansions/expansionV1153RichData';
 import { X19_RIDDLES } from '../expansions/expansionV1154Nexus';
 import { X20_RIDDLES } from '../expansions/expansionV1160Atlas';
-for (const r of [...X6_RIDDLES, ...X7_RIDDLES, ...X8_RIDDLES, ...X9_RIDDLES, ...X10_RIDDLES, ...X11_RIDDLES, ...X12_RIDDLES, ...X13_RIDDLES, ...X14_RIDDLES, ...X15_RIDDLES, ...X16_RIDDLES, ...X18_RIDDLES, ...X19_RIDDLES, ...X20_RIDDLES]) {
+import { X21_RIDDLES } from '../expansions/expansionV1161StudyPack';
+for (const r of [...X6_RIDDLES, ...X7_RIDDLES, ...X8_RIDDLES, ...X9_RIDDLES, ...X10_RIDDLES, ...X11_RIDDLES, ...X12_RIDDLES, ...X13_RIDDLES, ...X14_RIDDLES, ...X15_RIDDLES, ...X16_RIDDLES, ...X18_RIDDLES, ...X19_RIDDLES, ...X20_RIDDLES, ...X21_RIDDLES]) {
   if (!RIDDLES.some(y => y.id === r.id || normRiddle(y.q) === normRiddle(r.q))) RIDDLES.push(r);
 }
 

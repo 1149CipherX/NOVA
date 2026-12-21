@@ -394,9 +394,15 @@ function applyNativeOverlay(tree, overlayDir) {
   const resSrc = path.join(overlayDir, 'res');
   const smaliSrc = path.join(overlayDir, 'smali');
   let replacedValues = [];
+  let expectedNewResFiles = [];
   if (fs.existsSync(resSrc)) {
-    replacedValues = reconcileOverlayValues(resSrc, path.join(tree, 'res'));
-    mergeCopyDir(resSrc, path.join(tree, 'res'));
+    const resDest = path.join(tree, 'res');
+    replacedValues = reconcileOverlayValues(resSrc, resDest);
+    expectedNewResFiles = listFiles(resSrc, () => true)
+      .map(file => path.relative(resSrc, file).replace(/\\/g, '/'))
+      // res/values* directories compile into resources.arsc and are never stored as APK entries.
+      .filter(rel => !/^values([-/]|$)/.test(rel) && !fs.existsSync(path.join(resDest, rel)));
+    mergeCopyDir(resSrc, resDest);
   }
   if (fs.existsSync(smaliSrc)) mergeCopyDir(smaliSrc, path.join(tree, 'smali'));
   let insertedComponents = false;
@@ -433,7 +439,7 @@ function applyNativeOverlay(tree, overlayDir) {
     fs.writeFileSync(manifestPath, text);
     insertedComponents = keptBlocks.length > 0;
   }
-  return { insertedComponents };
+  return { insertedComponents, expectedNewResFiles };
 }
 
 function compileNativeDex({ javac, java, d8Jar, androidJar, nativeJavaDir, workDir, verbose }) {
@@ -731,7 +737,10 @@ function main() {
     const replacedResEntries = rebuiltResEntries.filter(name => !addedEntrySet.has(name));
     let rebuiltHashes = {};
     if (nativeOverlayDir) {
-      assert.ok(newResEntries.length > 0, 'Native overlay did not add any new res/ entries.');
+      assert.ok(
+        newResEntries.length > 0 || overlayResult.expectedNewResFiles.length === 0,
+        'Native overlay did not add any new res/ entries.',
+      );
       if (overlayReplacesMipmaps) {
         assert.ok(replacedResEntries.length > 0, 'Native overlay mipmaps did not replace any existing res/ entries.');
       }

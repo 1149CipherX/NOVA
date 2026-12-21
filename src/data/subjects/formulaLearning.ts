@@ -499,3 +499,6 @@ FORMULA_TECHNIQUES.push(...[...X6_FORMULA_TECHNIQUES, ...X7_FORMULA_TECHNIQUES, 
 import { X20_HOOKS, X20_TECHNIQUES } from '../expansions/expansionV1160Atlas';
 Object.assign(FORMULA_MEMORY_HOOKS, X20_HOOKS);
 FORMULA_TECHNIQUES.push(...X20_TECHNIQUES.filter(x => !FORMULA_TECHNIQUES.some(y => y.id === x.id)));
+import { X21_HOOKS, X21_TECHNIQUES } from '../expansions/expansionV1161StudyPack';
+Object.assign(FORMULA_MEMORY_HOOKS, X21_HOOKS);
+FORMULA_TECHNIQUES.push(...X21_TECHNIQUES.filter(x => !FORMULA_TECHNIQUES.some(y => y.id === x.id)));
