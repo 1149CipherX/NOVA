@@ -1,10 +1,15 @@
-import { Copy, Download, ExternalLink, Film, FolderOpen, Image as ImageIcon, Music, Plus, RefreshCw, Server, Terminal as TerminalIcon, Trash2 } from 'lucide-react';
+import { Copy, Download, ExternalLink, Film, FolderOpen, Image as ImageIcon, Music, Play, Plus, RefreshCw, Server, Terminal as TerminalIcon, Trash2, Video, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { getNovaNativeBridge } from '@/lib/androidBridge';
+import {
+  isDirectExtensionUrl, parseYouTubeVideoId, resolveMediaInApp, resolveOpenWebMedia,
+  type ArroxyHistoryEntry, type ResolvedMediaStream,
+} from '@/lib/arroxyResolve';
 import { addMediaBlobToLibrary } from '@/lib/mediaPlayer';
 import { MAX_MEDIA_DOWNLOAD_BYTES, netDownloadBlob, netJson, netRequest, useOnlineStatus } from '@/lib/netClient';
 import { lsGet, lsRemove } from '@/lib/storage';
-import { copyText, download, fmtBytes, normalizeSaveFilename, supportsSaveFilePicker, toast, uid } from '@/lib/utils';
+import { copyText, download, fmtBytes, normalizeSaveFilename, supportsSaveFilePicker, timeAgo, toast, uid } from '@/lib/utils';
+import { getYtSearchHost } from '@/lib/ytSearch';
 import { Btn, Chip, Empty, ErrorAlert, Modal, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
 import { useBrand } from '@/lib/brand';
@@ -13,29 +18,9 @@ interface QueueItem { id: string; url: string; fmt: string }
 type ArroxyPlatform = 'termux' | 'linux' | 'windows';
 interface YtPreview { id: string | null; title: string; author: string; thumb: string }
 type ArroxySaveDest = 'downloads' | 'ask-folder' | 'player';
-interface DownloadPromptState { defaultName: string; name: string; dest: ArroxySaveDest }
+interface DownloadPromptState { defaultName: string; name: string; dest: ArroxySaveDest; overrideStreamUrl?: string }
 const bashQuote = (value: string) => `'${value.replace(/'/g, `'"'"'`)}'`;
 const psQuote = (value: string) => `'${value.replace(/'/g, `''`)}'`;
-
-function parseYouTubeId(raw: string): string | null {
-  try {
-    const u = new URL(raw.trim());
-    const h = u.hostname.replace(/^www\./, '').toLowerCase();
-    if (h === 'youtu.be') {
-      const id = u.pathname.split('/').filter(Boolean)[0];
-      return id && /^[A-Za-z0-9_-]{6,15}$/.test(id) ? id : null;
-    }
-    if (h === 'youtube.com' || h === 'm.youtube.com' || h === 'music.youtube.com') {
-      const v = u.searchParams.get('v');
-      if (v && /^[A-Za-z0-9_-]{6,15}$/.test(v)) return v;
-      const parts = u.pathname.split('/').filter(Boolean);
-      if (['shorts', 'embed', 'live'].includes(parts[0] ?? '') && parts[1]) return parts[1];
-    }
-  } catch { /* invalid URL */ }
-  return null;
-}
-
-const isDirectMediaUrl = (raw: string) => /\.(mp3|m4a|aac|wav|ogg|flac|mp4|webm|mkv|mov|pdf|zip|apk|png|jpe?g|webp|svg|txt|json)(\?|$)/i.test(raw.trim());
 
 /** YouTube & video/audio downloader + Termux/Linux/PowerShell yt-dlp batch generator. */
 export function Arroxy({ onBack, onNavigate }: ModuleProps) {
@@ -43,10 +28,17 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
   const online = useOnlineStatus();
   const [modeTab, setModeTab] = useState<'inapp' | 'script'>('inapp');
   const [queue, setQueue] = useLocalState<QueueItem[]>('nova_arroxy_queue', []);
+  const [history, setHistory] = useLocalState<ArroxyHistoryEntry[]>('nova_arroxy_history', []);
   const [url, setUrl] = useState(() => {
     const prefill = lsGet<string>('nova_arroxy_prefill', '');
     return typeof prefill === 'string' && prefill ? prefill : '';
   });
+  const activeNativeJobRef = useRef<{ sourceUrl: string; fmt: string }>({ sourceUrl: '', fmt: 'best' });
+  const pushHistory = (entry: Omit<ArroxyHistoryEntry, 'id' | 'at'>) => {
+    setHistory(prev => [{ ...entry, id: uid(), at: new Date().toISOString() }, ...prev].slice(0, 40));
+  };
+  const [lastSavedTrackName, setLastSavedTrackName] = useState<string | null>(null);
+
   useEffect(() => {
     const prefill = lsGet<string>('nova_arroxy_prefill', '');
     if (prefill) {
@@ -54,8 +46,12 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
       lsRemove('nova_arroxy_prefill');
     }
     const onNativeDl = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ stage?: string; percent?: number; receivedBytes?: number; totalBytes?: number; filename?: string; mode?: string; localUrl?: string; message?: string }>).detail;
+      const detail = (ev as CustomEvent<{
+        stage?: string; percent?: number; receivedBytes?: number; totalBytes?: number;
+        filename?: string; mode?: string; localUrl?: string; message?: string;
+      }>).detail;
       if (!detail || typeof detail !== 'object') return;
+      const job = activeNativeJobRef.current;
       if (detail.stage === 'starting' || detail.stage === 'downloading') {
         setDlProgress(typeof detail.percent === 'number' ? Math.max(0.05, detail.percent / 100) : 0.35);
         setBusyMsg(detail.message || 'Downloading natively inside app…');
@@ -78,12 +74,29 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
             const name = detail.filename || 'nova-media.mp4';
             const audioLike = /\.(mp3|m4a|aac|wav|ogg|flac)$/i.test(name);
             const savedTrack = await addMediaBlobToLibrary(blobRes.data, name, audioLike ? 'audio' : 'video');
+            setLastSavedTrackName(savedTrack.name);
+            pushHistory({
+              filename: savedTrack.name,
+              sourceUrl: job.sourceUrl,
+              fmt: job.fmt,
+              size: savedTrack.size,
+              dest: 'player',
+              trackId: savedTrack.id,
+            });
             toast('Saved to Offline Media Player', { body: `${savedTrack.name} (${fmtBytes(savedTrack.size)})`, moduleId: 'media' });
           });
         } else {
           setBusyMsg(null);
           setDlProgress(null);
-          toast('Download complete', { body: detail.message || detail.filename });
+          const name = detail.filename || 'nova-media.mp4';
+          pushHistory({
+            filename: name,
+            sourceUrl: job.sourceUrl,
+            fmt: job.fmt,
+            size: detail.receivedBytes || detail.totalBytes || 0,
+            dest: 'downloads',
+          });
+          toast('Download complete', { body: detail.message || name });
         }
       } else if (detail.stage === 'error') {
         setBusyMsg(null);
@@ -93,7 +106,9 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
     };
     window.addEventListener('nova:arroxy-download', onNativeDl);
     return () => window.removeEventListener('nova:arroxy-download', onNativeDl);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
   const [serverTestMsg, setServerTestMsg] = useState<string | null>(null);
   const [fmt, setFmt] = useState('best');
   const [platform, setPlatform] = useState<ArroxyPlatform>('termux');
@@ -107,6 +122,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
   // In-app downloader state
   const [extractorUrl, setExtractorUrl] = useLocalState<string>('nova_arroxy_endpoint', 'https://api.cobalt.tools');
   const [preview, setPreview] = useState<YtPreview | null>(null);
+  const [resolvedStreams, setResolvedStreams] = useState<ResolvedMediaStream[]>([]);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [dlProgress, setDlProgress] = useState<number | null>(null);
   const [dlError, setDlError] = useState<string | null>(null);
@@ -115,36 +131,77 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
   const abortDlRef = useRef<AbortController | null>(null);
 
   const firstUrl = url.split(/\r?\n/).map(s => s.trim()).find(Boolean) ?? '';
+  const savedSearchHost = getYtSearchHost();
 
-  const previewYouTube = async () => {
+  const inspectLinkAndStreams = async () => {
     setDlError(null);
-    if (!firstUrl) { toast('Paste a YouTube or direct media link first'); return; }
-    const ytId = parseYouTubeId(firstUrl);
-    if (!ytId && !isDirectMediaUrl(firstUrl)) {
-      setDlError('Enter a valid YouTube link (youtube.com / youtu.be / shorts) or direct .mp4 / .mp3 media URL.');
+    setResolvedStreams([]);
+    if (!firstUrl) { toast('Paste a YouTube, webpage, or direct media link first'); return; }
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(firstUrl);
+      if (!['http:', 'https:'].includes(parsedUrl.protocol)) throw new Error('bad');
+    } catch {
+      setDlError('Enter a valid http(s) YouTube link, video webpage URL, or direct .mp4 / .mp3 link.');
       return;
     }
-    if (!ytId) {
-      setPreview({ id: null, title: firstUrl.split('/').pop()?.split('?')[0] || 'Direct media/file', author: new URL(firstUrl).hostname, thumb: '' });
+
+    const ytId = parseYouTubeVideoId(firstUrl);
+    if (ytId) {
+      const fallbackThumb = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+      setBusyMsg('Loading video metadata & checking available streams…');
+      const [oembed, resolved] = await Promise.all([
+        netJson<{ title?: string; author_name?: string; thumbnail_url?: string }>({
+          providerId: 'youtube-oembed',
+          url: `https://www.youtube.com/oembed?url=${encodeURIComponent(firstUrl)}&format=json`,
+          timeoutMs: 6500,
+        }),
+        resolveMediaInApp(firstUrl, extractorUrl, fmt),
+      ]);
+      setBusyMsg(null);
+      if (oembed.ok && oembed.data?.title) {
+        setPreview({
+          id: ytId,
+          title: oembed.data.title,
+          author: oembed.data.author_name ?? 'YouTube Creator',
+          thumb: oembed.data.thumbnail_url || fallbackThumb,
+        });
+      } else if (resolved.title) {
+        setPreview({
+          id: ytId,
+          title: resolved.title,
+          author: resolved.author || 'YouTube Creator',
+          thumb: resolved.thumb || fallbackThumb,
+        });
+      } else {
+        setPreview({ id: ytId, title: `YouTube Video (${ytId})`, author: oembed.ok ? 'Unknown author' : 'Preview', thumb: fallbackThumb });
+      }
+      if (resolved.ok && resolved.streams.length > 0) {
+        setResolvedStreams(resolved.streams);
+        setResolvedDirectUrl(resolved.streams[0].url);
+      } else if (resolved.note) {
+        setServerTestMsg(resolved.note);
+      }
       return;
     }
-    const fallbackThumb = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
-    setBusyMsg('Loading video metadata…');
-    const res = await netJson<{ title?: string; author_name?: string; thumbnail_url?: string }>({
-      providerId: 'youtube-oembed',
-      url: `https://www.youtube.com/oembed?url=${encodeURIComponent(firstUrl)}&format=json`,
-      timeoutMs: 6500,
-    });
+
+    // Direct media link or arbitrary video webpage (og:video / HTML5 <video>)
+    setBusyMsg('Probing video link / page streams…');
+    const resolved = await resolveOpenWebMedia(firstUrl);
     setBusyMsg(null);
-    if (res.ok && res.data?.title) {
-      setPreview({
-        id: ytId,
-        title: res.data.title,
-        author: res.data.author_name ?? 'YouTube Creator',
-        thumb: res.data.thumbnail_url || fallbackThumb,
-      });
-    } else {
-      setPreview({ id: ytId, title: `YouTube Video (${ytId})`, author: res.ok ? 'Unknown author' : 'Offline preview', thumb: fallbackThumb });
+    const fallbackTitle = parsedUrl.pathname.split('/').filter(Boolean).pop()?.split('?')[0] || parsedUrl.hostname;
+    setPreview({
+      id: null,
+      title: resolved.title || fallbackTitle,
+      author: resolved.author || parsedUrl.hostname,
+      thumb: resolved.thumb || '',
+    });
+    if (resolved.ok && resolved.streams.length > 0) {
+      setResolvedStreams(resolved.streams);
+      setResolvedDirectUrl(resolved.streams[0].url);
+      toast(`Found ${resolved.streams.length} downloadable stream${resolved.streams.length > 1 ? 's' : ''}`);
+    } else if (!isDirectExtensionUrl(firstUrl)) {
+      setDlError(resolved.note || 'No embedded MP4/WebM/MP3 video stream found on that page. Try pasting a direct media link or using yt-dlp Batch Script.');
     }
   };
 
@@ -164,45 +221,48 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
     return { blob: res.data };
   };
 
-  const openDownloadPrompt = (defaultDest: ArroxySaveDest) => {
+  const openDownloadPrompt = (defaultDest: ArroxySaveDest, overrideStream?: ResolvedMediaStream) => {
     setDlError(null);
-    setResolvedDirectUrl(null);
-    if (!firstUrl) { setDlError('Paste a YouTube or direct .mp4 / .mp3 link above before starting.'); return; }
+    setLastSavedTrackName(null);
+    if (!overrideStream) setResolvedDirectUrl(null);
+    const linkToCheck = overrideStream?.url || firstUrl;
+    if (!linkToCheck) { setDlError('Paste a YouTube, video page, or direct .mp4 / .mp3 link above before starting.'); return; }
     try {
-      const u = new URL(firstUrl);
+      const u = new URL(linkToCheck);
       if (!['http:', 'https:'].includes(u.protocol)) throw new Error('bad');
     } catch {
       setDlError('Invalid link — paste a valid http(s) YouTube or media URL.');
       return;
     }
-    const wantAudio = fmt === 'mp3' || fmt === 'm4a' || fmt === 'flac';
-    const extMatch = firstUrl.split('?')[0].match(/\.([a-z0-9]{2,5})$/i);
-    const ext = !parseYouTubeId(firstUrl) && extMatch ? extMatch[1].toLowerCase() : (wantAudio ? (fmt === 'flac' ? 'm4a' : fmt) : 'mp4');
-    const baseName = (preview?.title || `nova-${parseYouTubeId(firstUrl) ?? 'media'}`).replace(/[\\/:*?"<>|]+/g, ' ').trim();
+    const wantAudio = overrideStream ? overrideStream.kind === 'audio' : (fmt === 'mp3' || fmt === 'm4a' || fmt === 'flac');
+    const ext = overrideStream?.ext || (wantAudio ? (fmt === 'flac' ? 'm4a' : fmt) : 'mp4');
+    const baseName = (preview?.title || `nova-${parseYouTubeVideoId(firstUrl) ?? 'media'}`).replace(/[\\/:*?"<>|]+/g, ' ').trim();
     const defaultName = baseName.toLowerCase().endsWith(`.${ext}`) ? baseName : `${baseName}.${ext}`;
-    setDlPrompt({ defaultName, name: defaultName, dest: defaultDest });
+    setDlPrompt({ defaultName, name: defaultName, dest: defaultDest, overrideStreamUrl: overrideStream?.url });
   };
 
-  const runConfirmedDownload = async (outName: string, dest: ArroxySaveDest) => {
+  const runConfirmedDownload = async (outName: string, dest: ArroxySaveDest, overrideStreamUrl?: string) => {
     setDlPrompt(null);
     setDlError(null);
-    setResolvedDirectUrl(null);
-    if (!firstUrl) { setDlError('Paste a YouTube or direct .mp4 / .mp3 link above before starting.'); return; }
+    setLastSavedTrackName(null);
+    if (!overrideStreamUrl) setResolvedDirectUrl(null);
+    const sourceLink = overrideStreamUrl || firstUrl;
+    if (!sourceLink) { setDlError('Paste a YouTube or direct .mp4 / .mp3 link above before starting.'); return; }
     if (!online) {
       setDlError('You are offline — connect to Wi-Fi or mobile data to download media, or queue this link in a Termux yt-dlp Batch Script.');
       return;
     }
     try {
-      const u = new URL(firstUrl);
+      const u = new URL(sourceLink);
       if (!['http:', 'https:'].includes(u.protocol)) throw new Error('bad');
     } catch {
       setDlError('Invalid link — paste a valid http(s) YouTube or media URL.');
       return;
     }
 
-    const wantAudio = fmt === 'mp3' || fmt === 'm4a' || fmt === 'flac';
+    const wantAudio = fmt === 'mp3' || fmt === 'm4a' || fmt === 'flac' || /\.(mp3|m4a|aac|wav|ogg|flac)$/i.test(outName);
 
-    // 1. Optional Native Android / Capacitor download bridge
+    // 1. Optional Legacy / Capacitor download bridge
     if (dest !== 'player') {
       try {
         const w = window as unknown as {
@@ -211,22 +271,17 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
         };
         if (w.NovaMediaBridge?.downloadMedia) {
           setBusyMsg('Starting native device download…');
-          const nr = await w.NovaMediaBridge.downloadMedia({ url: firstUrl, format: fmt, filename: outName });
+          const nr = await w.NovaMediaBridge.downloadMedia({ url: sourceLink, format: fmt, filename: outName });
           setBusyMsg(null);
           if (nr?.ok) { toast('Downloaded on device', { body: nr.message || outName }); return; }
         }
         if (w.Android?.downloadMedia) {
-          w.Android.downloadMedia(firstUrl, fmt, outName);
+          w.Android.downloadMedia(sourceLink, fmt, outName);
           setBusyMsg(null);
           toast('Sent to Android Download Manager', { body: outName });
           return;
         }
-      } catch { /* fall through to web / extractor API */ }
-    }
-
-    if (!online) {
-      setDlError('You are offline. Reconnect for in-app downloads, or queue links under yt-dlp Script to run later.');
-      return;
+      } catch { /* fall through */ }
     }
 
     abortDlRef.current?.abort();
@@ -236,56 +291,34 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
 
     let nativeAsyncPending = false;
     try {
-      let targetStreamUrl = isDirectMediaUrl(firstUrl) ? firstUrl : '';
-      // 2. If YouTube / platform link, resolve stream via configured Cobalt-compatible API endpoint
+      let targetStreamUrl = overrideStreamUrl || (isDirectExtensionUrl(firstUrl) ? firstUrl : '');
       if (!targetStreamUrl) {
-        const ep = extractorUrl.trim().replace(/\/+$/, '');
-        if (!/^https?:\/\//i.test(ep)) {
-          setDlError('Enter a valid http(s) Cobalt / self-hosted extractor API URL below, or generate a yt-dlp script.');
-          return;
-        }
-        const epHost = (() => { try { return new URL(ep).hostname; } catch { return ep; } })();
-        setBusyMsg(`Contacting extractor (${epHost})…`);
-        const resolved = await netJson<{ status?: string; url?: string; picker?: { url?: string }[]; error?: { code?: string }; text?: string }>({
-          providerId: 'arroxy-api',
-          method: 'POST',
-          url: ep,
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            url: firstUrl,
-            downloadMode: wantAudio ? 'audio' : 'auto',
-            audioFormat: wantAudio ? (fmt === 'flac' ? 'wav' : fmt) : 'mp3',
-            videoQuality: ['2160', '1080', '720', '480'].includes(fmt) ? fmt : '1080',
-          }),
-          timeoutMs: 14000,
-          signal: ctrl.signal,
-        });
+        setBusyMsg('Resolving downloadable video/audio stream…');
+        const resolved = await resolveMediaInApp(firstUrl, extractorUrl, fmt);
         if (ctrl.signal.aborted) {
           toast('Download cancelled');
           return;
         }
-        const candidateUrl = resolved.ok
-          ? (resolved.data?.url || resolved.data?.picker?.[0]?.url || '')
-          : '';
-        if (!resolved.ok || !candidateUrl) {
-          const code = !resolved.ok ? resolved.error.message : (resolved.data?.error?.code || resolved.data?.text || 'No stream URL returned.');
-          if (/abort/i.test(code)) {
-            toast('Download cancelled');
-            return;
-          }
-          const isTurnstile = typeof code === 'string' && /auth\.jwt|turnstile|400|403/i.test(code);
-          setDlError(
-            isTurnstile
-              ? `Public ${epHost} requires Turnstile browser captcha (error.api.auth.jwt.missing). Tap "Local Termux (127.0.0.1:9000)" below, paste a direct .mp4/.mp3 URL, or use the "yt-dlp Batch Script" tab.`
-              : `In-app extraction unavailable (${code}). Tap "Local Termux (127.0.0.1:9000)", test your custom extractor URL, or use "yt-dlp Batch Script".`,
-          );
+        if (!resolved.ok || resolved.streams.length === 0) {
+          setDlError(resolved.note || 'Could not resolve a direct video/audio stream. Try Local Termux (127.0.0.1:9000), a Piped/Invidious host, or yt-dlp Batch Script.');
           return;
         }
-        targetStreamUrl = candidateUrl;
+        setResolvedStreams(resolved.streams);
+        if (resolved.title && !preview?.title) {
+          setPreview({
+            id: parseYouTubeVideoId(firstUrl),
+            title: resolved.title,
+            author: resolved.author || 'Video Source',
+            thumb: resolved.thumb || '',
+          });
+        }
+        const preferred = resolved.streams.find(s => (wantAudio ? s.kind === 'audio' : s.kind === 'video')) || resolved.streams[0];
+        targetStreamUrl = preferred.url;
       }
 
       setResolvedDirectUrl(targetStreamUrl);
-      setBusyMsg('Fetching media stream into app…');
+      setBusyMsg('Downloading stream directly inside app…');
+      activeNativeJobRef.current = { sourceUrl: firstUrl || sourceLink, fmt };
 
       // Prefer native CORS-free downloader when running in Glasiar APK (both Downloads and Save in NOVA Player)
       const nativeBridge = getNovaNativeBridge();
@@ -310,15 +343,26 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
       if (dl.blob && dl.blob.size > 0) {
         if (dest === 'player') {
           const savedTrack = await addMediaBlobToLibrary(dl.blob, outName, wantAudio ? 'audio' : 'video');
+          setLastSavedTrackName(savedTrack.name);
+          pushHistory({
+            filename: savedTrack.name,
+            sourceUrl: firstUrl || sourceLink,
+            fmt,
+            size: savedTrack.size,
+            dest: 'player',
+            trackId: savedTrack.id,
+          });
           toast('Saved to Offline Media Player', { body: `${savedTrack.name} (${fmtBytes(savedTrack.size)}) · ready in Media Player`, moduleId: 'media' });
         } else if (dest === 'ask-folder') {
           download(outName, dl.blob, dl.blob.type || (wantAudio ? 'audio/mpeg' : 'video/mp4'));
+          pushHistory({ filename: outName, sourceUrl: firstUrl || sourceLink, fmt, size: dl.blob.size, dest: 'downloads' });
         } else {
           download(outName, dl.blob, dl.blob.type || (wantAudio ? 'audio/mpeg' : 'video/mp4'), { direct: true });
+          pushHistory({ filename: outName, sourceUrl: firstUrl || sourceLink, fmt, size: dl.blob.size, dest: 'downloads' });
           toast('Download complete', { body: `${outName} (${fmtBytes(dl.blob.size)})` });
         }
       } else if (!/abort/i.test(dl.error || '')) {
-        setDlError(dl.error || 'Direct stream CORS blocked blob caching inside WebView, but a resolved stream link is ready below to open/download via browser.');
+        setDlError(dl.error || 'Direct stream CORS blocked blob caching inside browser preview, but a resolved stream link is ready below to open/download.');
       } else {
         toast('Download cancelled');
       }
@@ -329,6 +373,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
       }
     }
   };
+
   const add = () => {
     const rawLines = url.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
     if (!rawLines.length) return;
@@ -346,6 +391,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
     setUrl('');
     if (rejected > 0) toast(`Queued ${valid.length}, skipped ${rejected} invalid URL(s)`);
   };
+
   const fmtFlag = (f: string) =>
     f === 'mp3' ? '-x --audio-format mp3 --audio-quality 0'
       : f === 'm4a' ? '-x --audio-format m4a --audio-quality 0'
@@ -355,38 +401,40 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
               : f === '720' ? '-f "bv*[height<=720]+ba/b[height<=720]/b"'
                 : f === '480' ? '-f "bv*[height<=480]+ba/b[height<=480]/b"'
                   : '-f "bv*+ba/b"';
+
   const generate = () => {
     if (!queue.length) return;
     const safeExtra = extraFlags.replace(/[;&|`$><\r\n]/g, ' ').trim();
+    const safeDir = outDir.trim().replace(/[;&|`$><\r\n]/g, '') || '~/Downloads';
     const sharedOpts = [
-      allowPlaylist ? '--yes-playlist' : '--no-playlist',
-      embedSubs ? '--write-subs --write-auto-subs --embed-subs --sub-langs "en.*,ur.*"' : '',
-      embedMeta ? '--embed-thumbnail --add-metadata' : '',
-      '--ignore-errors',
+      allowPlaylist ? '' : '--no-playlist',
+      embedSubs ? '--write-auto-subs --sub-lang en' : '',
+      embedMeta ? '--embed-metadata --embed-thumbnail' : '',
+      '--no-mtime',
       safeExtra,
     ].filter(Boolean).join(' ');
-    const safeDir = (outDir.trim() || (platform === 'windows' ? '$HOME\\Downloads\\Arroxy' : '~/Downloads/Arroxy')).replace(/[;&|`$><\r\n]/g, '');
+
     if (platform === 'windows') {
       const lines = [
-        b('# Generated by NOVA ✦ Arroxy — run in PowerShell (requires yt-dlp & ffmpeg on PATH)'),
-        '$ErrorActionPreference = "Continue"',
-        `New-Item -ItemType Directory -Force -Path ${psQuote(safeDir.replace(/^~/, '$HOME'))} | Out-Null`,
-        `Set-Location ${psQuote(safeDir.replace(/^~/, '$HOME'))}`,
+        b('# Generated by NOVA ✦ Arroxy — Windows PowerShell (requires yt-dlp & ffmpeg)'),
+        '$ErrorActionPreference = "Stop"',
+        `New-Item -ItemType Directory -Force -Path ${psQuote(safeDir.replace('~/storage/shared', '$HOME/Downloads'))} | Out-Null`,
+        `Set-Location ${psQuote(safeDir.replace('~/storage/shared', '$HOME/Downloads'))}`,
         '',
       ];
       for (const q of queue) {
-        lines.push(`Write-Host ${psQuote(`-> ${q.url}`)}`, `yt-dlp ${fmtFlag(q.fmt)} ${sharedOpts} -o "%(title)s.%(ext)s" ${psQuote(q.url)}`, '');
+        lines.push(`Write-Host ${psQuote(`Downloading: ${q.url}`)}`, `yt-dlp ${fmtFlag(q.fmt)} ${sharedOpts} -o "%(title)s.%(ext)s" ${psQuote(q.url)}`, '');
       }
-      lines.push(`Write-Host "Completed queue."`);
+      lines.push('Write-Host "Done." -ForegroundColor Green');
       setScript(lines.join('\n'));
       return;
     }
+
     const lines = platform === 'termux'
       ? [
         '#!/data/data/com.termux/files/usr/bin/bash',
-        b('# Generated by NOVA ✦ Arroxy — unrestricted format/batch script for Termux.'),
+        b('# Generated by NOVA ✦ Arroxy — Termux setup (one-time): pkg install -y python ffmpeg && pip install yt-dlp'),
         'set -e',
-        'command -v yt-dlp >/dev/null 2>&1 || { pkg update -y && pkg install -y python ffmpeg && pip install -U yt-dlp; }',
         'termux-setup-storage || true',
         `mkdir -p ${safeDir}`,
         `cd ${safeDir}`,
@@ -406,6 +454,63 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
     lines.push('echo "All queued items processed."');
     setScript(lines.join('\n'));
   };
+
+  const renderServerPresets = () => (
+    <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
+      <div className="flex flex-wrap gap-1">
+        <button
+          type="button"
+          onClick={() => setExtractorUrl('http://127.0.0.1:9000')}
+          className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--accent-2)]"
+        >
+          <TerminalIcon size={10} /> Local Termux (127.0.0.1:9000)
+        </button>
+        {savedSearchHost && (
+          <button
+            type="button"
+            onClick={() => setExtractorUrl(savedSearchHost)}
+            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--ok)]"
+          >
+            <Server size={10} /> Use Search Host
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={async () => {
+            const ep = extractorUrl.trim().replace(/\/+$/, '');
+            if (!/^https?:\/\//i.test(ep)) { setServerTestMsg('Enter a valid http(s) URL.'); return; }
+            setServerTestMsg('Testing server…');
+            const bridge = getNovaNativeBridge();
+            if (bridge?.searchYouTubeNative) {
+              try {
+                const raw = bridge.searchYouTubeNative(JSON.stringify({ url: ep, method: 'GET', timeoutMs: 5000 }), 'arroxy_http');
+                const parsed = JSON.parse(raw || '{}') as { ok?: boolean; status?: number; error?: string };
+                setServerTestMsg(parsed.ok || (parsed.status && parsed.status < 500) ? `Reachable (HTTP ${parsed.status || 200})` : `Unreachable / error: ${parsed.error || 'No response'}`);
+                return;
+              } catch { /* fall through */ }
+            }
+            const r = await netRequest({ providerId: 'arroxy-api', url: ep, method: 'GET', timeoutMs: 5000 });
+            setServerTestMsg(r.ok ? `Reachable (${r.latencyMs}ms)` : `Unreachable / protected: ${r.error.message}`);
+          }}
+          className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--ink)]"
+        >
+          <Server size={10} /> Test Server
+        </button>
+        <button
+          type="button"
+          onClick={async () => {
+            const cmd = 'pkg install -y nodejs-lts ffmpeg && npx cobalt-api@latest';
+            if (await copyText(cmd)) toast('Termux local Cobalt command copied');
+          }}
+          className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--muted)]"
+        >
+          <Copy size={10} /> Copy Termux Server Cmd
+        </button>
+      </div>
+      {serverTestMsg && <p className="text-[9.5px] text-[var(--muted)]">{serverTestMsg}</p>}
+    </div>
+  );
+
   return (
     <ModuleShell title="Arroxy · YouTube & Video/Audio" sub="In-app downloader + Termux/PC yt-dlp batch builder" onBack={onBack} icon={<Download size={17} />}>
       <Tabs
@@ -442,19 +547,31 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
         <div className="space-y-3">
           <div className="bento space-y-2 p-3.5">
             <div className="flex items-center justify-between">
-              <span className="micro">YouTube or Direct Video/Audio URL</span>
+              <span className="micro">YouTube, Video Page, or Direct Media URL</span>
               <Chip tone={online ? 'ok' : 'warn'}>{online ? 'Online' : 'Offline'}</Chip>
             </div>
             <div className="flex gap-1.5">
-              <input
-                value={url}
-                onChange={e => setUrl(e.target.value)}
-                placeholder="https://youtube.com/watch?v=… or .mp4 / .mp3 URL"
-                aria-label="YouTube or media link"
-                inputMode="url"
-                className="field flex-1 font-mono text-[11px]"
-              />
-              <Btn small onClick={() => void previewYouTube()}>Preview</Btn>
+              <div className="relative min-w-0 flex-1">
+                <input
+                  value={url}
+                  onChange={e => setUrl(e.target.value)}
+                  placeholder="https://youtube.com/watch?v=…, webpage, or .mp4 / .mp3"
+                  aria-label="YouTube or media link"
+                  inputMode="url"
+                  className={cn('field w-full font-mono text-[11px]', url && 'pr-8')}
+                />
+                {url && (
+                  <button
+                    type="button"
+                    onClick={() => { setUrl(''); setPreview(null); setResolvedStreams([]); setDlError(null); setResolvedDirectUrl(null); }}
+                    aria-label="Clear URL"
+                    className="absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md text-[var(--muted)] hover:text-[var(--ink)]"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+              <Btn small onClick={() => void inspectLinkAndStreams()}>Preview</Btn>
             </div>
             <div className="flex flex-col gap-1.5 sm:grid sm:grid-cols-2">
               <select value={fmt} onChange={e => setFmt(e.target.value)} className="field w-full" aria-label="In-app format">
@@ -468,46 +585,12 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
               <input
                 value={extractorUrl}
                 onChange={e => setExtractorUrl(e.target.value)}
-                placeholder="Cobalt / Extractor API URL"
+                placeholder="Cobalt, Piped, Invidious, or 127.0.0.1:9000"
                 aria-label="Extractor API URL"
                 className="field w-full font-mono text-[10px]"
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
-              <div className="flex flex-wrap gap-1">
-                <button
-                  type="button"
-                  onClick={() => setExtractorUrl('http://127.0.0.1:9000')}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--accent-2)]"
-                >
-                  <TerminalIcon size={10} /> Local Termux (127.0.0.1:9000)
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const ep = extractorUrl.trim().replace(/\/+$/, '');
-                    if (!/^https?:\/\//i.test(ep)) { setServerTestMsg('Enter a valid http(s) URL.'); return; }
-                    setServerTestMsg('Testing server…');
-                    const r = await netRequest({ providerId: 'arroxy-api', url: ep, method: 'GET', timeoutMs: 5000 });
-                    setServerTestMsg(r.ok ? `Reachable (${r.latencyMs}ms)` : `Unreachable / protected: ${r.error.message}`);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--ink)]"
-                >
-                  <Server size={10} /> Test Server
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const cmd = 'pkg install -y nodejs-lts ffmpeg && npx cobalt-api@latest';
-                    if (await copyText(cmd)) toast('Termux local Cobalt command copied');
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--muted)]"
-                >
-                  <Copy size={10} /> Copy Termux Server Cmd
-                </button>
-              </div>
-              {serverTestMsg && <p className="text-[9.5px] text-[var(--muted)]">{serverTestMsg}</p>}
-            </div>
+            {renderServerPresets()}
             <div className="flex gap-2">
               <Btn variant="grad" className="flex-1" disabled={!!busyMsg} onClick={() => openDownloadPrompt('downloads')}>
                 <Download size={13} /> Download File
@@ -525,10 +608,22 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
             )}
           </div>
 
+          {lastSavedTrackName && (
+            <div className="bento flex items-center justify-between gap-2 border-[var(--ok)]/40 bg-[color-mix(in_srgb,var(--ok)_9%,transparent)] p-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-bold text-[var(--ok)]">Saved inside Offline Player</p>
+                <p className="truncate text-[10px] text-[var(--muted)]">{lastSavedTrackName}</p>
+              </div>
+              <Btn small variant="grad" onClick={() => onNavigate('media')}>
+                <Play size={11} /> Play Now
+              </Btn>
+            </div>
+          )}
+
           {preview && (
             <div className="bento flex items-center gap-3 p-3">
               {preview.thumb ? (
-                <img src={preview.thumb} alt={preview.title} className="h-14 w-24 shrink-0 rounded-lg object-cover border border-white/10" />
+                <img src={preview.thumb} alt={preview.title} className="h-14 w-24 shrink-0 rounded-lg border border-white/10 object-cover" />
               ) : (
                 <div className="grid h-14 w-24 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[.04]">
                   <Film size={20} className="text-[var(--accent-2)]" />
@@ -564,6 +659,34 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
             </div>
           )}
 
+          {resolvedStreams.length > 0 && (
+            <Section title={`Resolved Streams (${resolvedStreams.length})`}>
+              <div className="space-y-1.5">
+                {resolvedStreams.slice(0, 8).map((st, idx) => (
+                  <div key={`${st.url}-${idx}`} className="bento flex flex-wrap items-center justify-between gap-2 p-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-1.5 truncate text-[11px] font-bold">
+                        {st.kind === 'audio' ? <Music size={12} className="shrink-0 text-[var(--accent-2)]" /> : <Video size={12} className="shrink-0 text-[var(--accent-2)]" />}
+                        <span className="truncate">{st.label}</span>
+                      </p>
+                      <p className="truncate text-[9px] text-[var(--muted)]">
+                        .{st.ext.toUpperCase()}{st.sizeText ? ` · ${st.sizeText}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Btn small variant="soft" disabled={!!busyMsg} onClick={() => openDownloadPrompt('player', st)}>
+                        <Music size={11} /> Player
+                      </Btn>
+                      <Btn small variant="grad" disabled={!!busyMsg} onClick={() => openDownloadPrompt('downloads', st)}>
+                        <Download size={11} /> Save
+                      </Btn>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+
           {resolvedDirectUrl && (
             <div className="bento border-[var(--ok)]/40 p-3">
               <p className="text-[10.5px] font-bold text-[var(--ok)]">Direct Stream Ready</p>
@@ -586,8 +709,47 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
             />
           )}
 
+          {history.length > 0 && (
+            <Section
+              title={`Recent In-App Downloads (${history.length})`}
+              right={<button type="button" onClick={() => setHistory([])} className="text-[9px] font-bold uppercase text-[var(--bad)]">Clear</button>}
+            >
+              <div className="space-y-1.5">
+                {history.slice(0, 8).map(h => (
+                  <div key={h.id} className="bento flex items-center gap-2 p-2.5">
+                    <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[.05] text-[var(--accent-2)]">
+                      {h.dest === 'player' ? <Music size={14} /> : <Download size={14} />}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11px] font-semibold">{h.filename}</p>
+                      <p className="truncate text-[9px] text-[var(--muted)]">
+                        {h.dest === 'player' ? b('NOVA Player') : 'Downloads/NOVA'}
+                        {h.size > 0 ? ` · ${fmtBytes(h.size)}` : ''} · {timeAgo(h.at)}
+                      </p>
+                    </div>
+                    {h.dest === 'player' && (
+                      <Btn small variant="soft" onClick={() => onNavigate('media')}>
+                        <Play size={11} /> Play
+                      </Btn>
+                    )}
+                    {h.sourceUrl && (
+                      <button
+                        type="button"
+                        aria-label={`Reuse ${h.filename} URL`}
+                        onClick={() => setUrl(h.sourceUrl)}
+                        className="rounded-lg border border-white/10 px-2 py-1 text-[9px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]"
+                      >
+                        Reuse
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+
           <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
-            Before downloading, you can edit the file name and choose where it saves (Device Downloads, Choose Folder, or {b('NOVA Offline Player')}). Direct <code>.mp3/.mp4</code> links cache cleanly into IndexedDB when saved in {b('NOVA Player')}.
+            Supports direct <code>.mp4/.mp3/.webm</code> links, extensionless CDN streams, webpages with embedded HTML5 video, Piped/Invidious servers, and self-hosted/Termux Cobalt endpoints. Save directly to Device Downloads or {b('NOVA Offline Player')}.
           </p>
         </div>
       ) : (
@@ -597,41 +759,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
               <label className="micro mb-1 block">URL or bulk URLs (one per line)</label>
               <textarea value={url} onChange={e => setUrl(e.target.value)} rows={2} placeholder="https://… (paste one or many links)" className="field font-mono text-[11px]" aria-label="Video URL" inputMode="url" />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
-              <div className="flex flex-wrap gap-1">
-                <button
-                  type="button"
-                  onClick={() => setExtractorUrl('http://127.0.0.1:9000')}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--accent-2)]"
-                >
-                  <TerminalIcon size={10} /> Local Termux (127.0.0.1:9000)
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const ep = extractorUrl.trim().replace(/\/+$/, '');
-                    if (!/^https?:\/\//i.test(ep)) { setServerTestMsg('Enter a valid http(s) URL.'); return; }
-                    setServerTestMsg('Testing server…');
-                    const r = await netRequest({ providerId: 'arroxy-api', url: ep, method: 'GET', timeoutMs: 5000 });
-                    setServerTestMsg(r.ok ? `Reachable (${r.latencyMs}ms)` : `Unreachable / protected: ${r.error.message}`);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--ink)]"
-                >
-                  <Server size={10} /> Test Server
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const cmd = 'pkg install -y nodejs-lts ffmpeg && npx cobalt-api@latest';
-                    if (await copyText(cmd)) toast('Termux local Cobalt command copied');
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--muted)]"
-                >
-                  <Copy size={10} /> Copy Termux Server Cmd
-                </button>
-              </div>
-              {serverTestMsg && <p className="text-[9.5px] text-[var(--muted)]">{serverTestMsg}</p>}
-            </div>
+            {renderServerPresets()}
             <div className="flex gap-2">
               <select value={fmt} onChange={e => setFmt(e.target.value)} className="field flex-1" aria-label="Format">
                 <option value="best">Best Video + Audio</option>
@@ -727,47 +855,13 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
-              <div className="flex flex-wrap gap-1">
-                <button
-                  type="button"
-                  onClick={() => setExtractorUrl('http://127.0.0.1:9000')}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--accent-2)]"
-                >
-                  <TerminalIcon size={10} /> Local Termux (127.0.0.1:9000)
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const ep = extractorUrl.trim().replace(/\/+$/, '');
-                    if (!/^https?:\/\//i.test(ep)) { setServerTestMsg('Enter a valid http(s) URL.'); return; }
-                    setServerTestMsg('Testing server…');
-                    const r = await netRequest({ providerId: 'arroxy-api', url: ep, method: 'GET', timeoutMs: 5000 });
-                    setServerTestMsg(r.ok ? `Reachable (${r.latencyMs}ms)` : `Unreachable / protected: ${r.error.message}`);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--ink)]"
-                >
-                  <Server size={10} /> Test Server
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const cmd = 'pkg install -y nodejs-lts ffmpeg && npx cobalt-api@latest';
-                    if (await copyText(cmd)) toast('Termux local Cobalt command copied');
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--muted)]"
-                >
-                  <Copy size={10} /> Copy Termux Server Cmd
-                </button>
-              </div>
-              {serverTestMsg && <p className="text-[9.5px] text-[var(--muted)]">{serverTestMsg}</p>}
-            </div>
+            {renderServerPresets()}
             <div className="flex gap-2">
               <Btn variant="ghost" className="flex-1" onClick={() => setDlPrompt(null)}>Cancel</Btn>
               <Btn
                 variant="grad"
                 className="flex-1"
-                onClick={() => void runConfirmedDownload(normalizeSaveFilename(dlPrompt.name, dlPrompt.defaultName), dlPrompt.dest)}
+                onClick={() => void runConfirmedDownload(normalizeSaveFilename(dlPrompt.name, dlPrompt.defaultName), dlPrompt.dest, dlPrompt.overrideStreamUrl)}
               >
                 <Download size={13} /> Start Download
               </Btn>

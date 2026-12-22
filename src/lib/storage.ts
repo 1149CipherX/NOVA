@@ -64,7 +64,7 @@ export const ALL_LS_KEYS = [
   // Developer coffee/support URL override & cached GitHub remote release metadata
   'nova_support_url', 'nova_update_state',
   // Hourly personalized sync & YouTube/YT Music client preferences
-  'nova_interest_wiki', 'nova_hourly_sync', 'nova_yt_search_hist', 'nova_yt_view_mode', 'nova_yt_privacy_embed', 'nova_yt_search_host', 'nova_yt_queue', 'nova_arroxy_prefill',
+  'nova_interest_wiki', 'nova_hourly_sync', 'nova_yt_search_hist', 'nova_yt_view_mode', 'nova_yt_privacy_embed', 'nova_yt_search_host', 'nova_yt_queue', 'nova_arroxy_prefill', 'nova_arroxy_history',
 ] as const;
 
 export type IdbLifecycleState = 'healthy' | 'degraded' | 'blocked' | 'quota-exceeded' | 'unavailable';

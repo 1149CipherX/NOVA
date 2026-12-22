@@ -56,6 +56,8 @@ public final class NovaYtSearchHelper {
     private NovaYtSearchHelper() {}
 
     public static String searchYouTube(String query, String mode) {
+        if ("arroxy_resolve".equalsIgnoreCase(mode)) return arroxyResolveMedia(query);
+        if ("arroxy_http".equalsIgnoreCase(mode)) return arroxyHttpProxy(query);
         JSONObject out = new JSONObject();
         JSONArray items = new JSONArray();
         Set<String> seen = new HashSet<String>();
@@ -308,13 +310,10 @@ public final class NovaYtSearchHelper {
                 @Override
                 public void run() {
                     HttpURLConnection conn = null;
+                    String resolvedCleanName = cleanName;
                     try {
                         emitDownloadEvent(activity, "starting", 0, 0L, 0L, cleanName, mode, "", "Connecting to stream…");
-                        conn = (HttpURLConnection) new URL(rawUrl.trim()).openConnection();
-                        conn.setInstanceFollowRedirects(true);
-                        conn.setConnectTimeout(15000);
-                        conn.setReadTimeout(30000);
-                        conn.setRequestProperty("User-Agent", "NOVA-Arroxy/1.0");
+                        conn = openFollowedConnection(rawUrl.trim(), "GET", null, null, 15000, 30000);
                         int code = conn.getResponseCode();
                         if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
                         long total = conn.getContentLengthLong();
@@ -324,28 +323,23 @@ public final class NovaYtSearchHelper {
                         if (mime == null || mime.trim().isEmpty()) {
                             mime = "audio".equalsIgnoreCase(mode) ? "audio/mpeg" : "video/mp4";
                         }
+                        resolvedCleanName = refineExtFromMime(cleanName, mime, mode);
 
                         String localUrl = "";
                         if (isPlayerCache) {
                             File cacheDir = new File(activity.getCacheDir(), "nova_arroxy");
                             if (!cacheDir.exists()) cacheDir.mkdirs();
-                            // Clear older temp files in nova_arroxy so cache stays small
-                            File[] existing = cacheDir.listFiles();
-                            if (existing != null) {
-                                for (File old : existing) {
-                                    try { old.delete(); } catch (Throwable ignored) {}
-                                }
-                            }
-                            File dest = new File(cacheDir, cleanName);
+                            trimCacheDir(cacheDir, 4, 12L * 3600L * 1000L);
+                            File dest = new File(cacheDir, resolvedCleanName);
                             try (InputStream in = conn.getInputStream();
                                  FileOutputStream out = new FileOutputStream(dest, false)) {
-                                copyBoundedWithProgress(activity, in, out, total, cleanName, mode);
+                                copyBoundedWithProgress(activity, in, out, total, resolvedCleanName, mode);
                             }
-                            localUrl = "https://appassets.androidplatform.net/arroxy_cache/" + Uri.encode(cleanName);
-                            emitDownloadEvent(activity, "done", 100, dest.length(), Math.max(total, dest.length()), cleanName, mode, localUrl, "Cached for NOVA Player import");
+                            localUrl = "https://appassets.androidplatform.net/arroxy_cache/" + Uri.encode(resolvedCleanName);
+                            emitDownloadEvent(activity, "done", 100, dest.length(), Math.max(total, dest.length()), resolvedCleanName, mode, localUrl, "Cached for NOVA Player import");
                         } else if (Build.VERSION.SDK_INT >= 29) {
                             ContentValues values = new ContentValues();
-                            values.put(MediaStore.Downloads.DISPLAY_NAME, cleanName);
+                            values.put(MediaStore.Downloads.DISPLAY_NAME, resolvedCleanName);
                             values.put(MediaStore.Downloads.MIME_TYPE, mime.split(";")[0].trim());
                             values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/NOVA");
                             ContentResolver cr = activity.getContentResolver();
@@ -354,33 +348,35 @@ public final class NovaYtSearchHelper {
                             try (InputStream in = conn.getInputStream();
                                  OutputStream out = cr.openOutputStream(itemUri)) {
                                 if (out == null) throw new IllegalStateException("Download stream failed");
-                                copyBoundedWithProgress(activity, in, out, total, cleanName, mode);
+                                copyBoundedWithProgress(activity, in, out, total, resolvedCleanName, mode);
                             }
-                            emitDownloadEvent(activity, "done", 100, Math.max(0L, total), Math.max(0L, total), cleanName, mode, "", "Saved to Downloads/NOVA/" + cleanName);
+                            emitDownloadEvent(activity, "done", 100, Math.max(0L, total), Math.max(0L, total), resolvedCleanName, mode, "", "Saved to Downloads/NOVA/" + resolvedCleanName);
+                            final String toastName = resolvedCleanName;
                             activity.runOnUiThread(new Runnable() {
                                 @Override
                                 public void run() {
-                                    Toast.makeText(activity, "Saved to Downloads/NOVA: " + cleanName, Toast.LENGTH_SHORT).show();
+                                    Toast.makeText(activity, "Saved to Downloads/NOVA: " + toastName, Toast.LENGTH_SHORT).show();
                                 }
                             });
                         } else {
                             File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NOVA");
                             if (!dir.exists()) dir.mkdirs();
-                            File dest = new File(dir, cleanName);
+                            File dest = new File(dir, resolvedCleanName);
                             try (InputStream in = conn.getInputStream();
                                  FileOutputStream out = new FileOutputStream(dest, false)) {
-                                copyBoundedWithProgress(activity, in, out, total, cleanName, mode);
+                                copyBoundedWithProgress(activity, in, out, total, resolvedCleanName, mode);
                             }
-                            emitDownloadEvent(activity, "done", 100, dest.length(), Math.max(total, dest.length()), cleanName, mode, "", "Saved to Downloads/NOVA/" + cleanName);
+                            emitDownloadEvent(activity, "done", 100, dest.length(), Math.max(total, dest.length()), resolvedCleanName, mode, "", "Saved to Downloads/NOVA/" + resolvedCleanName);
+                            final String toastName = resolvedCleanName;
                             activity.runOnUiThread(new Runnable() {
                                 @Override
                                 public void run() {
-                                    Toast.makeText(activity, "Saved to Downloads/NOVA: " + cleanName, Toast.LENGTH_SHORT).show();
+                                    Toast.makeText(activity, "Saved to Downloads/NOVA: " + toastName, Toast.LENGTH_SHORT).show();
                                 }
                             });
                         }
                     } catch (final Throwable err) {
-                        emitDownloadEvent(activity, "error", 0, 0L, 0L, cleanName, mode, "", err.getMessage() != null ? err.getMessage() : "Download failed");
+                        emitDownloadEvent(activity, "error", 0, 0L, 0L, resolvedCleanName, mode, "", err.getMessage() != null ? err.getMessage() : "Download failed");
                         activity.runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
@@ -572,6 +568,298 @@ public final class NovaYtSearchHelper {
             sb.append(c);
         }
         return sb.toString().trim();
+    }
+
+    private static String arroxyHttpProxy(String jsonPayload) {
+        JSONObject out = new JSONObject();
+        HttpURLConnection conn = null;
+        try {
+            JSONObject req = new JSONObject(jsonPayload == null ? "{}" : jsonPayload);
+            String url = req.optString("url", "").trim();
+            String method = req.optString("method", "GET").toUpperCase(Locale.US);
+            if (!"POST".equals(method) && !"HEAD".equals(method)) method = "GET";
+            int timeoutMs = Math.max(3000, Math.min(20000, req.optInt("timeoutMs", 12000)));
+            String body = req.optString("body", "");
+            JSONObject hdrs = req.optJSONObject("headers");
+
+            URL u = new URL(url);
+            String p = u.getProtocol().toLowerCase(Locale.US);
+            if (!"http".equals(p) && !"https".equals(p)) throw new IllegalStateException("Only HTTP/HTTPS allowed");
+
+            conn = openFollowedConnection(url, method, "POST".equals(method) ? body : null, hdrs, timeoutMs, timeoutMs);
+            int status = conn.getResponseCode();
+            String ct = conn.getContentType();
+            InputStream stream = status >= 200 && status < 400 ? conn.getInputStream() : conn.getErrorStream();
+            String respText = "";
+            if (stream != null && !"HEAD".equals(method)) {
+                ByteArrayOutputStream bufOut = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int n;
+                int total = 0;
+                while ((n = stream.read(buf)) != -1) {
+                    total += n;
+                    if (total > 2 * 1024 * 1024) break;
+                    bufOut.write(buf, 0, n);
+                }
+                stream.close();
+                respText = new String(bufOut.toByteArray(), StandardCharsets.UTF_8);
+            }
+            out.put("ok", status >= 200 && status < 300);
+            out.put("status", status);
+            out.put("contentType", ct != null ? ct : "");
+            out.put("body", respText);
+            if (status < 200 || status >= 300) {
+                out.put("error", "HTTP " + status);
+            }
+        } catch (Throwable err) {
+            try {
+                out.put("ok", false);
+                out.put("status", 0);
+                out.put("body", "");
+                out.put("error", err.getMessage() != null ? err.getMessage() : "Native HTTP error");
+            } catch (Throwable ignored) {}
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return out.toString();
+    }
+
+    private static String arroxyResolveMedia(String rawUrl) {
+        JSONObject out = new JSONObject();
+        JSONArray streams = new JSONArray();
+        HttpURLConnection conn = null;
+        try {
+            if (rawUrl == null || rawUrl.trim().isEmpty()) {
+                out.put("ok", false);
+                out.put("streams", streams);
+                return out.toString();
+            }
+            String trimmed = rawUrl.trim();
+            URL initial = new URL(trimmed);
+            String proto = initial.getProtocol().toLowerCase(Locale.US);
+            if (!"http".equals(proto) && !"https".equals(proto)) throw new IllegalStateException("Only HTTP/HTTPS URLs allowed");
+
+            conn = openFollowedConnection(trimmed, "GET", null, null, 10000, 12000);
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
+
+            String finalUrl = conn.getURL() != null ? conn.getURL().toString() : trimmed;
+            String mime = conn.getContentType();
+            String mimeLow = mime != null ? mime.toLowerCase(Locale.US) : "";
+            long contentLen = conn.getContentLengthLong();
+
+            if (mimeLow.startsWith("video/") || mimeLow.startsWith("audio/") || mimeLow.startsWith("application/octet-stream")) {
+                boolean isAudio = mimeLow.startsWith("audio/");
+                String ext = guessExtFromMime(mimeLow, finalUrl, isAudio ? "audio" : "video");
+                JSONObject item = new JSONObject();
+                item.put("url", finalUrl);
+                item.put("label", (isAudio ? "Direct Audio" : "Direct Video") + " (" + mimeLow.split(";")[0].trim() + ")");
+                item.put("kind", isAudio ? "audio" : "video");
+                item.put("mime", mimeLow);
+                item.put("ext", ext);
+                if (contentLen > 0L) item.put("contentLength", contentLen);
+                streams.put(item);
+
+                out.put("ok", true);
+                out.put("kind", "direct");
+                out.put("streams", streams);
+                return out.toString();
+            }
+
+            if (mimeLow.contains("html") || mimeLow.isEmpty()) {
+                ByteArrayOutputStream bufOut = new ByteArrayOutputStream();
+                try (InputStream in = conn.getInputStream()) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    int total = 0;
+                    while ((n = in.read(buf)) != -1) {
+                        total += n;
+                        if (total > 768 * 1024) break;
+                        bufOut.write(buf, 0, n);
+                    }
+                }
+                String html = new String(bufOut.toByteArray(), StandardCharsets.UTF_8);
+                URL baseUrl = new URL(finalUrl);
+                Set<String> seen = new HashSet<String>();
+                extractHtmlStreamMatches(html, baseUrl, "<meta[^>]+property=[\"']og:video(?::secure_url|:url)?[\"'][^>]+content=[\"']([^\"']+)[\"']", "Page Video (OpenGraph)", "video", streams, seen);
+                extractHtmlStreamMatches(html, baseUrl, "<meta[^>]+name=[\"']twitter:player:stream[\"'][^>]+content=[\"']([^\"']+)[\"']", "Twitter Stream Video", "video", streams, seen);
+                extractHtmlStreamMatches(html, baseUrl, "\"contentUrl\"\\s*:\\s*\"([^\"]+)\"", "Media Content URL", "video", streams, seen);
+                extractHtmlStreamMatches(html, baseUrl, "<video[^>]+src=[\"']([^\"']+)[\"']", "HTML5 Video", "video", streams, seen);
+                extractHtmlStreamMatches(html, baseUrl, "<source[^>]+src=[\"']([^\"']+)[\"']", "Embedded Media Source", "video", streams, seen);
+                extractHtmlStreamMatches(html, baseUrl, "<audio[^>]+src=[\"']([^\"']+)[\"']", "Embedded HTML5 Audio", "audio", streams, seen);
+                extractHtmlStreamMatches(html, baseUrl, "(https?://[^\\s\"'<>]+\\.(?:mp4|webm|m4a|mp3)(?:\\?[^\\s\"'<>]*)?)", "Linked Media File", "video", streams, seen);
+
+                String title = firstCapture(html, "<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)[\"']");
+                if (title.isEmpty()) title = firstCapture(html, "<title[^>]*>([^<]+)</title>");
+                String thumb = firstCapture(html, "<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"']([^\"']+)[\"']");
+
+                out.put("ok", streams.length() > 0);
+                out.put("kind", "webpage");
+                if (!title.isEmpty()) out.put("title", decodeXmlEntities(title));
+                if (!thumb.isEmpty()) out.put("thumb", thumb);
+                out.put("streams", streams);
+                return out.toString();
+            }
+
+            out.put("ok", false);
+            out.put("streams", streams);
+            out.put("note", "Unsupported content type: " + mime);
+        } catch (Throwable err) {
+            try {
+                out.put("ok", false);
+                out.put("streams", streams);
+                out.put("note", err.getMessage());
+            } catch (Throwable ignored) {}
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return out.toString();
+    }
+
+    private static void extractHtmlStreamMatches(
+        String html,
+        URL baseUrl,
+        String regex,
+        String label,
+        String defaultKind,
+        JSONArray out,
+        Set<String> seen
+    ) {
+        if (out.length() >= 12) return;
+        Matcher m = Pattern.compile(regex, Pattern.CASE_INSENSITIVE).matcher(html);
+        while (m.find() && out.length() < 12) {
+            try {
+                String raw = decodeJsonEscapes(decodeXmlEntities(m.group(1)));
+                if (raw.isEmpty() || raw.startsWith("data:") || raw.startsWith("blob:")) continue;
+                String abs = new URL(baseUrl, raw).toString();
+                if (!abs.startsWith("http://") && !abs.startsWith("https://")) continue;
+                if (abs.contains(".m3u8")) continue;
+                if (!seen.add(abs)) continue;
+                String low = abs.toLowerCase(Locale.US);
+                boolean isAudio = "audio".equals(defaultKind) || low.contains(".mp3") || low.contains(".m4a") || low.contains(".aac") || low.contains(".ogg");
+                JSONObject row = new JSONObject();
+                row.put("url", abs);
+                row.put("label", label);
+                row.put("kind", isAudio ? "audio" : "video");
+                row.put("ext", guessExtFromMime("", abs, isAudio ? "audio" : "video"));
+                out.put(row);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static String firstCapture(String text, String regex) {
+        Matcher m = Pattern.compile(regex, Pattern.CASE_INSENSITIVE).matcher(text);
+        return m.find() ? m.group(1).trim() : "";
+    }
+
+    private static HttpURLConnection openFollowedConnection(
+        String rawUrl,
+        String method,
+        String body,
+        JSONObject extraHeaders,
+        int connectMs,
+        int readMs
+    ) throws Exception {
+        String current = rawUrl;
+        for (int hop = 0; hop < 6; hop++) {
+            URL url = new URL(current);
+            String proto = url.getProtocol().toLowerCase(Locale.US);
+            if (!"http".equals(proto) && !"https".equals(proto)) {
+                throw new IllegalStateException("Blocked non-HTTP redirect");
+            }
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestMethod(method);
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36");
+            conn.setRequestProperty("Accept", "*/*");
+            if (extraHeaders != null) {
+                Iterator<String> ks = extraHeaders.keys();
+                while (ks.hasNext()) {
+                    String k = ks.next();
+                    String v = extraHeaders.optString(k, "");
+                    if (!k.isEmpty() && !v.isEmpty()) conn.setRequestProperty(k, v);
+                }
+            }
+            if (body != null && "POST".equals(method)) {
+                conn.setDoOutput(true);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(body.getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                }
+            }
+            int code = conn.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.trim().isEmpty()) {
+                    throw new IllegalStateException("Empty redirect location");
+                }
+                current = new URL(url, loc.trim()).toString();
+                if (code == 303) {
+                    method = "GET";
+                    body = null;
+                }
+                continue;
+            }
+            return conn;
+        }
+        throw new IllegalStateException("Too many redirects");
+    }
+
+    private static String guessExtFromMime(String mimeLow, String url, String fallbackKind) {
+        if (mimeLow.contains("audio/mpeg") || mimeLow.contains("audio/mp3")) return "mp3";
+        if (mimeLow.contains("audio/mp4") || mimeLow.contains("audio/aac") || mimeLow.contains("audio/x-m4a")) return "m4a";
+        if (mimeLow.contains("audio/ogg")) return "ogg";
+        if (mimeLow.contains("video/webm")) return "webm";
+        if (mimeLow.contains("video/quicktime")) return "mov";
+        if (mimeLow.contains("video/x-matroska")) return "mkv";
+        if (mimeLow.contains("video/mp4")) return "mp4";
+        String lowUrl = url.toLowerCase(Locale.US).split("\\?")[0];
+        if (lowUrl.endsWith(".mp3")) return "mp3";
+        if (lowUrl.endsWith(".m4a")) return "m4a";
+        if (lowUrl.endsWith(".webm")) return "webm";
+        if (lowUrl.endsWith(".mov")) return "mov";
+        if (lowUrl.endsWith(".mkv")) return "mkv";
+        if (lowUrl.endsWith(".mp4")) return "mp4";
+        return "audio".equals(fallbackKind) ? "m4a" : "mp4";
+    }
+
+    private static String refineExtFromMime(String cleanName, String mime, String mode) {
+        String lowMime = mime != null ? mime.toLowerCase(Locale.US) : "";
+        String fallbackKind = "audio".equalsIgnoreCase(mode) ? "audio" : "video";
+        String detected = guessExtFromMime(lowMime, cleanName, fallbackKind);
+        int dot = cleanName.lastIndexOf('.');
+        if (dot <= 0) return cleanName + "." + detected;
+        String curExt = cleanName.substring(dot + 1).toLowerCase(Locale.US);
+        if (!curExt.equals(detected) && (lowMime.startsWith("video/") || lowMime.startsWith("audio/"))) {
+            return cleanName.substring(0, dot + 1) + detected;
+        }
+        return cleanName;
+    }
+
+    private static void trimCacheDir(File cacheDir, int keepCount, long maxAgeMs) {
+        File[] files = cacheDir.listFiles();
+        if (files == null || files.length == 0) return;
+        long cutoff = System.currentTimeMillis() - maxAgeMs;
+        for (File f : files) {
+            if (f.lastModified() < cutoff) {
+                try { f.delete(); } catch (Throwable ignored) {}
+            }
+        }
+        files = cacheDir.listFiles();
+        if (files != null && files.length >= keepCount) {
+            java.util.Arrays.sort(files, new java.util.Comparator<File>() {
+                @Override
+                public int compare(File a, File b) {
+                    return Long.compare(a.lastModified(), b.lastModified());
+                }
+            });
+            for (int i = 0; i <= files.length - keepCount; i++) {
+                try { files[i].delete(); } catch (Throwable ignored) {}
+            }
+        }
     }
 
     private static String decodeXmlEntities(String s) {
