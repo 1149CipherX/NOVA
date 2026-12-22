@@ -18,9 +18,9 @@ import { NOVA_RELEASES_URL } from './creatorLinks';
 import { netJson } from './netClient';
 import { lsGet, lsSet } from './storage';
 
-export const CURRENT_WEB_RELEASE_VERSION = '11.50.1016';
-export const CURRENT_WEB_RELEASE_BUILD = 1016;
-export const CURRENT_EXPECTED_APK_CODE = 1151019;
+export const CURRENT_WEB_RELEASE_VERSION = '11.50.1017';
+export const CURRENT_WEB_RELEASE_BUILD = 1017;
+export const CURRENT_EXPECTED_APK_CODE = 1151020;
 export const GITHUB_RELEASES_API_URL = 'https://api.github.com/repos/1149CipherX/NOVA/releases?per_page=8';
 export const UPDATE_STATE_KEY = 'nova_update_state';
 

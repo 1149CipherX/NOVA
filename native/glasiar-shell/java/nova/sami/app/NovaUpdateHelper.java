@@ -227,6 +227,32 @@ public final class NovaUpdateHelper {
             if (qIdx != -1) full = full.substring(0, qIdx);
             int hIdx = full.indexOf('#');
             if (hIdx != -1) full = full.substring(0, hIdx);
+            String cachePrefix = "https://appassets.androidplatform.net/arroxy_cache/";
+            if (full.toLowerCase(Locale.US).startsWith(cachePrefix)) {
+                String rawName = Uri.decode(full.substring(cachePrefix.length()));
+                String safeName = new File(rawName).getName();
+                if (safeName.isEmpty() || !safeName.equals(rawName) || !safeName.matches("[A-Za-z0-9._\\- ()\\[\\]]{1,128}")) {
+                    return null;
+                }
+                File arroxyDir = new File(context.getCacheDir(), "nova_arroxy");
+                File target = new File(arroxyDir, safeName);
+                String dirCanon = arroxyDir.getCanonicalPath();
+                String fileCanon = target.getCanonicalPath();
+                if (!fileCanon.startsWith(dirCanon + File.separator) || !target.isFile()) {
+                    return null;
+                }
+                String lower = safeName.toLowerCase(Locale.US);
+                String mime = lower.endsWith(".mp3") ? "audio/mpeg"
+                    : lower.endsWith(".m4a") || lower.endsWith(".aac") ? "audio/mp4"
+                    : lower.endsWith(".wav") ? "audio/wav"
+                    : lower.endsWith(".ogg") ? "audio/ogg"
+                    : lower.endsWith(".webm") ? "video/webm"
+                    : "video/mp4";
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Cache-Control", "no-store");
+                headers.put("Access-Control-Allow-Origin", "*");
+                return new WebResourceResponse(mime, null, 200, "OK", headers, new FileInputStream(target));
+            }
             if (!APP_INDEX_URL.equalsIgnoreCase(full)) return null;
 
             synchronized (OTA_LOCK) {

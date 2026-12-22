@@ -135,7 +135,7 @@ try {
   await linguaToggle.click();
   await page.waitForTimeout(120);
   assert.equal(await linguaToggle.getAttribute('aria-pressed'), 'true', 'Lingua feature toggle should turn back on');
-  await page.getByRole('button', { name: /Physics & Space/i }).click();
+  await page.getByRole('button', { name: 'Physics & Space', exact: true }).click();
   await page.getByRole('button', { name: /Save & Start/i }).click();
   await page.waitForTimeout(200);
 
@@ -1774,6 +1774,9 @@ try {
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   const ytResults = page.locator('[data-testid="yt-search-results"]');
   await ytResults.waitFor({ timeout: 4000 });
+  await ytResults.getByRole('button', { name: /Queue/i }).first().click();
+  await ytResults.getByRole('button', { name: /^Save$/i }).first().click();
+  await page.getByText(/Up Next Queue \(/i).waitFor({ timeout: 3000 });
   await ytResults.getByRole('button', { name: /Watch/i }).first().click();
   await page.locator('[data-testid="yt-video-stage"]').waitFor({ timeout: 4000 });
   await page.getByRole('button', { name: /Audio-Only \(BG\)/i }).click();

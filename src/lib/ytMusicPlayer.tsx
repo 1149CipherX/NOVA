@@ -57,7 +57,7 @@ export interface YtPlaylistItem {
   custom?: boolean;
 }
 
-export const YT_WEBVIEW_RELAY_URL = 'https://rawcdn.githack.com/1149CipherX/NOVA/548613d/relay/yt-audio-relay.html';
+export const YT_WEBVIEW_RELAY_URL = 'https://raw.githack.com/1149CipherX/NOVA/main/relay/yt-audio-relay.html';
 export const YT_WEBVIEW_RELAY_FALLBACK_URL = 'https://1149cipherx.github.io/NOVA/yt-audio-relay.html';
 
 export function needsYtWebviewRelay(): boolean {
@@ -765,11 +765,15 @@ class YtAudioController {
     this.embedListId = item.id;
     this.embedKind = itemKind;
 
-    if (itemKind === 'playlist' && this.useRelay && this.ready && this.iframeEl) {
-      // Reuse prewarmed WebView relay iframe so playback preserves click gesture
-      this.postRaw({ novaRelayCmd: 'switchList', list: item.id });
+    if (this.useRelay && this.ready && this.iframeEl) {
+      // Reuse prewarmed WebView relay iframe so playback preserves click gesture for BOTH playlists & videos
+      if (itemKind === 'playlist') {
+        this.postRaw({ novaRelayCmd: 'switchList', list: item.id });
+      } else {
+        this.postRaw({ novaRelayCmd: 'switchVideo', v: item.id });
+      }
       this.postCmd('setVolume', [this.volume]);
-      if (this.shuffle) this.postCmd('setShuffle', [true]);
+      if (this.shuffle && itemKind === 'playlist') this.postCmd('setShuffle', [true]);
       this.postCmd('playVideo');
       this.emit();
       return;
@@ -838,6 +842,16 @@ class YtAudioController {
 
   next() {
     if (!this.playlist) return;
+    if (this.embedKind === 'video' && this.queue.length > 0) {
+      const curIdx = this.queue.findIndex(q => q.id === this.playlist?.id);
+      const nextItem = curIdx >= 0
+        ? this.queue[(curIdx + 1) % this.queue.length]
+        : this.queue[0];
+      if (nextItem) {
+        this.playPlaylist(nextItem);
+        return;
+      }
+    }
     this.error = null;
     this.errorRetries = 0;
     this.bgResumeRetries = 0;
@@ -852,6 +866,16 @@ class YtAudioController {
 
   prev() {
     if (!this.playlist) return;
+    if (this.embedKind === 'video' && this.queue.length > 0) {
+      const curIdx = this.queue.findIndex(q => q.id === this.playlist?.id);
+      const prevItem = curIdx >= 0
+        ? this.queue[(curIdx - 1 + this.queue.length) % this.queue.length]
+        : this.queue[this.queue.length - 1];
+      if (prevItem) {
+        this.playPlaylist(prevItem);
+        return;
+      }
+    }
     this.error = null;
     this.errorRetries = 0;
     this.bgResumeRetries = 0;
@@ -973,9 +997,11 @@ export function buildYtAudioEmbedUrl(
   kind: 'playlist' | 'video' = 'playlist',
   privacyEmbed = true,
 ): string {
-  if (useRelay && kind === 'playlist') {
+  if (useRelay) {
     const relayBase = fallbackRelay ? YT_WEBVIEW_RELAY_FALLBACK_URL : YT_WEBVIEW_RELAY_URL;
-    return `${relayBase}?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}`;
+    return kind === 'video'
+      ? `${relayBase}?v=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}`
+      : `${relayBase}?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}`;
   }
   const embedHost = privacyEmbed ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
   const base = kind === 'video'
@@ -1009,7 +1035,8 @@ export function YtMusicBackgroundHost() {
     }
     const measure = () => {
       const r = el.getBoundingClientRect();
-      if (r.width >= 120 && r.height >= 90) {
+      // Keep video visible only when not scrolled past the fixed app header
+      if (r.width >= 120 && r.height >= 90 && r.bottom > 70) {
         setStageRect({ top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) });
       } else {
         setStageRect(null);
@@ -1036,7 +1063,7 @@ export function YtMusicBackgroundHost() {
   if (!active) return null;
 
   const autoplay = Boolean(s.playlist && s.playing);
-  const frameKey = s.useRelay && s.embedKind === 'playlist'
+  const frameKey = s.useRelay
     ? `relay-${s.fallbackRelay ? 'fb' : 'pri'}-${s.loadNonce}`
     : `yt-${s.embedKind}-${s.embedListId}-${s.privacyEmbed ? 'nc' : 'std'}-${s.loadNonce}`;
   const showVideoStage = Boolean(stageRect && s.viewMode === 'video' && s.playlist);

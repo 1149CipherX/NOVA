@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Download, FolderSearch, FolderPlus, Headphones, Maximize2, Music, GraduationCap, HeartPulse, Heart, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2, Video, AlertTriangle, Trophy, ListMusic, CalendarRange, BarChart3, Share2, TrendingUp, Clapperboard, ShieldCheck } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bookmark, Download, FolderSearch, FolderPlus, Headphones, Maximize2, Music, GraduationCap, HeartPulse, Heart, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2, Video, AlertTriangle, Trophy, ListMusic, CalendarRange, BarChart3, Share2, TrendingUp, Clapperboard, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   addMediaFiles, assignTrackPlaylist, buildMediaRecapText, clearMediaStats, createVideoFallbackPoster,
@@ -726,6 +726,25 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
                         >
                           <Plus size={9} /> Queue
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updated = saveCustomYtPlaylist({
+                              id: item.id,
+                              kind: item.kind,
+                              title: item.title,
+                              author: item.author,
+                              vibe: `${item.kind === 'video' ? 'Audio' : 'Playlist'} · ${item.author}`,
+                              url: item.url,
+                              custom: true,
+                            });
+                            setCustomYtLists(updated);
+                            toast('Saved to YouTube Library', { body: item.title });
+                          }}
+                          className="inline-flex items-center gap-1 rounded bg-white/[.05] px-1.5 py-0.5 text-[8.5px] font-semibold text-[var(--muted)]"
+                        >
+                          <Bookmark size={9} /> Save
+                        </button>
                         {item.kind === 'playlist' && (
                           <button
                             type="button"
@@ -784,7 +803,23 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
           {ytTracksPreview && ytTracksPreview.items.length > 0 && (
             <Section
               title={`Playlist Tracks · ${ytTracksPreview.title} (${ytTracksPreview.items.length})`}
-              right={<button type="button" onClick={() => setYtTracksPreview(null)} className="text-[9px] font-bold text-[var(--accent-2)]">Close</button>}
+              right={
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      for (const trk of ytTracksPreview.items) {
+                        ytMusic.enqueue({ id: trk.id, kind: 'video', title: trk.title, author: trk.author, vibe: trk.author, url: trk.url });
+                      }
+                      playYtResult(ytTracksPreview.items[0], yt.viewMode);
+                    }}
+                    className="text-[9px] font-bold text-[var(--accent-2)]"
+                  >
+                    Play &amp; Queue All
+                  </button>
+                  <button type="button" onClick={() => setYtTracksPreview(null)} className="text-[9px] font-bold text-[var(--muted)]">Close</button>
+                </div>
+              }
             >
               <div className="space-y-1.5">
                 {ytTracksPreview.items.map((trk, idx) => (
@@ -809,15 +844,21 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
               right={<button type="button" onClick={() => ytMusic.clearQueue()} className="text-[9px] font-bold text-[var(--bad)]">Clear</button>}
             >
               <div className="space-y-1">
-                {yt.queue.map(q => (
-                  <div key={q.id} className="bento flex items-center gap-2 px-2.5 py-2">
-                    <button type="button" onClick={() => ytMusic.playPlaylist(q)} className="min-w-0 flex-1 text-left">
-                      <p className="truncate text-[11px] font-semibold">{q.title}</p>
-                      <p className="truncate text-[9px] text-[var(--muted)]">{q.author || q.vibe}</p>
-                    </button>
-                    <button type="button" onClick={() => ytMusic.removeFromQueue(q.id)} aria-label={`Remove ${q.title} from queue`} className="p-1 text-[var(--muted)]"><Trash2 size={12} /></button>
-                  </div>
-                ))}
+                {yt.queue.map(q => {
+                  const isCur = yt.playlist?.id === q.id;
+                  return (
+                    <div key={q.id} className={cn('bento flex items-center gap-2 px-2.5 py-2', isCur && 'border-[var(--accent-2)]/60')}>
+                      <button type="button" onClick={() => ytMusic.playPlaylist(q)} aria-label={`Play ${q.title}`} className={cn('grid h-7 w-7 shrink-0 place-items-center rounded-lg', isCur && yt.playing ? 'grad text-white' : 'bg-white/[.06] text-[var(--accent-2)]')}>
+                        <Play size={11} className="ml-0.5" />
+                      </button>
+                      <button type="button" onClick={() => ytMusic.playPlaylist(q)} className="min-w-0 flex-1 text-left">
+                        <p className="truncate text-[11px] font-semibold">{q.title}</p>
+                        <p className="truncate text-[9px] text-[var(--muted)]">{q.author || q.vibe}</p>
+                      </button>
+                      <button type="button" onClick={() => ytMusic.removeFromQueue(q.id)} aria-label={`Remove ${q.title} from queue`} className="p-1 text-[var(--muted)]"><Trash2 size={12} /></button>
+                    </div>
+                  );
+                })}
               </div>
             </Section>
           )}

@@ -53,6 +53,46 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
       setUrl(prefill);
       lsRemove('nova_arroxy_prefill');
     }
+    const onNativeDl = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ stage?: string; percent?: number; receivedBytes?: number; totalBytes?: number; filename?: string; mode?: string; localUrl?: string; message?: string }>).detail;
+      if (!detail || typeof detail !== 'object') return;
+      if (detail.stage === 'starting' || detail.stage === 'downloading') {
+        setDlProgress(typeof detail.percent === 'number' ? Math.max(0.05, detail.percent / 100) : 0.35);
+        setBusyMsg(detail.message || 'Downloading natively inside app…');
+      } else if (detail.stage === 'done') {
+        if (detail.mode === 'player-cache' && detail.localUrl) {
+          setBusyMsg('Importing into Offline Media Player…');
+          setDlProgress(0.95);
+          void netDownloadBlob({
+            providerId: 'arroxy-api',
+            url: detail.localUrl,
+            maxBytes: MAX_MEDIA_DOWNLOAD_BYTES,
+            allowOfflineProbe: true,
+          }).then(async blobRes => {
+            setBusyMsg(null);
+            setDlProgress(null);
+            if (!blobRes.ok) {
+              setDlError(blobRes.error.message);
+              return;
+            }
+            const name = detail.filename || 'nova-media.mp4';
+            const audioLike = /\.(mp3|m4a|aac|wav|ogg|flac)$/i.test(name);
+            const savedTrack = await addMediaBlobToLibrary(blobRes.data, name, audioLike ? 'audio' : 'video');
+            toast('Saved to Offline Media Player', { body: `${savedTrack.name} (${fmtBytes(savedTrack.size)})`, moduleId: 'media' });
+          });
+        } else {
+          setBusyMsg(null);
+          setDlProgress(null);
+          toast('Download complete', { body: detail.message || detail.filename });
+        }
+      } else if (detail.stage === 'error') {
+        setBusyMsg(null);
+        setDlProgress(null);
+        setDlError(detail.message || 'Native download failed.');
+      }
+    };
+    window.addEventListener('nova:arroxy-download', onNativeDl);
+    return () => window.removeEventListener('nova:arroxy-download', onNativeDl);
   }, []);
   const [serverTestMsg, setServerTestMsg] = useState<string | null>(null);
   const [fmt, setFmt] = useState('best');
@@ -194,6 +234,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
     abortDlRef.current = ctrl;
     setDlProgress(0.05);
 
+    let nativeAsyncPending = false;
     try {
       let targetStreamUrl = isDirectMediaUrl(firstUrl) ? firstUrl : '';
       // 2. If YouTube / platform link, resolve stream via configured Cobalt-compatible API endpoint
@@ -205,7 +246,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
         }
         const epHost = (() => { try { return new URL(ep).hostname; } catch { return ep; } })();
         setBusyMsg(`Contacting extractor (${epHost})…`);
-        const resolved = await netJson<{ status?: string; url?: string; error?: { code?: string }; text?: string }>({
+        const resolved = await netJson<{ status?: string; url?: string; picker?: { url?: string }[]; error?: { code?: string }; text?: string }>({
           providerId: 'arroxy-api',
           method: 'POST',
           url: ep,
@@ -223,7 +264,10 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
           toast('Download cancelled');
           return;
         }
-        if (!resolved.ok || !resolved.data?.url) {
+        const candidateUrl = resolved.ok
+          ? (resolved.data?.url || resolved.data?.picker?.[0]?.url || '')
+          : '';
+        if (!resolved.ok || !candidateUrl) {
           const code = !resolved.ok ? resolved.error.message : (resolved.data?.error?.code || resolved.data?.text || 'No stream URL returned.');
           if (/abort/i.test(code)) {
             toast('Download cancelled');
@@ -232,24 +276,27 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
           const isTurnstile = typeof code === 'string' && /auth\.jwt|turnstile|400|403/i.test(code);
           setDlError(
             isTurnstile
-              ? `Public ${epHost} now requires Turnstile browser captcha (error.api.auth.jwt.missing). Use the "yt-dlp Script" tab below, play playlists directly in Media Player, or point Arroxy to a local Termux Cobalt server.`
-              : `In-app extraction blocked/unavailable (${code}). Tap "yt-dlp Script" below or point Arroxy to your own Termux/local Cobalt server (http://127.0.0.1:9000).`,
+              ? `Public ${epHost} requires Turnstile browser captcha (error.api.auth.jwt.missing). Tap "Local Termux (127.0.0.1:9000)" below, paste a direct .mp4/.mp3 URL, or use the "yt-dlp Batch Script" tab.`
+              : `In-app extraction unavailable (${code}). Tap "Local Termux (127.0.0.1:9000)", test your custom extractor URL, or use "yt-dlp Batch Script".`,
           );
           return;
         }
-        targetStreamUrl = resolved.data.url;
+        targetStreamUrl = candidateUrl;
       }
 
       setResolvedDirectUrl(targetStreamUrl);
       setBusyMsg('Fetching media stream into app…');
 
-      // Prefer native CORS-free device download when saving directly inside the Glasiar APK
+      // Prefer native CORS-free downloader when running in Glasiar APK (both Downloads and Save in NOVA Player)
       const nativeBridge = getNovaNativeBridge();
-      if (dest === 'downloads' && nativeBridge?.downloadMediaToDeviceNative) {
+      if ((dest === 'downloads' || dest === 'player') && nativeBridge?.downloadMediaToDeviceNative) {
         try {
-          const nativeRes = JSON.parse(nativeBridge.downloadMediaToDeviceNative(targetStreamUrl, outName, wantAudio ? 'audio' : 'video') || '{}') as { ok?: boolean; message?: string };
+          const dlMode = dest === 'player' ? 'player-cache' : (wantAudio ? 'audio' : 'video');
+          const nativeRes = JSON.parse(nativeBridge.downloadMediaToDeviceNative(targetStreamUrl, outName, dlMode) || '{}') as { ok?: boolean; message?: string };
           if (nativeRes?.ok) {
-            toast('Downloading natively inside app', { body: nativeRes.message || `Saving ${outName} to Downloads/NOVA` });
+            nativeAsyncPending = true;
+            setBusyMsg(nativeRes.message || 'Downloading natively inside app…');
+            setDlProgress(0.08);
             return;
           }
         } catch { /* fall back to WebView blob fetch */ }
@@ -276,8 +323,10 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
         toast('Download cancelled');
       }
     } finally {
-      setBusyMsg(null);
-      setDlProgress(null);
+      if (!nativeAsyncPending) {
+        setBusyMsg(null);
+        setDlProgress(null);
+      }
     }
   };
   const add = () => {

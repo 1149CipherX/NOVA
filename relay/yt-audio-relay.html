@@ -3,24 +3,29 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>NOVA YouTube Audio Relay</title>
+  <title>NOVA YouTube Media Relay</title>
+  <style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;border:0;display:block;}</style>
 </head>
-<body style="margin:0;padding:0;background:#000;overflow:hidden;">
+<body>
 <script>
 (function () {
   var params = new URLSearchParams(location.search);
   var rawList = (params.get('list') || '').replace(/[^A-Za-z0-9_-]/g, '');
+  var rawVideo = (params.get('v') || '').replace(/[^A-Za-z0-9_-]/g, '');
   var autoplay = params.get('autoplay') === '0' ? '0' : '1';
+  var isVideo = Boolean(rawVideo && !rawList);
   var f = document.createElement('iframe');
   f.id = 'yt';
-  f.width = '240';
-  f.height = '160';
-  f.allow = 'autoplay; encrypted-media';
+  f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+  f.allowFullscreen = true;
   f.referrerPolicy = 'strict-origin-when-cross-origin';
-  f.style.border = '0';
-  f.src = 'https://www.youtube.com/embed/videoseries?list=' + encodeURIComponent(rawList)
-    + '&autoplay=' + autoplay + '&enablejsapi=1&playsinline=1&rel=0&loop=1&origin='
-    + encodeURIComponent(location.origin);
+  f.src = isVideo
+    ? 'https://www.youtube.com/embed/' + encodeURIComponent(rawVideo)
+      + '?autoplay=' + autoplay + '&enablejsapi=1&playsinline=1&rel=0&modestbranding=1&loop=1&playlist='
+      + encodeURIComponent(rawVideo) + '&origin=' + encodeURIComponent(location.origin)
+    : 'https://www.youtube.com/embed/videoseries?list=' + encodeURIComponent(rawList)
+      + '&autoplay=' + autoplay + '&enablejsapi=1&playsinline=1&rel=0&modestbranding=1&loop=1&origin='
+      + encodeURIComponent(location.origin);
   document.body.appendChild(f);
 
   var pump = null;
@@ -79,7 +84,7 @@
           var st = ytMsg && ytMsg.info && typeof ytMsg.info === 'object' ? ytMsg.info.playerState : undefined;
           if (st === 1) { bgRetries = 0; }
           else if (st === 2 && wantPlay) { nudgePlayIfWanted(); }
-          else if (st === 0 && wantPlay) { sendCmd('nextVideo'); }
+          else if (st === 0 && wantPlay && !isVideo) { sendCmd('nextVideo'); }
         }
       } catch (e) {}
       try { window.parent.postMessage(ev.data, '*'); } catch (e) {}
@@ -100,11 +105,24 @@
         if (msg && msg.novaRelayCmd === 'switchList' && msg.list) {
           wantPlay = true;
           bgRetries = 0;
+          isVideo = false;
           var nextId = String(msg.list).replace(/[^A-Za-z0-9_-]/g, '');
           f.contentWindow.postMessage(JSON.stringify({
             event: 'command',
             func: 'loadPlaylist',
             args: [{ list: nextId, listType: 'playlist', index: 0 }]
+          }), '*');
+          return;
+        }
+        if (msg && msg.novaRelayCmd === 'switchVideo' && msg.v) {
+          wantPlay = true;
+          bgRetries = 0;
+          isVideo = true;
+          var nextVid = String(msg.v).replace(/[^A-Za-z0-9_-]/g, '');
+          f.contentWindow.postMessage(JSON.stringify({
+            event: 'command',
+            func: 'loadVideoById',
+            args: [nextVid]
           }), '*');
           return;
         }
