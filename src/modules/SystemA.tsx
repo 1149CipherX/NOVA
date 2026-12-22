@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Bookmark, Download, FolderSearch, FolderPlus, Headphones, Maximize2, Music, GraduationCap, HeartPulse, Heart, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2, Video, AlertTriangle, Trophy, ListMusic, CalendarRange, BarChart3, Share2, TrendingUp, Clapperboard, ShieldCheck } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bookmark, Download, FolderSearch, FolderPlus, Headphones, Maximize2, Music, GraduationCap, HeartPulse, Heart, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2, Video, AlertTriangle, Trophy, ListMusic, CalendarRange, BarChart3, Share2, TrendingUp, Clapperboard, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   addMediaFiles, assignTrackPlaylist, buildMediaRecapText, clearMediaStats, createVideoFallbackPoster,
@@ -400,6 +400,15 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
       setYtSearchBusy(false);
     }
   };
+  const scrollToVideoStage = () => {
+    requestAnimationFrame(() => {
+      if (ytVideoStageRef.current) {
+        ytVideoStageRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    });
+  };
   const playYtResult = (item: YtSearchResult, mode: 'audio' | 'video') => {
     ytMusic.setViewMode(mode);
     ytMusic.playPlaylist({
@@ -410,6 +419,7 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
       vibe: `${item.kind === 'playlist' ? 'Playlist' : 'Track'} · ${item.author}`,
       url: item.url,
     });
+    if (mode === 'video') scrollToVideoStage();
   };
   const loadPlaylistTracklist = async (playlistId: string, title: string) => {
     setYtTracksBusy(true);
@@ -502,7 +512,7 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
               className={cn(settings.experimental?.stickyPlayerDeck !== false && yt.viewMode === 'audio' && 'sticky z-30')}
               style={settings.experimental?.stickyPlayerDeck !== false && yt.viewMode === 'audio' ? { top: deckTop } : undefined}
             >
-              <div className="bento-hero rounded-2xl border border-[var(--accent-2)]/35 p-3.5 shadow-[0_18px_40px_-18px_rgba(0,0,0,.85)] ring-1 ring-white/10 backdrop-blur-md">
+              <div className="bento-hero rounded-2xl border border-[var(--accent-2)]/35 bg-[color-mix(in_srgb,var(--bg)_95%,var(--accent)_5%)] p-3.5 shadow-[0_18px_40px_-18px_rgba(0,0,0,.85)] ring-1 ring-white/10 backdrop-blur-xl">
                 {yt.viewMode === 'video' && (
                   <div
                     ref={ytVideoStageRef}
@@ -546,7 +556,7 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => ytMusic.setViewMode('video')}
+                    onClick={() => { ytMusic.setViewMode('video'); scrollToVideoStage(); }}
                     className={cn('inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[9.5px] font-bold', yt.viewMode === 'video' ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
                   >
                     <Video size={11} /> Watch Video
@@ -619,7 +629,7 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
                     <select
                       value={ytSleepMin}
                       aria-label="YouTube sleep timer"
-                      className="field h-8 w-24 py-0 text-[10px]"
+                      className="field h-8 w-28 py-0 text-[10px]"
                       onChange={e => {
                         const v = Number(e.target.value);
                         setYtSleepMin(v);
@@ -654,13 +664,25 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
           <Section title="Search Videos, Music & Playlists">
             <div className="bento space-y-2 p-3">
               <form className="flex gap-1.5" onSubmit={e => { e.preventDefault(); void runYtSearch(); }}>
-                <input
-                  value={ytSearchQ}
-                  onChange={e => setYtSearchQ(e.target.value)}
-                  placeholder="Search songs, lectures, videos, or paste any YT URL…"
-                  aria-label="Search YouTube or YouTube Music"
-                  className="field min-w-0 flex-1 text-[11px]"
-                />
+                <div className="relative min-w-0 flex-1">
+                  <input
+                    value={ytSearchQ}
+                    onChange={e => setYtSearchQ(e.target.value)}
+                    placeholder="Search songs, lectures, videos, or paste any YT URL…"
+                    aria-label="Search YouTube or YouTube Music"
+                    className={cn('field w-full text-[11px]', ytSearchQ && 'pr-8')}
+                  />
+                  {ytSearchQ && (
+                    <button
+                      type="button"
+                      onClick={() => { setYtSearchQ(''); setYtSearchNote(null); }}
+                      aria-label="Clear YouTube search"
+                      className="absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md text-[var(--muted)] hover:text-[var(--ink)]"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
                 <Btn type="submit" small variant="grad" disabled={ytSearchBusy}>
                   <Search size={12} className={ytSearchBusy ? 'animate-pulse' : ''} /> Search
                 </Btn>
@@ -1044,10 +1066,10 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
           className={cn('mb-3', settings.experimental?.stickyPlayerDeck !== false && 'sticky z-30')}
           style={settings.experimental?.stickyPlayerDeck !== false ? { top: deckTop } : undefined}
         >
-        <div className="bento-hero p-4 shadow-[0_18px_40px_-18px_rgba(0,0,0,.8)] ring-1 ring-white/10 backdrop-blur-md">
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <p className="min-w-0 flex-1 truncate text-[13.5px] font-bold">{s.track.name}</p>
-            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+        <div className="bento-hero bg-[color-mix(in_srgb,var(--bg)_95%,var(--accent)_5%)] p-3 shadow-[0_18px_40px_-18px_rgba(0,0,0,.8)] ring-1 ring-white/10 backdrop-blur-xl">
+          <div className="mb-1.5 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="min-w-0 flex-1 truncate text-[13px] font-bold">{s.track.name}</p>
               <button
                 type="button"
                 onClick={() => {
@@ -1057,17 +1079,19 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
                 }}
                 aria-label={likedIds.includes(s.track.id) ? `Unlike ${s.track.name}` : `Like ${s.track.name}`}
                 aria-pressed={likedIds.includes(s.track.id)}
-                className="grid h-7 w-7 place-items-center rounded-lg border border-white/15 bg-white/[.06]"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-white/15 bg-white/[.06]"
               >
                 <Heart size={13} className={likedIds.includes(s.track.id) ? 'fill-[#f43f5e] text-[#f43f5e]' : 'text-[var(--muted)]'} />
               </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
               <button
                 type="button"
                 onClick={() => setFullPlayerOpen(true)}
                 aria-label="Expand now playing"
-                className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/15 bg-white/[.06] px-2 text-[9.5px] font-bold text-[var(--accent-2)]"
+                className="inline-flex h-6 items-center gap-1 rounded-lg border border-white/15 bg-white/[.06] px-2 text-[9px] font-bold text-[var(--accent-2)]"
               >
-                <Maximize2 size={11} /> Full player
+                <Maximize2 size={10} /> Full player
               </button>
               <button
                 type="button"
@@ -1078,28 +1102,28 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
                     body: nextCat === 'other' ? '“Start where you left” resume is ON for this track.' : 'Songs always start cleanly from 0:00.',
                   });
                 }}
-                className="rounded-lg border border-white/15 bg-white/[.06] px-2 py-0.5 text-[9.5px] font-bold text-[var(--accent-2)]"
+                className="h-6 rounded-lg border border-white/15 bg-white/[.06] px-2 text-[9px] font-bold text-[var(--accent-2)]"
               >
-                {resolveTrackCategory(s.track) === 'other' ? 'Other · Start where you left' : 'Song · Plays from 0:00'}
+                {resolveTrackCategory(s.track) === 'other' ? 'Other · Resume' : 'Song · 0:00'}
               </button>
               <Chip tone="accent">{s.track.kind}</Chip>
             </div>
           </div>
           <input type="range" min={0} max={s.duration || 0} step={0.5} value={s.time} onChange={e => engine.seek(Number(e.target.value))} className="w-full" aria-label="Seek" />
-          <div className="flex justify-between text-[9.5px] text-[var(--muted)] tabular"><span>{fmtClock(s.time)}</span><span>{fmtClock(s.duration)}</span></div>
-          <div className="mt-2 flex items-center justify-center gap-1.5">
-            <button onClick={() => engine.toggleShuffle()} aria-label="Shuffle" className={cn('grid h-9 w-9 place-items-center rounded-lg', s.shuffle ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}><Shuffle size={15} /></button>
-            <button onClick={() => engine.prev()} aria-label="Previous" className="grid h-10 w-10 place-items-center rounded-lg"><SkipBack size={18} /></button>
-            <button onClick={() => engine.skipBy(-10)} aria-label="Rewind 10 seconds" className="grid h-9 w-9 place-items-center rounded-lg text-[10px] font-bold text-[var(--muted)] hover:text-[var(--ink)]"><RotateCcw size={14} /></button>
-            <button onClick={() => engine.toggle()} aria-label={s.playing ? 'Pause' : 'Play'} className="grad grid h-14 w-14 place-items-center rounded-full text-white shadow-xl">{s.playing ? <Pause size={22} /> : <Play size={22} className="ml-0.5" />}</button>
-            <button onClick={() => engine.skipBy(10)} aria-label="Forward 10 seconds" className="grid h-9 w-9 place-items-center rounded-lg text-[10px] font-bold text-[var(--muted)] hover:text-[var(--ink)]"><RotateCw size={14} /></button>
-            <button onClick={() => engine.next()} aria-label="Next" className="grid h-10 w-10 place-items-center rounded-lg"><SkipForward size={18} /></button>
-            <button onClick={() => engine.cycleRepeat()} aria-label={`Repeat ${s.repeat}`} className={cn('grid h-9 w-9 place-items-center rounded-lg', s.repeat !== 'off' ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}>
-              {s.repeat === 'one' ? <Repeat1 size={15} /> : <Repeat size={15} />}
+          <div className="flex justify-between text-[9px] text-[var(--muted)] tabular"><span>{fmtClock(s.time)}</span><span>{fmtClock(s.duration)}</span></div>
+          <div className="mt-1.5 flex items-center justify-center gap-1.5">
+            <button onClick={() => engine.toggleShuffle()} aria-label="Shuffle" className={cn('grid h-8 w-8 place-items-center rounded-lg', s.shuffle ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}><Shuffle size={14} /></button>
+            <button onClick={() => engine.prev()} aria-label="Previous" className="grid h-9 w-9 place-items-center rounded-lg"><SkipBack size={17} /></button>
+            <button onClick={() => engine.skipBy(-10)} aria-label="Rewind 10 seconds" className="grid h-8 w-8 place-items-center rounded-lg text-[10px] font-bold text-[var(--muted)] hover:text-[var(--ink)]"><RotateCcw size={14} /></button>
+            <button onClick={() => engine.toggle()} aria-label={s.playing ? 'Pause' : 'Play'} className="grad grid h-12 w-12 place-items-center rounded-full text-white shadow-xl">{s.playing ? <Pause size={20} /> : <Play size={20} className="ml-0.5" />}</button>
+            <button onClick={() => engine.skipBy(10)} aria-label="Forward 10 seconds" className="grid h-8 w-8 place-items-center rounded-lg text-[10px] font-bold text-[var(--muted)] hover:text-[var(--ink)]"><RotateCw size={14} /></button>
+            <button onClick={() => engine.next()} aria-label="Next" className="grid h-9 w-9 place-items-center rounded-lg"><SkipForward size={17} /></button>
+            <button onClick={() => engine.cycleRepeat()} aria-label={`Repeat ${s.repeat}`} className={cn('grid h-8 w-8 place-items-center rounded-lg', s.repeat !== 'off' ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}>
+              {s.repeat === 'one' ? <Repeat1 size={14} /> : <Repeat size={14} />}
             </button>
           </div>
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
-            <div className="flex items-center gap-1">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
+            <div className="flex flex-wrap items-center gap-1">
               <Btn small variant={s.loopA !== null ? 'soft' : 'ghost'} onClick={() => engine.setLoopA()}>
                 Set A{s.loopA !== null ? ` (${fmtClock(s.loopA)})` : ''}
               </Btn>
@@ -1109,8 +1133,9 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
               {(s.loopA !== null || s.loopB !== null) && (
                 <Btn small variant="ghost" onClick={() => engine.clearLoop()}>Clear Loop</Btn>
               )}
+              <Btn small onClick={() => engine.cycleRate()}>{s.rate}×</Btn>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               {s.track.kind === 'video' && (
                 <Btn small onClick={() => {
                   const next = !landscapeMode;
@@ -1128,21 +1153,16 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
                   }
                 }}>PiP</Btn>
               )}
-            </div>
-          </div>
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <Btn small onClick={() => engine.cycleRate()}>Speed {s.rate}×</Btn>
-            <div className="flex items-center gap-1.5">
               <Moon size={12} className="text-[var(--muted)]" />
-              <select value={sleepMin} aria-label="Sleep timer" className="field h-9 w-28 py-0 text-[10.5px]"
+              <select value={sleepMin} aria-label="Sleep timer" className="field h-8 w-28 py-0 text-[10px]"
                 onChange={e => { const v = Number(e.target.value); setSleepMin(v); engine.setSleep(v || null); if (v) toast(`Sleep timer: ${v} min`, { body: 'Media will pause gently. Rest well.' }); }}>
                 <option value={0}>Sleep off</option><option value={15}>15 min</option><option value={30}>30 min</option><option value={60}>60 min</option>
               </select>
             </div>
           </div>
-          {s.sleepAt && <p className="mt-1.5 text-center text-[9px] text-[var(--warn)]">Pausing at {new Date(s.sleepAt).toLocaleTimeString()}</p>}
-          <p className="mt-2.5 border-t border-white/10 pt-2 text-[9.5px] text-[var(--muted)]">
-            Lock-screen &amp; notification shade media controls active · deck stays pinned while you scroll the library
+          {s.sleepAt && <p className="mt-1 text-center text-[9px] text-[var(--warn)]">Pausing at {new Date(s.sleepAt).toLocaleTimeString()}</p>}
+          <p className="mt-1.5 border-t border-white/10 pt-1.5 text-[9px] text-[var(--muted)]">
+            Lock-screen controls active · deck stays pinned while you scroll
           </p>
         </div>
         </div>
@@ -1225,13 +1245,13 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
               );
             })}
           </div>
-          <div className="flex gap-1.5">
+          <div className="flex flex-col gap-1.5 sm:flex-row">
             <input
               value={newPlaylistName}
               onChange={e => setNewPlaylistName(e.target.value)}
               placeholder="Create offline playlist (e.g. Physics Lectures, Chill)..."
               aria-label="New offline playlist name"
-              className="field h-8 flex-1 py-0 text-[10px]"
+              className="field h-8 min-w-0 flex-1 py-0 text-[10px]"
             />
             <Btn
               small
@@ -1245,7 +1265,7 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
                 toast(`Playlist "${name}" ready`);
               }}
             >
-              <FolderPlus size={12} /> Create
+              <FolderPlus size={12} /> Create playlist
             </Btn>
           </div>
         </div>

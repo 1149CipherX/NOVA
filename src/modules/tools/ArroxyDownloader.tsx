@@ -456,8 +456,8 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
               />
               <Btn small onClick={() => void previewYouTube()}>Preview</Btn>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <select value={fmt} onChange={e => setFmt(e.target.value)} className="field" aria-label="In-app format">
+            <div className="flex flex-col gap-1.5 sm:grid sm:grid-cols-2">
+              <select value={fmt} onChange={e => setFmt(e.target.value)} className="field w-full" aria-label="In-app format">
                 <option value="best">Video · Best MP4</option>
                 <option value="1080">Video · 1080p HD</option>
                 <option value="720">Video · 720p HD</option>
@@ -470,7 +470,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
                 onChange={e => setExtractorUrl(e.target.value)}
                 placeholder="Cobalt / Extractor API URL"
                 aria-label="Extractor API URL"
-                className="field font-mono text-[10px]"
+                className="field w-full font-mono text-[10px]"
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">

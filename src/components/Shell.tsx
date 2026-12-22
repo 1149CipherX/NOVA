@@ -393,7 +393,8 @@ export function Shell({
         onTouchMove={onTouchMoveSwipe}
         onTouchEnd={onTouchEndSwipe}
         className={cn(
-          'relative z-10 overflow-x-clip pb-[calc(8rem+env(safe-area-inset-bottom))]',
+          'relative z-10 overflow-x-clip',
+          hasMiniBar ? 'pb-[calc(11.5rem+env(safe-area-inset-bottom))]' : 'pb-[calc(8rem+env(safe-area-inset-bottom))]',
           settings.purposeLock ? 'pt-[calc(110px+env(safe-area-inset-top))]' : 'pt-[calc(146px+env(safe-area-inset-top))]',
         )}
       >
@@ -480,7 +481,7 @@ export function Shell({
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
               aria-label="Scroll to top"
               title="Scroll to top"
-              className="bento anim-fade grid h-10 w-10 place-items-center rounded-full text-[var(--accent-2)] shadow-lg active:scale-95"
+              className="bento anim-fade grid h-9 w-9 place-items-center rounded-full bg-[color-mix(in_srgb,var(--bg)_92%,transparent)] text-[var(--accent-2)] opacity-85 shadow-lg backdrop-blur-md hover:opacity-100 active:scale-95"
             >
               <ArrowUp size={16} />
             </button>

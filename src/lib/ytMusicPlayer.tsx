@@ -1109,7 +1109,7 @@ export function YtMusicMiniBar({ onOpen, hidden }: { onOpen: () => void; hidden:
 
   return (
     <div className="fixed bottom-[72px] left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 px-3 pb-1" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
-      <div className="bento anim-pop overflow-hidden border-[var(--accent-2)]/40 shadow-2xl">
+      <div className="bento anim-pop overflow-hidden border-[var(--accent-2)]/40 bg-[color-mix(in_srgb,var(--bg)_95%,var(--accent)_5%)] shadow-2xl backdrop-blur-xl">
         {pct > 0 && <div className="h-[2.5px] w-full bg-white/5"><div className="grad h-full transition-[width]" style={{ width: `${pct}%` }} /></div>}
         <div className="flex items-center gap-1.5 px-2 py-1.5">
           <button onClick={onOpen} aria-label="Show stream artwork" className="relative h-9 w-11 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#0b1024]">
