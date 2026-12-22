@@ -1436,7 +1436,7 @@
     .end annotation
 
     .line 60
-    const-string v0, "11.50.1015-glasiar-native"
+    const-string v0, "11.50.1016-glasiar-native"
 
     return-object v0
 .end method
@@ -2035,4 +2035,116 @@
     move-exception v0
 
     return-void
+.end method
+
+.method public scheduleHourlySync(ZLjava/lang/String;)V
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    :try_start_0
+    iget-object v0, p0, Lnova/sami/app/NovaExtraBridge;->activity:Lnova/sami/app/MainActivity;
+
+    invoke-static {v0, p1, p2}, Lnova/sami/app/NovaHourlySyncService;->schedule(Landroid/content/Context;ZLjava/lang/String;)V
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    return-void
+
+    :catchall_0
+    move-exception v0
+
+    return-void
+.end method
+
+.method public getNativeHourlyCache()Ljava/lang/String;
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    :try_start_0
+    iget-object v0, p0, Lnova/sami/app/NovaExtraBridge;->activity:Lnova/sami/app/MainActivity;
+
+    invoke-static {v0}, Lnova/sami/app/NovaHourlySyncService;->getCachedJson(Landroid/content/Context;)Ljava/lang/String;
+
+    move-result-object v0
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    return-object v0
+
+    :catchall_0
+    move-exception v0
+
+    const-string v0, "{}"
+
+    return-object v0
+.end method
+
+.method public searchYouTubeNative(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    :try_start_0
+    invoke-static {p1, p2}, Lnova/sami/app/NovaYtSearchHelper;->searchYouTube(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v0
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    return-object v0
+
+    :catchall_0
+    move-exception v0
+
+    const-string v0, "{\"ok\":false,\"items\":[]}"
+
+    return-object v0
+.end method
+
+.method public fetchYtPlaylistFeedNative(Ljava/lang/String;)Ljava/lang/String;
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    :try_start_0
+    invoke-static {p1}, Lnova/sami/app/NovaYtSearchHelper;->fetchPlaylistFeed(Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v0
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    return-object v0
+
+    :catchall_0
+    move-exception v0
+
+    const-string v0, "{\"ok\":false,\"items\":[]}"
+
+    return-object v0
+.end method
+
+.method public downloadMediaToDeviceNative(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    :try_start_0
+    iget-object v0, p0, Lnova/sami/app/NovaExtraBridge;->activity:Lnova/sami/app/MainActivity;
+
+    invoke-static {v0, p1, p2, p3}, Lnova/sami/app/NovaYtSearchHelper;->downloadMediaToDevice(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v0
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    return-object v0
+
+    :catchall_0
+    move-exception v0
+
+    const-string v0, "{\"ok\":false,\"message\":\"Native media downloader error.\"}"
+
+    return-object v0
 .end method

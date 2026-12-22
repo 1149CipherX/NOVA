@@ -892,6 +892,12 @@ function main() {
         /E: provider[\s\S]{0,900}?name\(0x01010003\)="androidx\.core\.content\.FileProvider"[\s\S]{0,900}?authorities\(0x01010018\)="nova\.sami\.app\.fileprovider"/,
         'Manifest is missing the FileProvider authority for self-update APKs.',
       );
+      assert.match(manifest, /RECEIVE_BOOT_COMPLETED/, 'Manifest is missing RECEIVE_BOOT_COMPLETED for hourly JobScheduler sync.');
+      assert.match(
+        manifest,
+        /E: service[\s\S]{0,900}?name\(0x01010003\)="nova\.sami\.app\.NovaHourlySyncService"[\s\S]{0,900}?BIND_JOB_SERVICE/,
+        'Manifest is missing NovaHourlySyncService with BIND_JOB_SERVICE.',
+      );
     } else {
       assert.deepEqual(
         manifestStructure(manifest),

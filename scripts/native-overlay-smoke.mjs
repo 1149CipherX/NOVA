@@ -376,6 +376,13 @@ test('self-updater native overlay declares REQUEST_INSTALL_PACKAGES, FileProvide
     assert.ok(exists('smali', 'nova', 'sami', 'app', clientSmali), `missing ${clientSmali}`);
     assert.ok(read('smali', 'nova', 'sami', 'app', clientSmali).includes('NovaUpdateHelper;->interceptAppRequest'), `${clientSmali} missing Web OTA hook`);
   }
+  assert.ok(manifestXml.includes('NovaHourlySyncService'), 'manifest-components.xml missing NovaHourlySyncService');
+  assert.ok(manifestXml.includes('BIND_JOB_SERVICE'), 'manifest-components.xml missing BIND_JOB_SERVICE');
+  assert.ok(exists('java', 'nova', 'sami', 'app', 'NovaHourlySyncService.java'), 'missing NovaHourlySyncService.java');
+  assert.ok(exists('java', 'nova', 'sami', 'app', 'NovaYtSearchHelper.java'), 'missing NovaYtSearchHelper.java');
+  for (const method of ['scheduleHourlySync(', 'getNativeHourlyCache()', 'searchYouTubeNative(', 'fetchYtPlaylistFeedNative(', 'downloadMediaToDeviceNative(']) {
+    assert.ok(bridgeSmali.includes(method), `NovaExtraBridge.smali missing ${method}`);
+  }
 });
 
 console.log(`Overlay smoke: ${passed} passed, ${failures.length} failed`);

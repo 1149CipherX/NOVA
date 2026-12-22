@@ -302,6 +302,47 @@ public final class NovaBriefWidget {
         refreshAll(app);
     }
 
+    /** Updates weather and headline fields from background hourly sync while keeping streak/plan/media intact. */
+    static void updateHourlyNetworkSlice(
+        Context context,
+        String city,
+        String temp,
+        String unit,
+        String condition,
+        int code,
+        int aqi,
+        String aqiCategory,
+        String headline,
+        String headlineSource,
+        long updatedAt
+    ) {
+        if (context == null) return;
+        Context app = context.getApplicationContext();
+        if (app == null) app = context;
+        try {
+            SharedPreferences prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            SharedPreferences.Editor ed = prefs.edit();
+            if (city != null && !city.trim().isEmpty()) {
+                ed.putString(K_CITY, clean(city, 48));
+                ed.putString(K_TEMP, clean(temp, 16));
+                ed.putString(K_UNIT, "F".equalsIgnoreCase(clean(unit, 8)) ? "F" : "C");
+                ed.putString(K_CONDITION, clean(condition, 48));
+                ed.putInt(K_CODE, code);
+                ed.putInt(K_AQI, aqi >= 0 ? Math.min(999, aqi) : -1);
+                ed.putString(K_AQI_CATEGORY, clean(aqiCategory, 32));
+            }
+            if (headline != null && !headline.trim().isEmpty()) {
+                ed.putString(K_HEADLINE, clean(headline, 240));
+                ed.putString(K_HEADLINE_SOURCE, clean(headlineSource, 48));
+            }
+            ed.putLong(K_UPDATED_AT, updatedAt > 0L ? updatedAt : System.currentTimeMillis());
+            ed.apply();
+        } catch (Throwable ignored) {
+            return;
+        }
+        refreshAll(app);
+    }
+
     /** Refreshes every placed widget across all providers and requests a QS tile pass. */
     static void refreshAll(Context context) {
         if (context == null) return;

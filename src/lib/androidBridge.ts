@@ -132,6 +132,16 @@ export interface NovaNativeBridge {
   clearStagedOta?: () => void;
   /** Confirms the active Web OTA booted cleanly (prevents crash-loop rollback). */
   confirmOtaBoot?: (versionLabel: string) => void;
+  /** Arms or cancels Android's 60-minute background JobScheduler sync for widgets & cache. */
+  scheduleHourlySync?: (enabled: boolean, configJson: string) => void;
+  /** Returns latest cached weather/headline/wiki fetched by background Android JobService. */
+  getNativeHourlyCache?: () => string;
+  /** Searches public YouTube videos/music/playlists natively without CORS restrictions. */
+  searchYouTubeNative?: (query: string, mode: string) => string;
+  /** Fetches official YouTube public playlist Atom/RSS feed natively without CORS restrictions. */
+  fetchYtPlaylistFeedNative?: (playlistId: string) => string;
+  /** Streams a direct HTTPS media file straight to Android Downloads/cache bypassing WebView CORS. */
+  downloadMediaToDeviceNative?: (url: string, filename: string, mode: string) => string;
 }
 
 type BridgeWindow = Window & {

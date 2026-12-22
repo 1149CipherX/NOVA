@@ -12,7 +12,9 @@
 
 import { lsGet, lsSet } from './storage';
 import { getCurrentPositionNative } from './androidBridge';
+import { INTEREST_TOPICS, getInterestSnapshot, type InterestTopicId } from './interestEngine';
 import { isOnlineNow, netJson, netRequest } from './netClient';
+import { computeWikiSuggestions } from './wikiSuggestions';
 
 // ── Wikipedia (World Desk) ───────────────────────────────────────────────────
 export const WIKI_LANGS = [
@@ -161,6 +163,133 @@ export async function fetchWikiDiscovery(signal?: AbortSignal): Promise<WikiDisc
     throw new Error('Wikipedia discovery feed is unavailable right now.');
   }
   lsSet('nova_wiki_today', out);
+  return out;
+}
+
+// ── Personalized Interest Wikipedia Articles (Hourly Sync + Offline Cache) ───
+export const INTEREST_WIKI_KEY = 'nova_interest_wiki';
+
+export interface InterestWikiArticle {
+  title: string;
+  description?: string;
+  extract: string;
+  thumb?: string;
+  url: string;
+  topicId: InterestTopicId | 'general';
+  topicLabel: string;
+  reason: string;
+  fetchedAt: string;
+}
+
+export interface InterestWikiCache {
+  updatedAt: string;
+  articles: InterestWikiArticle[];
+}
+
+const INTEREST_NEWS_QUERY_MAP: Record<InterestTopicId, string> = {
+  computing: 'computer science AI programming',
+  physics: 'physics space astronomy discovery',
+  math: 'mathematics research science',
+  world: 'world affairs geopolitics',
+  languages: 'literature languages books',
+  cyber: 'cybersecurity privacy technology',
+  faith: 'islamic history philosophy',
+};
+
+export function getInterestWikiCache(): InterestWikiCache {
+  const raw = lsGet<Partial<InterestWikiCache> | null>(INTEREST_WIKI_KEY, null);
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.articles)) {
+    return { updatedAt: '', articles: [] };
+  }
+  return {
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
+    articles: raw.articles.filter(
+      (a): a is InterestWikiArticle =>
+        !!a && typeof a === 'object' && typeof a.title === 'string' && typeof a.extract === 'string',
+    ),
+  };
+}
+
+/** Fetches concise Wikipedia summaries tailored to the user's top tracked interests and rotates across hours. */
+export async function fetchInterestWikiArticles(limit = 5, signal?: AbortSignal): Promise<InterestWikiArticle[]> {
+  const snap = getInterestSnapshot();
+  const rankedIds = snap.ranked.map(r => r.id);
+  const topIds: InterestTopicId[] = rankedIds.length > 0
+    ? rankedIds.slice(0, 4)
+    : ['computing', 'physics', 'world', 'math'];
+  const suggestions = computeWikiSuggestions(16);
+
+  // Pull keyword-based search candidates too if user saved custom keywords
+  const candidateTitles: { title: string; topicId: InterestTopicId | 'general'; topicLabel: string; reason: string }[] = [];
+  const seen = new Set<string>();
+  const addCandidate = (title: string, topicId: InterestTopicId | 'general', topicLabel: string, reason: string) => {
+    const clean = title.trim();
+    const key = clean.toLowerCase();
+    if (!clean || seen.has(key)) return;
+    seen.add(key);
+    candidateTitles.push({ title: clean, topicId, topicLabel, reason });
+  };
+
+  // Hourly seed shifts starting offset so each hour brings fresh interest articles
+  const hourBucket = Math.floor(Date.now() / 3_600_000);
+  if (suggestions.length) {
+    const rot = hourBucket % suggestions.length;
+    const rotated = [...suggestions.slice(rot), ...suggestions.slice(0, rot)];
+    for (const s of rotated) {
+      const matchedTopic = INTEREST_TOPICS.find(t => s.reason.toLowerCase().includes(t.short.toLowerCase()) || t.keywords.test(s.topic) || t.keywords.test(s.sub));
+      addCandidate(s.topic, matchedTopic?.id ?? topIds[0], matchedTopic?.label ?? 'For Your Interests', s.reason);
+    }
+  }
+
+  for (const tid of topIds) {
+    const meta = INTEREST_TOPICS.find(t => t.id === tid);
+    if (!meta) continue;
+    const searchRes = await wikiSearch('en', INTEREST_NEWS_QUERY_MAP[tid] || meta.short, signal).catch(() => []);
+    if (searchRes.length) {
+      const pick = searchRes[hourBucket % Math.min(4, searchRes.length)];
+      if (pick?.title) {
+        addCandidate(pick.title, tid, meta.label, `Matches your interest: ${meta.label}`);
+      }
+    }
+  }
+
+  const chosen = candidateTitles.slice(0, Math.max(limit, 4));
+  const settled = await Promise.allSettled(
+    chosen.map(async c => {
+      const res = await netJson<{
+        title?: string;
+        description?: string;
+        extract?: string;
+        thumbnail?: { source?: string };
+        content_urls?: { desktop?: { page?: string } };
+      }>({
+        providerId: 'wikipedia',
+        url: `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(c.title.replace(/ /g, '_'))}`,
+        timeoutMs: 8000,
+        signal,
+      });
+      if (!res.ok || !res.data?.extract) return null;
+      return {
+        title: res.data.title || c.title,
+        description: res.data.description,
+        extract: res.data.extract.trim().slice(0, 700),
+        thumb: res.data.thumbnail?.source,
+        url: res.data.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(c.title.replace(/ /g, '_'))}`,
+        topicId: c.topicId,
+        topicLabel: c.topicLabel,
+        reason: c.reason,
+        fetchedAt: new Date().toISOString(),
+      } satisfies InterestWikiArticle;
+    }),
+  );
+
+  const out: InterestWikiArticle[] = [];
+  for (const item of settled) {
+    if (item.status === 'fulfilled' && item.value) out.push(item.value);
+    if (out.length >= limit) break;
+  }
+  if (!out.length) throw new Error('Interest Wikipedia articles could not be refreshed right now.');
+  lsSet(INTEREST_WIKI_KEY, { updatedAt: new Date().toISOString(), articles: out });
   return out;
 }
 
@@ -510,7 +639,13 @@ async function fetchWikimediaFeaturedNews(): Promise<WorldHeadline[]> {
 }
 
 export async function fetchWorldHeadlines(): Promise<WorldHeadline[]> {
+  const snap = getInterestSnapshot();
+  const primaryInterestId: InterestTopicId = snap.ranked[0]?.id ?? 'computing';
+  const primaryInterestMeta = INTEREST_TOPICS.find(t => t.id === primaryInterestId);
+  const interestQuery = snap.profile.keywords?.[0] || INTEREST_NEWS_QUERY_MAP[primaryInterestId] || 'technology science';
+  const interestLabel = primaryInterestMeta ? `For You · ${primaryInterestMeta.short}` : 'For You · Interests';
   const feeds = [
+    { label: interestLabel, country: 'For You', url: `https://news.google.com/rss/search?q=${encodeURIComponent(interestQuery)}&hl=en-US&gl=US&ceid=US:en` },
     { label: 'Google News · World', country: 'Global', url: 'https://news.google.com/rss/search?q=world+news&hl=en-US&gl=US&ceid=US:en' },
     { label: 'BBC World', country: 'United Kingdom', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
     { label: 'Deutsche Welle', country: 'Germany', url: 'https://rss.dw.com/rdf/rss-en-all' },

@@ -1179,7 +1179,7 @@ try {
 
   await page.evaluate(() => { location.hash = 'media'; });
   await page.getByRole('button', { name: /YT Playlists/i }).click();
-  await page.getByText(/Background Audio-Only YouTube Player/i).first().waitFor({ timeout: 4000 });
+  await page.getByText(/YouTube & YT Music Client/i).first().waitFor({ timeout: 4000 });
   await page.getByText('Lofi Girl · Study & Relax Radios').first().waitFor({ timeout: 4000 });
   await page.getByLabel('YouTube playlist link or ID').fill('https://music.youtube.com/browse/VLPL6NdkXsPL07KN01gH2vucrHCEyyNmVEx4');
   await page.getByLabel('Custom playlist name').fill('Browse VL Focus Mix');
@@ -1760,6 +1760,26 @@ try {
   await page.getByRole('button', { name: /Instant Web Update \(OTA\)/i }).waitFor({ timeout: 3000 });
   await page.getByRole('button', { name: /Download APK/i }).waitFor({ timeout: 3000 });
   await page.unroute('https://api.github.com/repos/1149CipherX/NOVA/releases*');
+
+  // Hourly sync toggle in World Desk -> Wiki & YouTube Video/Audio Search UI
+  await page.evaluate(() => { location.hash = 'worlddesk/wiki'; });
+  await page.getByText('Hourly Online Sync (60 min)').waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Auto: ON' }).click();
+  await page.getByRole('button', { name: 'Auto: OFF' }).waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: 'Auto: OFF' }).click();
+  await page.getByRole('button', { name: 'Auto: ON' }).waitFor({ timeout: 3000 });
+
+  await page.evaluate(() => { location.hash = 'media/yt'; });
+  await page.getByRole('textbox', { name: 'Search YouTube or YouTube Music' }).fill('Lofi');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const ytResults = page.locator('[data-testid="yt-search-results"]');
+  await ytResults.waitFor({ timeout: 4000 });
+  await ytResults.getByRole('button', { name: /Watch/i }).first().click();
+  await page.locator('[data-testid="yt-video-stage"]').waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /Audio-Only \(BG\)/i }).click();
+  await page.waitForTimeout(120);
+  await page.getByRole('button', { name: /Download in Arroxy/i }).click();
+  await page.getByRole('button', { name: /Local Termux/i }).waitFor({ timeout: 4000 });
 
   assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);
   console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, Exam Season Modes & Web Search, KaTeX math rendering & YT audio-only playlists, notification media controls, .ics alarms, editable Nova app name, 16-emotion launcher rotation & downloadable system TTS voices verified.`);

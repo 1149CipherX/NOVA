@@ -1,20 +1,23 @@
-import { ArrowRight, Bookmark, CalendarDays, Cloud, Newspaper, RefreshCw } from 'lucide-react';
+import { ArrowRight, Bookmark, CalendarDays, Cloud, Newspaper, RefreshCw, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Section, useLocalState, type ModuleProps } from '@/components/ui';
 import { useOnlineStatus } from '@/lib/netClient';
 import {
   aqiCategory,
   bootWorldDesk,
+  fetchInterestWikiArticles,
   fetchWikiDiscovery,
   formatTemp,
   resolvedWeatherUnit,
   severeWeatherAlerts,
   weatherConditionLabel,
+  type InterestWikiCache,
   type LiveWeather,
   type SavedHeadline,
   type WikiDiscovery,
   type WorldHeadline,
 } from '@/lib/online';
+import { getHourlySyncState, runHourlyOnlineSync, type HourlySyncState } from '@/lib/hourlySync';
 import { timeAgo } from '@/lib/utils';
 import { useBrand } from '@/lib/brand';
 import { syncDailyBriefWidget } from '@/lib/briefWidget';
@@ -57,6 +60,8 @@ export default function DailyBrief({ onNavigate }: Pick<ModuleProps, 'onNavigate
   const [newsUpdated] = useLocalState<string>('nova_world_news_updated', '');
   const [savedNews] = useLocalState<SavedHeadline[]>('nova_world_saved_news', []);
   const [discovery, setDiscovery] = useLocalState<WikiDiscovery | null>('nova_wiki_today', null);
+  const [interestWiki] = useLocalState<InterestWikiCache>('nova_interest_wiki', { updatedAt: '', articles: [] });
+  const [hourlySync, setHourlySync] = useState<HourlySyncState>(() => getHourlySyncState());
   const [unitPref] = useLocalState<string>('nova_weather_unit', '');
   const [refreshing, setRefreshing] = useState(false);
   const [cityIndex, setCityIndex] = useState(0);
@@ -75,6 +80,7 @@ export default function DailyBrief({ onNavigate }: Pick<ModuleProps, 'onNavigate
   const todayDiscovery = discovery && discovery.date === day ? discovery : null;
   const headline = news[0] ?? savedNews[0];
   const onThisDay = todayDiscovery?.onThisDay?.[0];
+  const interestArticle = interestWiki?.articles?.[0];
   const alerts = useMemo(() => (place ? severeWeatherAlerts(place) : []), [place]);
   const weatherFreshnessIso = newestIso(weather.map(w => w.observedAt));
   const newsFreshnessIso = newestIso([newsUpdated, ...news.map(item => item.publishedAt)]);
@@ -83,9 +89,15 @@ export default function DailyBrief({ onNavigate }: Pick<ModuleProps, 'onNavigate
 
   useEffect(() => {
     mountedRef.current = true;
+    const onHourly = (ev: Event) => {
+      const detail = (ev as CustomEvent<HourlySyncState>).detail;
+      if (detail) setHourlySync(detail);
+    };
+    window.addEventListener('nova:hourly-sync', onHourly);
     const id = window.setInterval(() => setClockTick(t => t + 1), 60_000);
     return () => {
       mountedRef.current = false;
+      window.removeEventListener('nova:hourly-sync', onHourly);
       window.clearInterval(id);
     };
   }, []);
@@ -134,22 +146,32 @@ export default function DailyBrief({ onNavigate }: Pick<ModuleProps, 'onNavigate
     wikiAttemptRef.current = now;
     const ctrl = new AbortController();
     setRefreshing(true);
-    fetchWikiDiscovery(ctrl.signal)
-      .then(result => setDiscovery(result))
+    Promise.allSettled([
+      fetchWikiDiscovery(ctrl.signal).then(result => setDiscovery(result)),
+      !interestWiki?.articles?.length ? fetchInterestWikiArticles(5, ctrl.signal) : Promise.resolve([]),
+    ])
       .catch(() => undefined)
       .finally(() => setRefreshing(false));
     return () => ctrl.abort();
-  }, [online, todayDiscovery, setDiscovery]);
+  }, [online, todayDiscovery, setDiscovery, interestWiki?.articles?.length]);
 
   const retryRefresh = () => {
     forceRetryRef.current = true;
     worldAttemptRef.current = 0;
     setRefreshIssue('');
     setRetryNonce(n => n + 1);
+    setRefreshing(true);
+    void runHourlyOnlineSync('manual').finally(() => {
+      if (mountedRef.current) setRefreshing(false);
+    });
   };
 
-  const hasAnything = Boolean(place || headline || onThisDay || savedNews.length);
-  const status = refreshing ? 'Updating…' : online ? 'Cached · refreshes quietly online' : 'Offline cache';
+  const hasAnything = Boolean(place || headline || onThisDay || interestArticle || savedNews.length);
+  const status = refreshing
+    ? 'Updating…'
+    : online
+      ? (hourlySync.enabled ? 'Hourly auto-sync · 60m' : 'Cached · refreshes online')
+      : 'Offline cache';
 
   return (
     <div data-testid="home-daily-brief">
@@ -253,6 +275,21 @@ export default function DailyBrief({ onNavigate }: Pick<ModuleProps, 'onNavigate
                   <span className="line-clamp-2 block text-[9px] leading-snug text-[var(--muted)]">{onThisDay.text}</span>
                 </span>
                 <span className="shrink-0 text-[8.5px] text-[var(--muted)]">Wikipedia</span>
+                <ArrowRight size={12} className="shrink-0 text-[var(--accent-2)]" />
+              </button>
+            ) : null}
+            {interestArticle ? (
+              <button type="button" data-testid="daily-brief-interest-wiki" onClick={() => onNavigate('worlddesk', 'wiki')} className="flex min-h-11 w-full items-center gap-2.5 p-3 text-left">
+                <Sparkles size={16} className="shrink-0 text-[var(--accent-2)]" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[11px] font-semibold leading-snug">
+                    For You · {interestArticle.title}
+                  </span>
+                  <span className="line-clamp-2 block text-[9px] leading-snug text-[var(--muted)]">
+                    {interestArticle.topicLabel} · {interestArticle.extract}
+                  </span>
+                </span>
+                <span className="shrink-0 text-[8.5px] text-[var(--accent-2)]">Wiki Read</span>
                 <ArrowRight size={12} className="shrink-0 text-[var(--accent-2)]" />
               </button>
             ) : null}

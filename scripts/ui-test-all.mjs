@@ -263,13 +263,13 @@ try {
 
   // Interactive check: Settings shows v11.50, on-device storage budget, encrypted backup, and Academic Focus Mode
   await page.evaluate(() => { location.hash = 'settings'; });
-  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: /Backup & restore/i }).waitFor({ timeout: 5000 });
   await page.getByRole('button', { name: /Backup & restore/i }).click();
-  await page.waitForTimeout(150);
+  await page.getByText(/On-device storage budget/i).waitFor({ timeout: 3000 });
   const settingsBody = await page.evaluate(() => document.body.innerText);
   assert.ok(/11\.50/.test(settingsBody) && /Optional encryption passphrase/i.test(settingsBody) && /On-device storage budget/i.test(settingsBody), 'Settings missing v11.50, storage meter, or passphrase backup UI');
   await page.getByRole('button', { name: /About NOVA/i }).click();
-  await page.waitForTimeout(100);
+  await page.getByText(/Built by Sami/i).first().waitFor({ timeout: 3000 });
   const aboutBody = await page.evaluate(() => document.body.innerText);
   assert.ok(/Built by Sami/i.test(aboutBody), 'About NOVA missing Built by Sami attribution');
 

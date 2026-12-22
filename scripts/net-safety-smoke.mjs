@@ -122,25 +122,25 @@ try {
   }
   const parsedRel = updater.parseGithubReleasesPayload([
     {
-      tag_name: 'v11.50.1016-glasiar',
-      name: 'NOVA 11.50.1016 Glasiar',
+      tag_name: 'v11.50.1099-glasiar',
+      name: 'NOVA 11.50.1099 Glasiar',
       draft: false,
       published_at: '2026-12-22T00:00:00Z',
-      html_url: 'https://github.com/1149CipherX/NOVA/releases/tag/v11.50.1016-glasiar',
+      html_url: 'https://github.com/1149CipherX/NOVA/releases/tag/v11.50.1099-glasiar',
       body: 'Bug fixes & study pack',
       assets: [
-        { name: 'NOVA_11.50.1016_Glasiar.apk', browser_download_url: 'https://github.com/1149CipherX/NOVA/releases/download/v11.50.1016-glasiar/NOVA_11.50.1016_Glasiar.apk', size: 7300000, digest: 'sha256:' + 'a'.repeat(64) },
-        { name: 'nova-ota-index.html', browser_download_url: 'https://github.com/1149CipherX/NOVA/releases/download/v11.50.1016-glasiar/nova-ota-index.html', size: 9300000, digest: 'sha256:' + 'b'.repeat(64) },
+        { name: 'NOVA_11.50.1099_Glasiar.apk', browser_download_url: 'https://github.com/1149CipherX/NOVA/releases/download/v11.50.1099-glasiar/NOVA_11.50.1099_Glasiar.apk', size: 7300000, digest: 'sha256:' + 'a'.repeat(64) },
+        { name: 'nova-ota-index.html', browser_download_url: 'https://github.com/1149CipherX/NOVA/releases/download/v11.50.1099-glasiar/nova-ota-index.html', size: 9300000, digest: 'sha256:' + 'b'.repeat(64) },
         { name: 'tampered.apk', browser_download_url: 'http://evil.com/tampered.apk', size: 123 },
       ],
     },
   ]);
-  if (!parsedRel || parsedRel.version.build !== 1016 || parsedRel.apkAsset?.sha256 !== 'a'.repeat(64) || parsedRel.webOtaAsset?.sha256 !== 'b'.repeat(64)) {
+  if (!parsedRel || parsedRel.version.build !== 1099 || parsedRel.apkAsset?.sha256 !== 'a'.repeat(64) || parsedRel.webOtaAsset?.sha256 !== 'b'.repeat(64)) {
     throw new Error(`Unexpected release payload parse: ${JSON.stringify(parsedRel)}`);
   }
   const avail = updater.evaluateReleaseAvailability(parsedRel);
   if (!avail.hasApkUpdate || !avail.hasWebOtaUpdate) {
-    throw new Error(`Expected update availability for build 1016 over 1015: ${JSON.stringify(avail)}`);
+    throw new Error(`Expected update availability for build 1099 over current: ${JSON.stringify(avail)}`);
   }
   if (creatorLinks.setSupportUrl('javascript:alert(1)').ok) {
     throw new Error('setSupportUrl allowed non-HTTP javascript: scheme');

@@ -25,7 +25,8 @@ export type NetProviderId =
   | 'youtube-oembed'
   | 'duckduckgo'
   | 'arroxy-api'
-  | 'github-releases';
+  | 'github-releases'
+  | 'youtube-search';
 
 export interface NetProviderMeta {
   id: NetProviderId;
@@ -126,6 +127,13 @@ export const NET_PROVIDERS: Record<NetProviderId, NetProviderMeta> = {
     host: 'api.github.com / github.com / objects.githubusercontent.com / release-assets.githubusercontent.com',
     dataSent: 'Standard HTTPS GET request for public NOVA release metadata and update bundles (no user or device data sent).',
     purpose: brandText('Checks for newer NOVA releases and downloads user-approved Web OTA or APK updates from 1149CipherX/NOVA.'),
+  },
+  'youtube-search': {
+    id: 'youtube-search',
+    label: 'YouTube Search, Suggest & Public Feed',
+    host: 'suggestqueries.google.com / www.youtube.com / user-configured Piped/Invidious host',
+    dataSent: 'Only your typed video/music search query or selected playlist ID.',
+    purpose: brandText('Searches public videos, songs, and playlist tracklists inside Media Player without requiring an API key.'),
   },
 };
 

@@ -198,6 +198,9 @@ export interface YtPlayerState {
   error: string | null;
   sleepAt: number | null;
   loadNonce: number;
+  viewMode: 'audio' | 'video';
+  privacyEmbed: boolean;
+  queue: YtPlaylistItem[];
 }
 
 class YtAudioController {
@@ -223,7 +226,14 @@ class YtAudioController {
   error: string | null = null;
   sleepAt: number | null = null;
   loadNonce = 0;
+  viewMode: 'audio' | 'video' = lsGet<'audio' | 'video'>('nova_yt_view_mode', 'audio') === 'video' ? 'video' : 'audio';
+  privacyEmbed = lsGet<boolean>('nova_yt_privacy_embed', true) !== false;
+  queue: YtPlaylistItem[] = (() => {
+    const raw = lsGet<unknown>('nova_yt_queue', []);
+    return Array.isArray(raw) ? raw.filter((q): q is YtPlaylistItem => !!q && typeof q === 'object' && typeof (q as YtPlaylistItem).id === 'string').slice(0, 40) : [];
+  })();
   iframeEl: HTMLIFrameElement | null = null;
+  videoStageEl: HTMLElement | null = null;
   private listeners = new Set<() => void>();
   private handshakeTimer: number | null = null;
   private connectTimeout: number | null = null;
@@ -299,7 +309,55 @@ class YtAudioController {
       error: this.error,
       sleepAt: this.sleepAt,
       loadNonce: this.loadNonce,
+      viewMode: this.viewMode,
+      privacyEmbed: this.privacyEmbed,
+      queue: this.queue,
     };
+  }
+
+  setViewMode(mode: 'audio' | 'video') {
+    if (this.viewMode === mode) return;
+    this.viewMode = mode;
+    lsSet('nova_yt_view_mode', mode);
+    this.emit();
+  }
+
+  setPrivacyEmbed(enabled: boolean) {
+    this.privacyEmbed = enabled;
+    lsSet('nova_yt_privacy_embed', enabled);
+    if (this.playlist) {
+      this.ready = false;
+      this.loadNonce += 1;
+    }
+    this.emit();
+  }
+
+  setVideoStage(el: HTMLElement | null) {
+    this.videoStageEl = el;
+    this.emit();
+  }
+
+  enqueue(item: YtPlaylistItem) {
+    if (this.queue.some(q => q.id === item.id && q.kind === item.kind)) {
+      toast('Already in YouTube Queue', { body: item.title });
+      return;
+    }
+    this.queue = [...this.queue, item].slice(0, 40);
+    lsSet('nova_yt_queue', this.queue);
+    this.emit();
+    toast('Added to YouTube Queue', { body: item.title });
+  }
+
+  removeFromQueue(id: string) {
+    this.queue = this.queue.filter(q => q.id !== id);
+    lsSet('nova_yt_queue', this.queue);
+    this.emit();
+  }
+
+  clearQueue() {
+    this.queue = [];
+    lsSet('nova_yt_queue', []);
+    this.emit();
   }
 
   private clearHandshake() {
@@ -596,7 +654,19 @@ class YtAudioController {
             }
           } else if (info.playerState === 0) {
             if (this.wantPlaying && !this.userPaused && this.online) {
-              if (this.repeat === 'one' || this.embedKind === 'video') {
+              if (this.repeat === 'one') {
+                this.postCmd('seekTo', [0, true]);
+                this.postCmd('playVideo');
+              } else if (this.embedKind === 'video' && this.queue.length > 0) {
+                const curIdx = this.queue.findIndex(q => q.id === this.playlist?.id);
+                const nextItem = curIdx >= 0 ? this.queue[curIdx + 1] : this.queue[0];
+                if (nextItem) {
+                  this.playPlaylist(nextItem);
+                } else {
+                  this.postCmd('seekTo', [0, true]);
+                  this.postCmd('playVideo');
+                }
+              } else if (this.embedKind === 'video') {
                 this.postCmd('seekTo', [0, true]);
                 this.postCmd('playVideo');
               } else {
@@ -901,14 +971,16 @@ export function buildYtAudioEmbedUrl(
   autoplay = true,
   fallbackRelay = false,
   kind: 'playlist' | 'video' = 'playlist',
+  privacyEmbed = true,
 ): string {
   if (useRelay && kind === 'playlist') {
     const relayBase = fallbackRelay ? YT_WEBVIEW_RELAY_FALLBACK_URL : YT_WEBVIEW_RELAY_URL;
     return `${relayBase}?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}`;
   }
+  const embedHost = privacyEmbed ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
   const base = kind === 'video'
-    ? `https://www.youtube.com/embed/${encodeURIComponent(playlistId)}?autoplay=${autoplay ? '1' : '0'}&mute=0&enablejsapi=1&playsinline=1&rel=0&loop=1&playlist=${encodeURIComponent(playlistId)}`
-    : `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}&mute=0&enablejsapi=1&playsinline=1&rel=0&loop=1`;
+    ? `${embedHost}/embed/${encodeURIComponent(playlistId)}?autoplay=${autoplay ? '1' : '0'}&mute=0&enablejsapi=1&playsinline=1&rel=0&modestbranding=1&loop=1&playlist=${encodeURIComponent(playlistId)}`
+    : `${embedHost}/embed/videoseries?list=${encodeURIComponent(playlistId)}&autoplay=${autoplay ? '1' : '0'}&mute=0&enablejsapi=1&playsinline=1&rel=0&modestbranding=1&loop=1`;
   try {
     if (typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)) {
       return `${base}&origin=${encodeURIComponent(window.location.origin)}`;
@@ -917,16 +989,43 @@ export function buildYtAudioEmbedUrl(
   return base;
 }
 
-/** Clipped invisible 240x160 audio-only YouTube embed host mounted at Shell level so songs play reliably across WebView & web without showing any video. */
+/** Single-instance YouTube embed host: stays invisibly minimized for background audio across the whole app, or seamlessly expands into the measured video stage when Watch Video mode is open inside Media Player. */
 export function YtMusicBackgroundHost() {
   const s = useYtMusicState();
   const ref = useRef<HTMLIFrameElement>(null);
+  const [stageRect, setStageRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
 
   useEffect(() => {
     const onMsg = (ev: MessageEvent) => ytMusic.handleMessage(ev);
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
   }, []);
+
+  useEffect(() => {
+    const el = ytMusic.videoStageEl;
+    if (!el || s.viewMode !== 'video' || !s.playlist) {
+      setStageRect(null);
+      return;
+    }
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width >= 120 && r.height >= 90) {
+        setStageRect({ top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) });
+      } else {
+        setStageRect(null);
+      }
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    window.addEventListener('scroll', measure, { passive: true });
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('scroll', measure);
+      window.removeEventListener('resize', measure);
+    };
+  }, [s.viewMode, s.playlist, s.embedListId, s.loadNonce]);
 
   const active = s.online && (Boolean(s.playlist) || s.prewarmed);
   useEffect(() => {
@@ -939,24 +1038,31 @@ export function YtMusicBackgroundHost() {
   const autoplay = Boolean(s.playlist && s.playing);
   const frameKey = s.useRelay && s.embedKind === 'playlist'
     ? `relay-${s.fallbackRelay ? 'fb' : 'pri'}-${s.loadNonce}`
-    : `yt-${s.embedKind}-${s.embedListId}-${s.loadNonce}`;
+    : `yt-${s.embedKind}-${s.embedListId}-${s.privacyEmbed ? 'nc' : 'std'}-${s.loadNonce}`;
+  const showVideoStage = Boolean(stageRect && s.viewMode === 'video' && s.playlist);
 
   return (
     <div
-      aria-hidden="true"
-      className="pointer-events-none fixed bottom-0 right-0 h-px w-px overflow-hidden opacity-[0.02]"
+      aria-hidden={!showVideoStage}
+      className={showVideoStage
+        ? 'fixed z-20 overflow-hidden rounded-xl border border-white/15 bg-black shadow-2xl'
+        : 'pointer-events-none fixed bottom-0 right-0 h-px w-px overflow-hidden opacity-[0.02]'}
+      style={showVideoStage && stageRect
+        ? { top: stageRect.top, left: stageRect.left, width: stageRect.width, height: stageRect.height }
+        : undefined}
     >
       <iframe
         ref={ref}
         key={frameKey}
-        title={`Background YouTube audio: ${s.playlist?.title || 'Prewarmed'}`}
-        src={buildYtAudioEmbedUrl(s.embedListId, s.useRelay, autoplay, s.fallbackRelay, s.embedKind)}
-        width={240}
-        height={160}
-        allow="autoplay; encrypted-media; picture-in-picture"
+        title={showVideoStage ? `YouTube video: ${s.trackTitle || s.playlist?.title || 'Player'}` : `Background YouTube audio: ${s.playlist?.title || 'Prewarmed'}`}
+        src={buildYtAudioEmbedUrl(s.embedListId, s.useRelay, autoplay, s.fallbackRelay, s.embedKind, s.privacyEmbed)}
+        width={showVideoStage && stageRect ? stageRect.width : 240}
+        height={showVideoStage && stageRect ? stageRect.height : 160}
+        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+        allowFullScreen
         referrerPolicy="strict-origin-when-cross-origin"
         onLoad={() => ytMusic.initBridge()}
-        className="h-[160px] w-[240px] border-0"
+        className={showVideoStage ? 'h-full w-full border-0' : 'h-[160px] w-[240px] border-0'}
       />
     </div>
   );

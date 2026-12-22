@@ -1,6 +1,7 @@
 import { AlertTriangle, ArrowUpRight, BookOpen, Bookmark, CalendarDays, Check, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, Copy, Droplets, ExternalLink, Gauge, Globe2, History, Newspaper, RefreshCw, Search, Sparkles, Sun, Trash2, Wind, Navigation, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { bootWorldDesk, convertTemp, fetchCityWeather, fetchWikiDiscovery, fetchWorldHeadlines, getWikiDiscoveryCache, refreshWeather, requestGpsWeather, resolvedWeatherUnit, savedHeadlineExcerpt, severeWeatherAlerts, toggleSavedHeadline, type LiveWeather, type SavedHeadline, type WikiDiscovery, type WorldHeadline, WIKI_LANGS, wikiArticle, wikiRandomTitle, wikiSearch, type WikiArticle, type WikiHit } from '@/lib/online';
+import { bootWorldDesk, convertTemp, fetchCityWeather, fetchInterestWikiArticles, fetchWikiDiscovery, fetchWorldHeadlines, getWikiDiscoveryCache, refreshWeather, requestGpsWeather, resolvedWeatherUnit, savedHeadlineExcerpt, severeWeatherAlerts, toggleSavedHeadline, type InterestWikiArticle, type InterestWikiCache, type LiveWeather, type SavedHeadline, type WikiDiscovery, type WorldHeadline, WIKI_LANGS, wikiArticle, wikiRandomTitle, wikiSearch, type WikiArticle, type WikiHit } from '@/lib/online';
+import { getHourlySyncState, runHourlyOnlineSync, setHourlySyncEnabled, type HourlySyncState } from '@/lib/hourlySync';
 import { openExternalUrl } from '@/lib/androidBridge';
 import { copyText } from '@/lib/utils';
 import { trackInterestSignal } from '@/lib/interestEngine';
@@ -90,6 +91,17 @@ export default function WorldDesk({ onBack, onNavigate, target }: ModuleProps) {
   const [wikiHistory, setWikiHistory] = useState<WikiHistoryEntry[]>(() => getWikiHistory());
   const [discovery, setDiscovery] = useState<WikiDiscovery | null>(() => getWikiDiscoveryCache());
   const [discoveryBusy, setDiscoveryBusy] = useState(false);
+  const [interestWiki] = useLocalState<InterestWikiCache>('nova_interest_wiki', { updatedAt: '', articles: [] });
+  const [hourlySync, setHourlySync] = useState<HourlySyncState>(() => getHourlySyncState());
+  const [hourlySyncBusy, setHourlySyncBusy] = useState(false);
+  useEffect(() => {
+    const onHourly = (ev: Event) => {
+      const detail = (ev as CustomEvent<HourlySyncState>).detail;
+      if (detail) setHourlySync(detail);
+    };
+    window.addEventListener('nova:hourly-sync', onHourly);
+    return () => window.removeEventListener('nova:hourly-sync', onHourly);
+  }, []);
   useEffect(() => {
     if (!online) return;
     const stamps = [
@@ -191,6 +203,33 @@ export default function WorldDesk({ onBack, onNavigate, target }: ModuleProps) {
   const openDiscovery = (title: string) => {
     setWikiLang('en');
     void openWiki(title, 'en');
+  };
+  const openInterestWiki = async (item: InterestWikiArticle) => {
+    setWikiLang('en');
+    setWikiHistory(recordWikiSearch(item.title, item.title));
+    trackInterestSignal('review', item.title);
+    if (!online) {
+      setWikiPage({
+        title: item.title,
+        text: item.extract,
+        url: item.url,
+        description: item.description || item.reason,
+        thumb: item.thumb,
+        truncated: false,
+      });
+      return;
+    }
+    await openWiki(item.title, 'en');
+  };
+  const triggerHourlySync = async () => {
+    if (hourlySyncBusy) return;
+    setHourlySyncBusy(true);
+    try {
+      const next = await runHourlyOnlineSync('manual');
+      setHourlySync(next);
+    } finally {
+      setHourlySyncBusy(false);
+    }
   };
 
   const newsCountries = useMemo(
@@ -539,6 +578,76 @@ export default function WorldDesk({ onBack, onNavigate, target }: ModuleProps) {
               { label: 'Search All App', onClick: () => onNavigate('more') },
             ]}
           />
+        )}
+        {!wikiPage && !wikiBusy && wikiHits.length === 0 && wikiQuery.trim().length < 2 && (
+          <div className="bento mb-2.5 flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+            <div className="min-w-0">
+              <p className="text-[10.5px] font-bold">Hourly Online Sync (60 min)</p>
+              <p className="text-[9px] text-[var(--muted)]">
+                {hourlySync.enabled
+                  ? `Auto-fetches news, weather & interest Wiki every hour${hourlySync.lastSyncAt ? ` · last ${dateLabel(hourlySync.lastSyncAt)}` : ''}`
+                  : 'Hourly background sync paused'}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Btn small variant={hourlySync.enabled ? 'soft' : 'ghost'} onClick={() => setHourlySync(setHourlySyncEnabled(!hourlySync.enabled))}>
+                {hourlySync.enabled ? 'Auto: ON' : 'Auto: OFF'}
+              </Btn>
+              <Btn small variant="grad" disabled={hourlySyncBusy || !online} onClick={() => void triggerHourlySync()}>
+                <RefreshCw size={11} className={hourlySyncBusy ? 'spin' : ''} /> Sync Now
+              </Btn>
+            </div>
+          </div>
+        )}
+        {!wikiPage && !wikiBusy && wikiHits.length === 0 && wikiQuery.trim().length < 2 && interestWiki?.articles?.length > 0 && (
+          <Section
+            title={`Picked for Your Interests (${interestWiki.articles.length})`}
+            right={online ? (
+              <button
+                type="button"
+                onClick={() => void fetchInterestWikiArticles(5)}
+                className="text-[9px] font-bold text-[var(--accent-2)]"
+              >
+                Refresh picks
+              </button>
+            ) : <span className="text-[8.5px] text-[var(--muted)]">Cached offline</span>}
+          >
+            <div className="space-y-1.5" data-testid="interest-wiki-picks">
+              {interestWiki.articles.map(item => (
+                <button
+                  key={item.title}
+                  type="button"
+                  onClick={() => void openInterestWiki(item)}
+                  className="bento bento-tile flex w-full items-start gap-2.5 p-2.5 text-left"
+                >
+                  {item.thumb ? (
+                    <img
+                      src={item.thumb}
+                      alt=""
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="h-14 w-14 shrink-0 rounded-lg border border-white/10 object-cover"
+                      onError={e => { e.currentTarget.style.display = 'none'; }}
+                    />
+                  ) : (
+                    <span className="grad grid h-14 w-14 shrink-0 place-items-center rounded-lg text-white">
+                      <BookOpen size={18} />
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded bg-[color-mix(in_srgb,var(--accent-2)_14%,transparent)] px-1.5 py-0.5 text-[8px] font-bold text-[var(--accent-2)]">
+                        {item.topicLabel}
+                      </span>
+                      <span className="truncate text-[8px] text-[var(--muted)]">{item.reason}</span>
+                    </span>
+                    <span className="mt-0.5 block truncate text-[12px] font-bold">{item.title}</span>
+                    <span className="mt-0.5 line-clamp-2 block text-[9.5px] leading-snug text-[var(--muted)]">{item.extract}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </Section>
         )}
         {!wikiPage && !wikiBusy && wikiHits.length === 0 && wikiQuery.trim().length < 2 && (discovery?.featured || (discovery?.onThisDay.length ?? 0) > 0) && (
           <Section title="Discover today · Wikipedia" right={<span className="text-[8px] text-[var(--muted)]">{discoveryBusy ? 'Updating…' : 'Live feed'}</span>}>

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, FolderSearch, FolderPlus, Maximize2, Music, GraduationCap, HeartPulse, Heart, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2, Video, AlertTriangle, Trophy, ListMusic, CalendarRange, BarChart3, Share2, TrendingUp, Clapperboard } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, FolderSearch, FolderPlus, Headphones, Maximize2, Music, GraduationCap, HeartPulse, Heart, Plus, Trash2, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, Moon, FileUp, GripVertical, Wind, RotateCcw, RotateCw, Search, Radio, Volume2, Wifi, WifiOff, Link2, Video, AlertTriangle, Trophy, ListMusic, CalendarRange, BarChart3, Share2, TrendingUp, Clapperboard, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   addMediaFiles, assignTrackPlaylist, buildMediaRecapText, clearMediaStats, createVideoFallbackPoster,
@@ -13,6 +13,11 @@ import {
   getSavedYtPlaylists, lookupYtPlaylistMeta, parseYtInput, removeCustomYtPlaylist,
   saveCustomYtPlaylist, useYtMusicState, YT_DEFAULT_PLAYLISTS, ytMusic, type YtPlaylistItem,
 } from '@/lib/ytMusicPlayer';
+import {
+  CURATED_YT_DISCOVERY, fetchYtPlaylistTracks, getYtSearchHistory, getYtSearchHost,
+  searchYouTubeCatalog, setYtSearchHost, type YtSearchMode, type YtSearchResult,
+} from '@/lib/ytSearch';
+import { lsSet } from '@/lib/storage';
 import { detectAndroidCapabilities, lockOrientationNative, openExternalUrl } from '@/lib/androidBridge';
 import { getSettings, saveSettings } from '@/lib/storage';
 import { UNIVERSITIES, AID_CHECKLIST } from '@/data/knowledge/knowledge';
@@ -111,7 +116,7 @@ function ActiveVideoStage({ track, hostRef, hasElement }: { track: TrackMeta; ho
   );
 }
 
-export function MediaPlayer({ onBack, target }: ModuleProps) {
+export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
   const b = useBrand();
   type PlayerView = 'library' | 'liked' | 'most' | 'playlists' | 'recaps';
   const [mediaTab, setMediaTab] = useState<'local' | 'yt'>(target === 'yt' ? 'yt' : 'local');
@@ -129,6 +134,20 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
   const [ytSleepMin, setYtSleepMin] = useState(0);
   const [customYtLists, setCustomYtLists] = useState<YtPlaylistItem[]>(() => getSavedYtPlaylists());
   const [addingYt, setAddingYt] = useState(false);
+  const [ytSearchQ, setYtSearchQ] = useState('');
+  const [ytSearchMode, setYtSearchMode] = useState<YtSearchMode>('all');
+  const [ytSearchHist, setYtSearchHist] = useState<string[]>(() => getYtSearchHistory());
+  const [ytSearchResults, setYtSearchResults] = useState<YtSearchResult[]>(() => CURATED_YT_DISCOVERY);
+  const [ytSearchBusy, setYtSearchBusy] = useState(false);
+  const [ytSearchNote, setYtSearchNote] = useState<string | null>(null);
+  const [ytSearchHost, setYtSearchHostInput] = useState<string>(() => getYtSearchHost());
+  const [ytTracksPreview, setYtTracksPreview] = useState<{ title: string; items: YtSearchResult[] } | null>(null);
+  const [ytTracksBusy, setYtTracksBusy] = useState(false);
+  const ytVideoStageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ytMusic.setVideoStage(mediaTab === 'yt' && yt.viewMode === 'video' ? ytVideoStageRef.current : null);
+    return () => ytMusic.setVideoStage(null);
+  }, [mediaTab, yt.viewMode, yt.playlist]);
   useEffect(() => {
     const syncYt = (ev: Event) => {
       const k = (ev as CustomEvent<string>).detail;
@@ -366,14 +385,56 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
       setAddingYt(false);
     }
   };
+  const runYtSearch = async (overrideQuery?: string, overrideMode?: YtSearchMode) => {
+    const q = (overrideQuery ?? ytSearchQ).trim();
+    const m = overrideMode ?? ytSearchMode;
+    if (overrideQuery !== undefined) setYtSearchQ(q);
+    if (overrideMode !== undefined) setYtSearchMode(m);
+    setYtSearchBusy(true);
+    try {
+      const res = await searchYouTubeCatalog(q, m);
+      setYtSearchResults(res.results);
+      setYtSearchNote(res.note);
+      setYtSearchHist(getYtSearchHistory());
+    } finally {
+      setYtSearchBusy(false);
+    }
+  };
+  const playYtResult = (item: YtSearchResult, mode: 'audio' | 'video') => {
+    ytMusic.setViewMode(mode);
+    ytMusic.playPlaylist({
+      id: item.id,
+      kind: item.kind,
+      title: item.title,
+      author: item.author,
+      vibe: `${item.kind === 'playlist' ? 'Playlist' : 'Track'} · ${item.author}`,
+      url: item.url,
+    });
+  };
+  const loadPlaylistTracklist = async (playlistId: string, title: string) => {
+    setYtTracksBusy(true);
+    try {
+      const items = await fetchYtPlaylistTracks(playlistId);
+      setYtTracksPreview({ title, items });
+      if (!items.length) {
+        toast('Tracklist unavailable', { body: 'YouTube RSS feed unavailable offline or blocked on web preview; press Play to stream the playlist.' });
+      }
+    } finally {
+      setYtTracksBusy(false);
+    }
+  };
+  const sendToArroxy = (targetUrl: string) => {
+    lsSet('nova_arroxy_prefill', targetUrl);
+    onNavigate('arroxy');
+  };
   const allYtPlaylists = [...customYtLists, ...YT_DEFAULT_PLAYLISTS];
 
   return (
-    <ModuleShell title="Media Player" sub={mediaTab === 'yt' ? `${allYtPlaylists.length} YouTube playlists · audio-only` : `${tracks.length} local files · IndexedDB`} onBack={onBack} icon={<Music size={17} />}>
+    <ModuleShell title="Media Player" sub={mediaTab === 'yt' ? `${allYtPlaylists.length} YT playlists · Audio & Video client` : `${tracks.length} local files · IndexedDB`} onBack={onBack} icon={<Music size={17} />}>
       <Tabs
         tabs={[
           { id: 'local', label: `Offline Media (${tracks.length})` },
-          { id: 'yt', label: `YT Playlists (${allYtPlaylists.length})` },
+          { id: 'yt', label: `YT Playlists & Music (${allYtPlaylists.length})` },
         ]}
         active={mediaTab}
         onChange={setMediaTab}
@@ -438,10 +499,17 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
         <div className="space-y-3">
           {yt.playlist && (
             <div
-              className={cn(settings.experimental?.stickyPlayerDeck !== false && 'sticky z-30')}
-              style={settings.experimental?.stickyPlayerDeck !== false ? { top: deckTop } : undefined}
+              className={cn(settings.experimental?.stickyPlayerDeck !== false && yt.viewMode === 'audio' && 'sticky z-30')}
+              style={settings.experimental?.stickyPlayerDeck !== false && yt.viewMode === 'audio' ? { top: deckTop } : undefined}
             >
               <div className="bento-hero rounded-2xl border border-[var(--accent-2)]/35 p-3.5 shadow-[0_18px_40px_-18px_rgba(0,0,0,.85)] ring-1 ring-white/10 backdrop-blur-md">
+                {yt.viewMode === 'video' && (
+                  <div
+                    ref={ytVideoStageRef}
+                    data-testid="yt-video-stage"
+                    className="mb-2.5 aspect-video w-full overflow-hidden rounded-xl border border-white/15 bg-black"
+                  />
+                )}
                 <div className="flex items-center gap-2.5">
                   <div className="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-[#080d1e]">
                     {(yt.currentVideoId || yt.embedKind === 'video') ? (
@@ -459,7 +527,7 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
                       <p className="truncate text-[13px] font-bold">{yt.trackTitle || yt.playlist.title}</p>
                       {yt.playing && !yt.error && (
                         <span className="shrink-0 rounded-full border border-[var(--ok)]/40 bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] px-2 py-0.5 text-[8.5px] font-bold text-[var(--ok)]">
-                          BG Keepalive Active
+                          {yt.viewMode === 'video' ? 'Video Active' : 'BG Keepalive Active'}
                         </span>
                       )}
                     </div>
@@ -467,6 +535,29 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
                       {yt.trackAuthor || yt.playlist.vibe}{yt.embedKind === 'video' ? ' · Single Track' : ` · Track #${yt.playlistIndex + 1}${yt.trackCount > 0 ? ` of ${yt.trackCount}` : ''}`}{!yt.ready && !yt.error ? ' · Connecting…' : ''}
                     </p>
                   </div>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => ytMusic.setViewMode('audio')}
+                    className={cn('inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[9.5px] font-bold', yt.viewMode === 'audio' ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+                  >
+                    <Headphones size={11} /> Audio-Only (BG)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => ytMusic.setViewMode('video')}
+                    className={cn('inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[9.5px] font-bold', yt.viewMode === 'video' ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+                  >
+                    <Video size={11} /> Watch Video
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => sendToArroxy(yt.currentVideoId ? `https://www.youtube.com/watch?v=${yt.currentVideoId}` : yt.playlist!.url)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[.04] px-2.5 py-1 text-[9.5px] font-bold text-[var(--accent-2)]"
+                  >
+                    <Download size={11} /> Download in Arroxy
+                  </button>
                 </div>
                 {yt.error && (
                   <div role="alert" className="mt-2 rounded-lg border border-[var(--warn)]/40 bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] p-2 text-[10px] text-[var(--warn)]">
@@ -549,16 +640,187 @@ export function MediaPlayer({ onBack, target }: ModuleProps) {
           <div className="bento p-3.5">
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--accent-2)]">
-                <Radio size={13} /> Background Audio-Only YouTube Player
+                <Radio size={13} /> YouTube &amp; YT Music Client
               </span>
               <Chip tone={yt.online ? 'ok' : 'warn'}>
                 {yt.online ? <><Wifi size={10} /> Online</> : <><WifiOff size={10} /> Offline</>}
               </Chip>
             </div>
             <p className="text-[10px] leading-relaxed text-[var(--muted)]">
-              Plays popular YouTube &amp; YouTube Music playlists in the background while you study or minimize {b('NOVA')} — <b>no video shown</b>, pure audio with MediaSession keepalive when online.
+              Search songs, playlists, and videos in {b('NOVA')}. Switch seamlessly between <b>Video mode</b> and <b>Audio-Only background mode</b> (with lock-screen controls). Uses official privacy-enhanced embeds (<code>youtube-nocookie.com</code> removes ad-tracking cookies; YouTube itself controls standard player ads).
             </p>
           </div>
+
+          <Section title="Search Videos, Music & Playlists">
+            <div className="bento space-y-2 p-3">
+              <form className="flex gap-1.5" onSubmit={e => { e.preventDefault(); void runYtSearch(); }}>
+                <input
+                  value={ytSearchQ}
+                  onChange={e => setYtSearchQ(e.target.value)}
+                  placeholder="Search songs, lectures, videos, or paste any YT URL…"
+                  aria-label="Search YouTube or YouTube Music"
+                  className="field min-w-0 flex-1 text-[11px]"
+                />
+                <Btn type="submit" small variant="grad" disabled={ytSearchBusy}>
+                  <Search size={12} className={ytSearchBusy ? 'animate-pulse' : ''} /> Search
+                </Btn>
+              </form>
+              <div className="no-scrollbar flex gap-1 overflow-x-auto">
+                {([
+                  ['all', 'All'],
+                  ['music', 'Songs & Music'],
+                  ['playlist', 'Playlists'],
+                  ['study', 'Lectures & Study'],
+                ] as const).map(([mId, lbl]) => (
+                  <button
+                    key={mId}
+                    type="button"
+                    onClick={() => void runYtSearch(ytSearchQ, mId)}
+                    className={cn('shrink-0 rounded-full border px-2.5 py-1 text-[9px] font-bold', ytSearchMode === mId ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              {ytSearchHist.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {ytSearchHist.slice(0, 5).map(h => (
+                    <button
+                      key={h}
+                      type="button"
+                      onClick={() => void runYtSearch(h, ytSearchMode)}
+                      className="rounded-full border border-white/10 bg-white/[.03] px-2 py-0.5 text-[9px] text-[var(--muted)] hover:text-[var(--ink)]"
+                    >
+                      {h}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {ytSearchNote && <p className="text-[9.5px] text-[var(--warn)]">{ytSearchNote}</p>}
+              <div className="space-y-1.5" data-testid="yt-search-results">
+                {ytSearchResults.slice(0, 14).map(item => (
+                  <div key={`${item.kind}-${item.id}`} className="bento flex items-center gap-2 p-2">
+                    <div className="relative h-11 w-14 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#080d1e]">
+                      {item.thumb ? (
+                        <img src={item.thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="grad grid h-full w-full place-items-center text-white"><ListMusic size={15} /></div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11px] font-bold">{item.title}</p>
+                      <p className="truncate text-[9px] text-[var(--muted)]">
+                        {item.author}{item.durationText ? ` · ${item.durationText}` : ''} · {item.kind}
+                      </p>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        <button type="button" onClick={() => playYtResult(item, 'audio')} className="inline-flex items-center gap-1 rounded bg-[var(--accent)]/20 px-1.5 py-0.5 text-[8.5px] font-bold text-[var(--accent-2)]">
+                          <Headphones size={9} /> Play Audio
+                        </button>
+                        <button type="button" onClick={() => playYtResult(item, 'video')} className="inline-flex items-center gap-1 rounded bg-white/[.07] px-1.5 py-0.5 text-[8.5px] font-bold text-[var(--ink)]">
+                          <Video size={9} /> Watch
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => ytMusic.enqueue({ id: item.id, kind: item.kind, title: item.title, author: item.author, vibe: item.author, url: item.url })}
+                          className="inline-flex items-center gap-1 rounded bg-white/[.05] px-1.5 py-0.5 text-[8.5px] font-semibold text-[var(--muted)]"
+                        >
+                          <Plus size={9} /> Queue
+                        </button>
+                        {item.kind === 'playlist' && (
+                          <button
+                            type="button"
+                            disabled={ytTracksBusy}
+                            onClick={() => void loadPlaylistTracklist(item.id, item.title)}
+                            className="inline-flex items-center gap-1 rounded bg-white/[.05] px-1.5 py-0.5 text-[8.5px] font-semibold text-[var(--accent-2)]"
+                          >
+                            <ListMusic size={9} /> Tracks
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => sendToArroxy(item.url)}
+                          className="inline-flex items-center gap-1 rounded bg-white/[.05] px-1.5 py-0.5 text-[8.5px] font-semibold text-[var(--muted)]"
+                        >
+                          <Download size={9} /> Arroxy
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <Accordion title={<span className="flex items-center gap-1.5 text-[10px]"><ShieldCheck size={12} className="text-[var(--accent-2)]" /> Privacy Embed &amp; Optional Search Host</span>}>
+                <div className="space-y-2 text-[10px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold">Use Privacy-Enhanced Embeds (youtube-nocookie.com)</p>
+                      <p className="text-[9px] text-[var(--muted)]">Disables YouTube tracking cookies on direct browser embeds.</p>
+                    </div>
+                    <Toggle checked={yt.privacyEmbed} onChange={v => ytMusic.setPrivacyEmbed(v)} label="Privacy-enhanced YouTube embed" />
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={ytSearchHost}
+                      onChange={e => setYtSearchHostInput(e.target.value)}
+                      placeholder="Optional Piped/Invidious host (e.g. https://pipedapi.kavin.rocks)"
+                      aria-label="Custom YouTube search API host"
+                      className="field min-w-0 flex-1 text-[10px]"
+                    />
+                    <Btn
+                      small
+                      variant="soft"
+                      onClick={() => {
+                        const r = setYtSearchHost(ytSearchHost);
+                        toast(r.ok ? 'Search host updated' : 'Invalid URL', { body: r.ok ? (r.url || 'Cleared custom host') : r.error });
+                      }}
+                    >
+                      Save
+                    </Btn>
+                  </div>
+                </div>
+              </Accordion>
+            </div>
+          </Section>
+
+          {ytTracksPreview && ytTracksPreview.items.length > 0 && (
+            <Section
+              title={`Playlist Tracks · ${ytTracksPreview.title} (${ytTracksPreview.items.length})`}
+              right={<button type="button" onClick={() => setYtTracksPreview(null)} className="text-[9px] font-bold text-[var(--accent-2)]">Close</button>}
+            >
+              <div className="space-y-1.5">
+                {ytTracksPreview.items.map((trk, idx) => (
+                  <div key={trk.id} className="bento flex items-center gap-2 p-2">
+                    <span className="w-5 shrink-0 text-center text-[10px] font-bold text-[var(--accent-2)]">{idx + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11px] font-semibold">{trk.title}</p>
+                      <p className="truncate text-[9px] text-[var(--muted)]">{trk.author}</p>
+                    </div>
+                    <button type="button" onClick={() => playYtResult(trk, 'audio')} aria-label={`Play ${trk.title} audio`} className="rounded bg-[var(--accent)]/20 p-1.5 text-[var(--accent-2)]"><Headphones size={12} /></button>
+                    <button type="button" onClick={() => playYtResult(trk, 'video')} aria-label={`Watch ${trk.title}`} className="rounded bg-white/[.06] p-1.5 text-[var(--ink)]"><Video size={12} /></button>
+                    <button type="button" onClick={() => sendToArroxy(trk.url)} aria-label={`Download ${trk.title} in Arroxy`} className="rounded bg-white/[.06] p-1.5 text-[var(--muted)]"><Download size={12} /></button>
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {yt.queue.length > 0 && (
+            <Section
+              title={`Up Next Queue (${yt.queue.length})`}
+              right={<button type="button" onClick={() => ytMusic.clearQueue()} className="text-[9px] font-bold text-[var(--bad)]">Clear</button>}
+            >
+              <div className="space-y-1">
+                {yt.queue.map(q => (
+                  <div key={q.id} className="bento flex items-center gap-2 px-2.5 py-2">
+                    <button type="button" onClick={() => ytMusic.playPlaylist(q)} className="min-w-0 flex-1 text-left">
+                      <p className="truncate text-[11px] font-semibold">{q.title}</p>
+                      <p className="truncate text-[9px] text-[var(--muted)]">{q.author || q.vibe}</p>
+                    </button>
+                    <button type="button" onClick={() => ytMusic.removeFromQueue(q.id)} aria-label={`Remove ${q.title} from queue`} className="p-1 text-[var(--muted)]"><Trash2 size={12} /></button>
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
 
           <Section title="Add Any YouTube Playlist or Track">
             <div className="bento space-y-2 p-3">

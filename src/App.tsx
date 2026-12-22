@@ -16,6 +16,7 @@ import { checkExamLifecycleAlerts } from '@/lib/examModes';
 import { bootLiveEarth, bootWorldDesk } from '@/lib/online';
 import { hideNativeSplash, registerNativeBackButtonBridge, registerNativeLifecycleBridge, setKeepAwakeNative, setPrivacyScreenNative, syncNativeSystemBars, confirmNativeOtaBoot } from '@/lib/androidBridge';
 import { CURRENT_WEB_RELEASE_VERSION } from '@/lib/updater';
+import { startHourlySyncScheduler } from '@/lib/hourlySync';
 import { markModuleVisit, recordModuleSeconds } from '@/lib/usageTracker';
 import { getSectionFirstSeenMap, markSectionSeen, noteModuleVisitForBrain, recordAppOpen, recordBatterySample, recordSessionEnd } from '@/lib/activityBrain';
 import { trackModuleInterest } from '@/lib/interestEngine';
@@ -495,6 +496,7 @@ export default function App() {
   useEffect(() => {
     hideNativeSplash();
     confirmNativeOtaBoot(CURRENT_WEB_RELEASE_VERSION);
+    return startHourlySyncScheduler();
   }, []);
   useEffect(() => {
     const sync = () => setSettingsState(getSettings());

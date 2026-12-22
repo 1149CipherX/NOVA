@@ -1,7 +1,9 @@
-import { Copy, Download, ExternalLink, Film, FolderOpen, Image as ImageIcon, Music, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { Copy, Download, ExternalLink, Film, FolderOpen, Image as ImageIcon, Music, Plus, RefreshCw, Server, Terminal as TerminalIcon, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { getNovaNativeBridge } from '@/lib/androidBridge';
 import { addMediaBlobToLibrary } from '@/lib/mediaPlayer';
-import { MAX_MEDIA_DOWNLOAD_BYTES, netDownloadBlob, netJson, useOnlineStatus } from '@/lib/netClient';
+import { MAX_MEDIA_DOWNLOAD_BYTES, netDownloadBlob, netJson, netRequest, useOnlineStatus } from '@/lib/netClient';
+import { lsGet, lsRemove } from '@/lib/storage';
 import { copyText, download, fmtBytes, normalizeSaveFilename, supportsSaveFilePicker, toast, uid } from '@/lib/utils';
 import { Btn, Chip, Empty, ErrorAlert, Modal, ModuleShell, Progress, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
@@ -41,7 +43,18 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
   const online = useOnlineStatus();
   const [modeTab, setModeTab] = useState<'inapp' | 'script'>('inapp');
   const [queue, setQueue] = useLocalState<QueueItem[]>('nova_arroxy_queue', []);
-  const [url, setUrl] = useState('');
+  const [url, setUrl] = useState(() => {
+    const prefill = lsGet<string>('nova_arroxy_prefill', '');
+    return typeof prefill === 'string' && prefill ? prefill : '';
+  });
+  useEffect(() => {
+    const prefill = lsGet<string>('nova_arroxy_prefill', '');
+    if (prefill) {
+      setUrl(prefill);
+      lsRemove('nova_arroxy_prefill');
+    }
+  }, []);
+  const [serverTestMsg, setServerTestMsg] = useState<string | null>(null);
   const [fmt, setFmt] = useState('best');
   const [platform, setPlatform] = useState<ArroxyPlatform>('termux');
   const [allowPlaylist, setAllowPlaylist] = useState(true);
@@ -229,6 +242,19 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
 
       setResolvedDirectUrl(targetStreamUrl);
       setBusyMsg('Fetching media stream into app…');
+
+      // Prefer native CORS-free device download when saving directly inside the Glasiar APK
+      const nativeBridge = getNovaNativeBridge();
+      if (dest === 'downloads' && nativeBridge?.downloadMediaToDeviceNative) {
+        try {
+          const nativeRes = JSON.parse(nativeBridge.downloadMediaToDeviceNative(targetStreamUrl, outName, wantAudio ? 'audio' : 'video') || '{}') as { ok?: boolean; message?: string };
+          if (nativeRes?.ok) {
+            toast('Downloading natively inside app', { body: nativeRes.message || `Saving ${outName} to Downloads/NOVA` });
+            return;
+          }
+        } catch { /* fall back to WebView blob fetch */ }
+      }
+
       const dl = await fetchBlobWithProgress(targetStreamUrl, ctrl.signal);
       if (ctrl.signal.aborted) {
         toast('Download cancelled');
@@ -398,6 +424,41 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
                 className="field font-mono text-[10px]"
               />
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() => setExtractorUrl('http://127.0.0.1:9000')}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--accent-2)]"
+                >
+                  <TerminalIcon size={10} /> Local Termux (127.0.0.1:9000)
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ep = extractorUrl.trim().replace(/\/+$/, '');
+                    if (!/^https?:\/\//i.test(ep)) { setServerTestMsg('Enter a valid http(s) URL.'); return; }
+                    setServerTestMsg('Testing server…');
+                    const r = await netRequest({ providerId: 'arroxy-api', url: ep, method: 'GET', timeoutMs: 5000 });
+                    setServerTestMsg(r.ok ? `Reachable (${r.latencyMs}ms)` : `Unreachable / protected: ${r.error.message}`);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--ink)]"
+                >
+                  <Server size={10} /> Test Server
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const cmd = 'pkg install -y nodejs-lts ffmpeg && npx cobalt-api@latest';
+                    if (await copyText(cmd)) toast('Termux local Cobalt command copied');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--muted)]"
+                >
+                  <Copy size={10} /> Copy Termux Server Cmd
+                </button>
+              </div>
+              {serverTestMsg && <p className="text-[9.5px] text-[var(--muted)]">{serverTestMsg}</p>}
+            </div>
             <div className="flex gap-2">
               <Btn variant="grad" className="flex-1" disabled={!!busyMsg} onClick={() => openDownloadPrompt('downloads')}>
                 <Download size={13} /> Download File
@@ -486,6 +547,41 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
             <div>
               <label className="micro mb-1 block">URL or bulk URLs (one per line)</label>
               <textarea value={url} onChange={e => setUrl(e.target.value)} rows={2} placeholder="https://… (paste one or many links)" className="field font-mono text-[11px]" aria-label="Video URL" inputMode="url" />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() => setExtractorUrl('http://127.0.0.1:9000')}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--accent-2)]"
+                >
+                  <TerminalIcon size={10} /> Local Termux (127.0.0.1:9000)
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ep = extractorUrl.trim().replace(/\/+$/, '');
+                    if (!/^https?:\/\//i.test(ep)) { setServerTestMsg('Enter a valid http(s) URL.'); return; }
+                    setServerTestMsg('Testing server…');
+                    const r = await netRequest({ providerId: 'arroxy-api', url: ep, method: 'GET', timeoutMs: 5000 });
+                    setServerTestMsg(r.ok ? `Reachable (${r.latencyMs}ms)` : `Unreachable / protected: ${r.error.message}`);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--ink)]"
+                >
+                  <Server size={10} /> Test Server
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const cmd = 'pkg install -y nodejs-lts ffmpeg && npx cobalt-api@latest';
+                    if (await copyText(cmd)) toast('Termux local Cobalt command copied');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--muted)]"
+                >
+                  <Copy size={10} /> Copy Termux Server Cmd
+                </button>
+              </div>
+              {serverTestMsg && <p className="text-[9.5px] text-[var(--muted)]">{serverTestMsg}</p>}
             </div>
             <div className="flex gap-2">
               <select value={fmt} onChange={e => setFmt(e.target.value)} className="field flex-1" aria-label="Format">
@@ -582,6 +678,41 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
               ))}
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() => setExtractorUrl('http://127.0.0.1:9000')}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--accent-2)]"
+                >
+                  <TerminalIcon size={10} /> Local Termux (127.0.0.1:9000)
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ep = extractorUrl.trim().replace(/\/+$/, '');
+                    if (!/^https?:\/\//i.test(ep)) { setServerTestMsg('Enter a valid http(s) URL.'); return; }
+                    setServerTestMsg('Testing server…');
+                    const r = await netRequest({ providerId: 'arroxy-api', url: ep, method: 'GET', timeoutMs: 5000 });
+                    setServerTestMsg(r.ok ? `Reachable (${r.latencyMs}ms)` : `Unreachable / protected: ${r.error.message}`);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--ink)]"
+                >
+                  <Server size={10} /> Test Server
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const cmd = 'pkg install -y nodejs-lts ffmpeg && npx cobalt-api@latest';
+                    if (await copyText(cmd)) toast('Termux local Cobalt command copied');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[9px] font-semibold text-[var(--muted)]"
+                >
+                  <Copy size={10} /> Copy Termux Server Cmd
+                </button>
+              </div>
+              {serverTestMsg && <p className="text-[9.5px] text-[var(--muted)]">{serverTestMsg}</p>}
+            </div>
             <div className="flex gap-2">
               <Btn variant="ghost" className="flex-1" onClick={() => setDlPrompt(null)}>Cancel</Btn>
               <Btn
