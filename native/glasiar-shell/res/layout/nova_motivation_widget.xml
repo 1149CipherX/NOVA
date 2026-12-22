@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/nova_motivation_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/nova_motivation_widget_bg"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/nova_motivation_widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.12"
+        android:maxLines="1"
+        android:text="@string/nova_motivation_widget_title"
+        android:textColor="#FFD8B4FE"
+        android:textSize="9sp" />
+
+    <TextView
+        android:id="@+id/nova_motivation_widget_quote"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:ellipsize="end"
+        android:lineSpacingExtra="2dp"
+        android:maxLines="3"
+        android:text="@string/nova_motivation_widget_empty_quote"
+        android:textColor="#FFF5F3FF"
+        android:textSize="12.5sp" />
+
+    <TextView
+        android:id="@+id/nova_motivation_widget_by"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:text="@string/nova_motivation_widget_empty_by"
+        android:textColor="#FFE9D5FF"
+        android:textSize="9.5sp" />
+
+    <TextView
+        android:id="@+id/nova_motivation_widget_meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/nova_motivation_widget_empty_meta"
+        android:textColor="#FFB7A0D8"
+        android:textSize="8.5sp" />
+</LinearLayout>

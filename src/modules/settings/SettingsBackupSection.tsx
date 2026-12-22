@@ -126,6 +126,9 @@ export function SettingsBackupSection({
           const discoveredCount = Object.keys(explorationObj?.discovered ?? {}).length;
           const guardObj = lsGet<{ repairTokens?: number }>('nova_streak_guard', {});
           const repairTokens = Number(guardObj?.repairTokens) || 0;
+          const shieldObj = lsGet<{ freezesRemaining?: number }>('nova_streak_shield', {});
+          const freezesLeft = typeof shieldObj?.freezesRemaining === 'number' ? shieldObj.freezesRemaining : 3;
+          const selectedFeatures = Array.isArray(settings.features) ? settings.features.length : 0;
           const freqObj = lsGet<Record<string, number>>('nova_freq', {});
           const topUsedCount = Object.values(freqObj || {}).filter(v => Number(v) > 0).length;
           const historyCount = (lsGet<unknown[]>('nova_last_open', [])).length + (lsGet<unknown[]>('nova_search_recent', [])).length + (lsGet<unknown[]>('nova_wiki_history', [])).length;
@@ -155,13 +158,18 @@ export function SettingsBackupSection({
                   <span className="truncate block text-[9px] text-[var(--muted)]">{xpTotal} XP · {(lsGet<unknown[]>('nova_srs_cards', [])).length} Cards · {studyTasks.length} tasks</span>
                 </div>
                 <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
+                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Streak Protection &amp; Features</span>
+                  <b>{freezesLeft} freezes · {repairTokens} token{repairTokens === 1 ? '' : 's'} · {selectedFeatures} features</b>
+                  <span className="truncate block text-[9px] text-[var(--muted)]">Weekly freeze pool, Repair Tokens, streak shield, selected feature packs &amp; level unlocks</span>
+                </div>
+                <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
                   <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Media (Capped) &amp; Notes</span>
                   <b>{mediaTracks.length} local · {ytLists.length} YT lists</b>
                   <span className="truncate block text-[9px] text-[var(--muted)]">{mediaPlaylists.length} pl · {stickies.length} notes · {remindersList.length} alerts · {lifeOs?.notes?.length ?? 0} Life OS · {Object.keys(vfsObj || {}).length} VFS · {customPuzzles.length} chess</span>
                 </div>
               </div>
               <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
-                Backs up name/bio/photo, custom app name ({String(studioPrefs?.appTitle || b('NOVA'))}), launcher icon &amp; daily logo state, level &amp; badges, themes, Studio changes &amp; experiments, daily plan &amp; notification schedules, interests, usage history, most used, liked items, PDFs up to 12 MB/file (40 MB total), custom study material, VFS, Life OS voice notes, reminders &amp; YT playlists, plus bounded offline Media Player tracks.
+                Backs up name/bio/photo, custom app name ({String(studioPrefs?.appTitle || b('NOVA'))}), launcher icon &amp; daily logo state, level &amp; badges, themes, Studio changes &amp; experiments, daily plan &amp; notification schedules, interests, usage history, most used, liked items, selected features &amp; level unlocks, weekly streak-freeze pool, streak shield &amp; Repair Tokens, PDFs up to 12 MB/file (40 MB total), custom study material, VFS, Life OS voice notes, reminders &amp; YT playlists, plus bounded offline Media Player tracks.
               </p>
             </div>
           );

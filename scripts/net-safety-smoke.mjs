@@ -91,7 +91,70 @@ try {
     throw new Error(`Stream timeout did not fire during stalled body consumption: ${JSON.stringify(timeoutRes)}, slowAborted=${slowAborted}`);
   }
 
-  console.log('Network safety smoke tests passed: private LAN restriction, streamed byte-limit abort, and active body-consumption timeout verified.');
+  // 4. GitHub self-updater URL allowlist, release parsing & support URL safety
+  for (const name of ['updater', 'creatorLinks']) {
+    const code = fs.readFileSync(path.join(root, 'src', 'lib', `${name}.ts`), 'utf8')
+      .replace("from './androidBridge'", "const clearNativeStagedOta = () => {}; const getNativeUpdateCapabilities = () => ({ available: false, supportsApkInstall: false, supportsWebOta: false, canRequestPackageInstalls: false, apkVersionName: null, apkVersionCode: null, activeWebOtaVersion: null, activeWebOtaBuild: null, hasStagedApk: false }); const getNovaNativeBridge = () => undefined; const openExternalUrl = async () => {}; const requestNativeInstallPermission = () => {}; // ")
+      .replace("from './creatorLinks'", "from './creatorLinks.js'")
+      .replace("from './netClient'", "from './netClient.js'")
+      .replace("from './brand'", "from './brand.js'")
+      .replace("from './storage'", "const lsStore = new Map(); const lsGet = (k, fb) => (lsStore.has(k) ? lsStore.get(k) : fb); const lsSet = (k, v) => lsStore.set(k, v); const lsRemove = (k) => lsStore.delete(k); // ");
+    const out = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    fs.writeFileSync(path.join(tmp, `${name}.js`), out.outputText);
+  }
+  const updater = require(path.join(tmp, 'updater.js'));
+  const creatorLinks = require(path.join(tmp, 'creatorLinks.js'));
+  for (const goodUrl of [
+    'https://api.github.com/repos/1149CipherX/NOVA/releases?per_page=8',
+    'https://github.com/1149CipherX/NOVA/releases/download/v11.50.1015-glasiar/NOVA_11.50.1015_Glasiar.apk',
+    'https://objects.githubusercontent.com/github-production-release-asset-123/NOVA.apk',
+    'https://release-assets.githubusercontent.com/github-production-release-asset/456',
+  ]) {
+    if (!updater.isAllowedGithubReleaseUrl(goodUrl)) throw new Error(`Expected allowed GitHub URL: ${goodUrl}`);
+  }
+  for (const badUrl of [
+    'http://github.com/1149CipherX/NOVA/releases',
+    'https://evil.example.com/NOVA.apk',
+    'javascript:alert(1)',
+    'file:///sdcard/update.apk',
+  ]) {
+    if (updater.isAllowedGithubReleaseUrl(badUrl)) throw new Error(`Expected blocked non-GitHub/non-HTTPS URL: ${badUrl}`);
+  }
+  const parsedRel = updater.parseGithubReleasesPayload([
+    {
+      tag_name: 'v11.50.1016-glasiar',
+      name: 'NOVA 11.50.1016 Glasiar',
+      draft: false,
+      published_at: '2026-12-22T00:00:00Z',
+      html_url: 'https://github.com/1149CipherX/NOVA/releases/tag/v11.50.1016-glasiar',
+      body: 'Bug fixes & study pack',
+      assets: [
+        { name: 'NOVA_11.50.1016_Glasiar.apk', browser_download_url: 'https://github.com/1149CipherX/NOVA/releases/download/v11.50.1016-glasiar/NOVA_11.50.1016_Glasiar.apk', size: 7300000, digest: 'sha256:' + 'a'.repeat(64) },
+        { name: 'nova-ota-index.html', browser_download_url: 'https://github.com/1149CipherX/NOVA/releases/download/v11.50.1016-glasiar/nova-ota-index.html', size: 9300000, digest: 'sha256:' + 'b'.repeat(64) },
+        { name: 'tampered.apk', browser_download_url: 'http://evil.com/tampered.apk', size: 123 },
+      ],
+    },
+  ]);
+  if (!parsedRel || parsedRel.version.build !== 1016 || parsedRel.apkAsset?.sha256 !== 'a'.repeat(64) || parsedRel.webOtaAsset?.sha256 !== 'b'.repeat(64)) {
+    throw new Error(`Unexpected release payload parse: ${JSON.stringify(parsedRel)}`);
+  }
+  const avail = updater.evaluateReleaseAvailability(parsedRel);
+  if (!avail.hasApkUpdate || !avail.hasWebOtaUpdate) {
+    throw new Error(`Expected update availability for build 1016 over 1015: ${JSON.stringify(avail)}`);
+  }
+  if (creatorLinks.setSupportUrl('javascript:alert(1)').ok) {
+    throw new Error('setSupportUrl allowed non-HTTP javascript: scheme');
+  }
+  const coffeeOk = creatorLinks.setSupportUrl('https://buymeacoffee.com/1149cipherx');
+  if (!coffeeOk.ok || creatorLinks.getSupportUrl() !== 'https://buymeacoffee.com/1149cipherx') {
+    throw new Error(`Expected saved support URL, got ${JSON.stringify(coffeeOk)}`);
+  }
+  creatorLinks.setSupportUrl('');
+  if (creatorLinks.getSupportUrl() !== creatorLinks.DEFAULT_SUPPORT_URL) {
+    throw new Error('Resetting support URL did not restore GitHub profile default');
+  }
+
+  console.log('Network safety smoke tests passed: private LAN restriction, streamed byte-limit abort, active body-consumption timeout, and GitHub updater/link checks verified.');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

@@ -23,13 +23,13 @@
         android:id="@+id/nova_streak_widget_streak"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="5dp"
         android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
         android:maxLines="1"
         android:text="@string/nova_streak_widget_empty"
         android:textColor="#FFFDE68A"
-        android:textSize="24sp" />
+        android:textSize="22sp" />
 
     <TextView
         android:id="@+id/nova_streak_widget_caption"
@@ -40,13 +40,25 @@
         android:maxLines="2"
         android:text="@string/nova_streak_widget_caption"
         android:textColor="#FFFEF3C7"
-        android:textSize="10.5sp" />
+        android:textSize="10sp" />
+
+    <TextView
+        android:id="@+id/nova_streak_widget_timer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:text="@string/nova_streak_widget_empty_timer"
+        android:textColor="#FFFBBF24"
+        android:textSize="9.5sp" />
 
     <TextView
         android:id="@+id/nova_streak_widget_meta"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="5dp"
+        android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:text="@string/nova_brief_widget_empty_meta"

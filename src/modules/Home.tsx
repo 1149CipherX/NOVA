@@ -34,6 +34,7 @@ import { dayKey, daysUntil, fmtBytes, timeAgo, toast } from '@/lib/utils';
 import { isModuleAllowedInMode, moduleById, MODULES, NOVA_PILLARS, PURPOSE_GROUPS } from './registry';
 import { Btn, Chip, Section, useLocalState, type ModuleProps } from '@/components/ui';
 import { OnboardingCard } from '@/components/OnboardingModal';
+import { FeatureStudio, RetentionPrompts } from '@/components/FeatureStudio';
 import DailyInspire from './DailyInspire';
 import DailyBriefing from './DailyBriefing';
 import DailyBrief from './DailyBrief';
@@ -317,6 +318,16 @@ export default function Home({ onNavigate }: ModuleProps) {
         ))}
       </div>
 
+      {!purposeSpec && !showOnboarding && <RetentionPrompts onNavigate={onNavigate} />}
+
+      {!purposeSpec && mode === 'all' && (
+        <Section title="Your Features · Pick What You Use" right={<span className="text-[8.5px] font-semibold text-[var(--muted)]">Level unlocks by XP</span>}>
+          <div className="bento p-3" data-testid="home-feature-studio">
+            <FeatureStudio compact />
+          </div>
+        </Section>
+      )}
+
       {/* Hero */}
       {purposeSpec && !['studies', 'entertainment', 'tools'].includes(purposeSpec.id) ? (
         <div className="bento-hero anim-rise mb-3 p-4">
@@ -454,6 +465,11 @@ export default function Home({ onNavigate }: ModuleProps) {
                 </div>
                 <p className="mt-1 text-[12px] font-bold leading-snug">{b(mood.line)}</p>
                 <p className="mt-1 text-[9.5px] leading-snug text-[var(--muted)]">{guard.message}</p>
+                <p className="mt-1 text-[9px] leading-snug text-[var(--muted)]" data-testid="streak-freeze-status">
+                  <ShieldCheck size={10} className="mr-1 inline align-[-1px] text-[var(--accent-2)]" />
+                  {guard.freezesRemaining ?? 0} of {guard.freezesMax ?? 3} streak freezes ready
+                  {guard.streakBreakLabel ? ` · ${guard.streakBreakLabel}` : ''} · Earning any XP today extends your streak.
+                </p>
               </div>
             </div>
             <div className="space-y-2.5 border-t border-white/[.06] p-3">
@@ -493,7 +509,7 @@ export default function Home({ onNavigate }: ModuleProps) {
                 <div className="rounded-lg border border-white/10 bg-white/[.03] p-2">
                   <p className="micro">Repair tokens</p>
                   <p className="text-[10.5px] font-bold leading-snug">
-                    {guard.repairTokens ?? 0}/2 · {guard.streak > 0 ? `${guard.streak % 7}/7d` : 'earn at 7d'}
+                    {guard.repairTokens ?? 0}/{guard.repairTokensMax ?? 2} · {guard.freezesRemaining ?? 0} freeze{(guard.freezesRemaining ?? 0) === 1 ? '' : 's'} · {guard.streak > 0 ? `${guard.streak % 7}/7d` : 'earn at 7d'}
                   </p>
                 </div>
               </div>

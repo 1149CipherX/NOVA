@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/nova_tools_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/nova_tools_widget_bg"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/nova_tools_widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.12"
+        android:maxLines="1"
+        android:text="@string/nova_tools_widget_title"
+        android:textColor="#FF7DD3FC"
+        android:textSize="9sp" />
+
+    <TextView
+        android:id="@+id/nova_tools_widget_python"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:text="@string/nova_tools_widget_empty_python"
+        android:textColor="#FFE0F2FE"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/nova_tools_widget_typing"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/nova_tools_widget_empty_typing"
+        android:textColor="#FFBAE6FD"
+        android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/nova_tools_widget_notes"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/nova_tools_widget_empty_notes"
+        android:textColor="#FFBAE6FD"
+        android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/nova_tools_widget_meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/nova_tools_widget_empty_meta"
+        android:textColor="#FF7FA6C9"
+        android:textSize="8.5sp" />
+</LinearLayout>

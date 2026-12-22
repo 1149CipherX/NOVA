@@ -26,7 +26,8 @@
     <string name="nova_streak_widget_label">Nova Study Streak</string>
     <string name="nova_streak_widget_description">Focused study-streak widget: your daily streak at a glance. Tap to open NOVA.</string>
     <string name="nova_streak_widget_empty">0 days</string>
-    <string name="nova_streak_widget_caption">Open NOVA to start your streak</string>
+    <string name="nova_streak_widget_caption">Earn XP today to start your streak</string>
+    <string name="nova_streak_widget_empty_timer">Earn XP today to start Day 1</string>
     <string name="nova_exam_widget_title">NOVA · EXAM COUNTDOWN</string>
     <string name="nova_exam_widget_label">Nova Exam Countdown</string>
     <string name="nova_exam_widget_description">Days left until your board exam from the date saved in NOVA. Tap to open Exam Prep.</string>
@@ -39,4 +40,25 @@
     <string name="nova_plan_widget_empty_progress">No tasks for today</string>
     <string name="nova_plan_widget_empty_tasks">Open Planner to add today\'s study tasks.</string>
     <string name="nova_plan_widget_empty_meta">Tap to open Planner</string>
+    <string name="nova_media_widget_title">NOVA · MEDIA PLAYER</string>
+    <string name="nova_media_widget_label">Nova Media Player</string>
+    <string name="nova_media_widget_description">Current or last played track, playback state and listening progress. Tap to open Media Player.</string>
+    <string name="nova_media_widget_empty_state">Ready</string>
+    <string name="nova_media_widget_empty_track">Nothing playing yet</string>
+    <string name="nova_media_widget_empty_subtitle">Open Media Player to add songs or movies</string>
+    <string name="nova_media_widget_empty_progress">—</string>
+    <string name="nova_media_widget_empty_meta">Tap to open Media Player</string>
+    <string name="nova_tools_widget_title">NOVA · TOOLS</string>
+    <string name="nova_tools_widget_label">Nova Tools</string>
+    <string name="nova_tools_widget_description">Offline tool progress: Python drills, typing best and sticky notes. Tap to open Toolbox.</string>
+    <string name="nova_tools_widget_empty_python">Python · tap to practise</string>
+    <string name="nova_tools_widget_empty_typing">Typing · no session yet</string>
+    <string name="nova_tools_widget_empty_notes">Sticky notes · none saved yet</string>
+    <string name="nova_tools_widget_empty_meta">Tap to open Toolbox</string>
+    <string name="nova_motivation_widget_title">NOVA · MOTIVATION</string>
+    <string name="nova_motivation_widget_label">Nova Motivation</string>
+    <string name="nova_motivation_widget_description">Daily motivational quote and author from Facts &amp; Quotes. Tap to open today\'s quotes.</string>
+    <string name="nova_motivation_widget_empty_quote">Open NOVA for today\'s motivational quote.</string>
+    <string name="nova_motivation_widget_empty_by">Facts &amp; Quotes</string>
+    <string name="nova_motivation_widget_empty_meta">Tap to open Facts &amp; Quotes</string>
 </resources>

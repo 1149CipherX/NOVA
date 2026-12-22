@@ -91,7 +91,7 @@ const WIDGETS = [
     route: ['review', ''],
     ids: [
       'nova_streak_widget_root', 'nova_streak_widget_title', 'nova_streak_widget_streak',
-      'nova_streak_widget_caption', 'nova_streak_widget_meta',
+      'nova_streak_widget_caption', 'nova_streak_widget_timer', 'nova_streak_widget_meta',
     ],
   },
   {
@@ -114,6 +114,40 @@ const WIDGETS = [
     ids: [
       'nova_plan_widget_root', 'nova_plan_widget_title', 'nova_plan_widget_progress',
       'nova_plan_widget_tasks', 'nova_plan_widget_meta',
+    ],
+  },
+  {
+    provider: 'NovaMediaWidgetProvider',
+    layout: 'nova_media_widget',
+    info: 'nova_media_widget_info',
+    cells: [4, 2],
+    route: ['media', ''],
+    ids: [
+      'nova_media_widget_root', 'nova_media_widget_title', 'nova_media_widget_state',
+      'nova_media_widget_track', 'nova_media_widget_subtitle', 'nova_media_widget_progress',
+      'nova_media_widget_meta',
+    ],
+  },
+  {
+    provider: 'NovaToolsWidgetProvider',
+    layout: 'nova_tools_widget',
+    info: 'nova_tools_widget_info',
+    cells: [4, 2],
+    route: ['toolbox', ''],
+    ids: [
+      'nova_tools_widget_root', 'nova_tools_widget_title', 'nova_tools_widget_python',
+      'nova_tools_widget_typing', 'nova_tools_widget_notes', 'nova_tools_widget_meta',
+    ],
+  },
+  {
+    provider: 'NovaMotivationWidgetProvider',
+    layout: 'nova_motivation_widget',
+    info: 'nova_motivation_widget_info',
+    cells: [4, 2],
+    route: ['inspire', 'quotes'],
+    ids: [
+      'nova_motivation_widget_root', 'nova_motivation_widget_title', 'nova_motivation_widget_quote',
+      'nova_motivation_widget_by', 'nova_motivation_widget_meta',
     ],
   },
 ];
@@ -160,7 +194,7 @@ const pngInfo = (buf) => {
   };
 };
 
-test('manifest declares all eight exported widget receivers + tile service', () => {
+test('manifest declares all eleven exported widget receivers + tile service', () => {
   for (const widget of WIDGETS) {
     const pattern = new RegExp(
       `<receiver[^>]*android:name="nova\\.sami\\.app\\.${widget.provider}"[^>]*android:exported="true"[^>]*>[\\s\\S]*?APPWIDGET_UPDATE[\\s\\S]*?android\\.appwidget\\.provider[\\s\\S]*?@xml/${widget.info}`,
@@ -266,10 +300,16 @@ test('NovaBriefWidget refresh iterates every provider and never throws', () => {
   assert.ok(widgetJava.includes('NovaBriefTileService.requestRefresh(app)'), 'refreshAll must refresh the QS tile');
   assert.ok(widgetJava.includes('PendingIntent.FLAG_IMMUTABLE'), 'PendingIntent must stay immutable on API 23+');
   assert.ok(widgetJava.includes('setContentDescription'), 'widget roots need accessible content descriptions');
-  for (const module of ['home', 'worlddesk', 'review', 'examprep', 'planner']) {
+  for (const provider of ['NovaMediaWidgetProvider', 'NovaToolsWidgetProvider', 'NovaMotivationWidgetProvider']) {
+    assert.ok(
+      widgetJava.includes(`refreshProvider(app, manager, ${provider}.class,`),
+      `refreshAll does not refresh ${provider}`,
+    );
+  }
+  for (const module of ['home', 'worlddesk', 'review', 'examprep', 'planner', 'media', 'toolbox', 'inspire']) {
     assert.ok(widgetJava.includes(`"${module}"`), `tap intent must support the ${module} destination`);
   }
-  for (const code of ['OPEN_REQUEST_CODE', 'OPEN_REQUEST_CODE_WEATHER', 'OPEN_REQUEST_CODE_NEWS', 'OPEN_REQUEST_CODE_REVIEW', 'OPEN_REQUEST_CODE_EXAM', 'OPEN_REQUEST_CODE_PLAN']) {
+  for (const code of ['OPEN_REQUEST_CODE', 'OPEN_REQUEST_CODE_WEATHER', 'OPEN_REQUEST_CODE_NEWS', 'OPEN_REQUEST_CODE_REVIEW', 'OPEN_REQUEST_CODE_EXAM', 'OPEN_REQUEST_CODE_PLAN', 'OPEN_REQUEST_CODE_MEDIA', 'OPEN_REQUEST_CODE_TOOLS', 'OPEN_REQUEST_CODE_MOTIVATION']) {
     assert.ok(widgetJava.includes(code), `missing distinct PendingIntent request code ${code}`);
   }
   assert.ok(widgetJava.includes('nova://nav/'), 'widget intents must mirror the nova://nav route');
@@ -312,6 +352,29 @@ test('transparent web launcher icons and brand sources stay RGBA', () => {
     const info = pngInfo(fs.readFileSync(path.join(root, 'src', 'assets', name)));
     assert.ok(info.alpha, `${name} must stay transparent RGBA`);
     assert.deepEqual([info.width, info.height], [512, 512], `${name} must stay 512x512`);
+  }
+});
+
+test('self-updater native overlay declares REQUEST_INSTALL_PACKAGES, FileProvider, and OTA hooks', () => {
+  const manifestXml = read('manifest-components.xml');
+  assert.ok(manifestXml.includes('android.permission.REQUEST_INSTALL_PACKAGES'), 'manifest-components.xml missing REQUEST_INSTALL_PACKAGES');
+  assert.ok(manifestXml.includes('androidx.core.content.FileProvider'), 'manifest-components.xml missing FileProvider');
+  assert.ok(manifestXml.includes('nova.sami.app.fileprovider'), 'manifest-components.xml missing fileprovider authority');
+  assert.ok(exists('res', 'xml', 'nova_file_paths.xml'), 'missing res/xml/nova_file_paths.xml');
+  const filePaths = read('res', 'xml', 'nova_file_paths.xml');
+  assert.ok(filePaths.includes('nova_updates/'), 'nova_file_paths.xml missing nova_updates/');
+  assert.ok(exists('java', 'nova', 'sami', 'app', 'NovaUpdateHelper.java'), 'missing NovaUpdateHelper.java');
+  const updateJava = read('java', 'nova', 'sami', 'app', 'NovaUpdateHelper.java');
+  for (const symbol of ['interceptAppRequest', 'startSelfUpdate', 'installStagedApk', 'confirmOtaBoot', 'isAllowedReleaseUrl']) {
+    assert.ok(updateJava.includes(symbol), `NovaUpdateHelper.java missing ${symbol}`);
+  }
+  const bridgeSmali = read('smali', 'nova', 'sami', 'app', 'NovaExtraBridge.smali');
+  for (const method of ['getUpdateInfo()', 'requestInstallPermission()', 'startSelfUpdate(', 'installStagedApk()', 'clearStagedOta()', 'confirmOtaBoot(']) {
+    assert.ok(bridgeSmali.includes(method), `NovaExtraBridge.smali missing ${method}`);
+  }
+  for (const clientSmali of ['MainActivity$1.smali', 'MainActivity$2.smali']) {
+    assert.ok(exists('smali', 'nova', 'sami', 'app', clientSmali), `missing ${clientSmali}`);
+    assert.ok(read('smali', 'nova', 'sami', 'app', clientSmali).includes('NovaUpdateHelper;->interceptAppRequest'), `${clientSmali} missing Web OTA hook`);
   }
 });
 

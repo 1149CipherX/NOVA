@@ -26,6 +26,7 @@ import { SettingsExperimentsSection } from './settings/SettingsExperimentsSectio
 import { SettingsNotificationsSection } from './settings/SettingsNotificationsSection';
 import { SettingsBackupSection } from './settings/SettingsBackupSection';
 import { SettingsProfileCard } from './settings/SettingsProfileCard';
+import { SettingsUpdatesAndLinksSection } from './settings/SettingsUpdatesAndLinksSection';
 export { LiveEarth } from './LiveEarth';
 
 /* ================= System & Habits ================= */
@@ -321,6 +322,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
     if (target === 'experimental') return 'labs';
     if (target === 'reminders') return 'reminders';
     if (target === 'backup') return 'backup';
+    if (target === 'about' || target === 'updates' || target === 'github') return 'about';
     return 'all';
   });
   const [secQuery, setSecQuery] = useState('');
@@ -364,6 +366,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
     else if (target === 'experimental') setCategory('labs');
     else if (target === 'reminders') setCategory('reminders');
     else if (target === 'backup') setCategory('backup');
+    else if (target === 'about' || target === 'updates' || target === 'github') setCategory('about');
     else setCategory('all');
   }, [target]);
 
@@ -433,7 +436,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
     labs: 'experimental lab swipe wake lock radar battery lite ruler zen dyslexia compact scratchpad sound',
     reminders: 'reminder engine notifications smart nudges ics calendar interests battery trigger exam season',
     backup: 'backup restore export import passphrase aes checksum storage quota indexeddb overwrite clear data',
-    about: 'about nova whats new v11.50 built by sami architecture release notes',
+    about: 'about nova whats new v11.50 built by sami architecture release notes github wiki coffee support update ota apk pc connect mini projects',
   };
   const showSec = (cat: Exclude<SettingsCategory, 'all'>) => {
     if (cat === 'modes' && settings.purposeLock) return false;
@@ -939,8 +942,9 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
 
       {showSec('about') && (
         <div className="mb-2">
-          <p className="micro mb-1.5 px-1 text-[var(--muted)]">System Info &amp; Release Notes</p>
+          <p className="micro mb-1.5 px-1 text-[var(--muted)]">System Info, Updates &amp; GitHub Links</p>
           <div className="space-y-2">
+            <SettingsUpdatesAndLinksSection defaultOpen={category === 'about' || Boolean(qLc)} />
             <Accordion
               title={
                 <span className="flex items-center gap-1.5">
@@ -950,6 +954,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
               defaultOpen={category === 'about' || Boolean(qLc)}
             >
               <ul className="space-y-1.5 text-[11px] leading-relaxed">
+                <li>• <b>{b('GitHub Links, Support & Self-Updater (11.50.1015):')}</b> {b('adds creator GitHub links (NOVA repository, Wiki, Architecture docs, PC Connect, Mini Projects & editable Buy Me a Coffee / Support link) under Settings → About and Verified Links, plus remote update checking from 1149CipherX/NOVA supporting both instant Web OTA updates (with automatic rollback protection) and SHA-256-verified in-app APK downloads that launch Android’s package installer.')}</li>
                 <li>• <b>{b('Study Content Pack (11.50.1014):')}</b> {b('adds 70 explained MCQs, 35 short questions, 14 long questions and unit revision points across all seven HSSC-II subjects, plus new GK briefs, capitals, timeline events, books, formulas, technique guides, memory hooks, starter cards, facts, quotes, riddles, glossary terms, ethics scenarios, cyber and psychology entries, Islam & Pakistan law topics, and study links.')}</li>
                 <li>• <b>{b('Widget deep links, Exam Countdown & Today’s Plan widgets (11.50.1013):')}</b> {b('two new home-screen widgets — a 2×2 Exam Countdown showing the days left until your board exam and a 4×2 Today’s Plan showing today’s open/overdue Planner tasks and progress; every widget now taps straight to its own screen (Weather → World Desk weather, Top Headline → World Desk news, Study Streak → Review, Exam Countdown → Exam Prep, Today’s Plan → Planner) and reads a spoken summary for TalkBack.')}</li>
                 <li>• <b>{b('Transparent launcher icons & more widgets (11.50.1012):')}</b> {b('every NOVA launcher icon now sits directly on your home screen with a transparent background (no solid plate); plus compact and wide Daily Brief widgets and focused Weather, Top Headline and Study Streak widgets alongside the full Daily Brief widget and quick-settings tile — all show cached data and open NOVA on Home.')}</li>
@@ -984,7 +989,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                   </span>
                 </div>
                 <p><b className="text-[var(--ink)]">{b('NOVA ✦')}</b> — Everything you need. Nothing you don’t. <span className="font-semibold text-[var(--accent-2)]">· {b('NOVA Team')} · Built by Sami</span></p>
-                <p>v{(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')} · Maintained by the {b('NOVA Team')} (Built by Sami) · Schema v{NOVA_SCHEMA_VERSION} · {MODULES.length} modules · single-file build · no {b('NOVA')} account or cloud tracking, no cookies, no analytics, no ads. Optional online features route through our centralized client to disclosed third-party providers (Open-Meteo, Wikipedia, RSS2JSON, USGS, WhereTheISS, ipify, and Cloudflare DoH). Core study content and tools run locally.</p>
+                <p>v11.50.1015 (pkg {(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')}) · Maintained by the {b('NOVA Team')} (Built by Sami · @1149CipherX) · Schema v{NOVA_SCHEMA_VERSION} · {MODULES.length} modules · single-file build · no {b('NOVA')} account or cloud tracking, no cookies, no analytics, no ads. Optional online features route through our centralized client to disclosed third-party providers (GitHub Releases, Open-Meteo, Wikipedia, RSS2JSON, USGS, WhereTheISS, ipify, and Cloudflare DoH). Core study content and tools run locally.</p>
                 <p>Extending {b('NOVA')}? See <code className="text-[var(--accent-2)]">APP-ARCHITECTURE.md</code> and <code className="text-[var(--accent-2)]">AGENT.md</code> in the repo for the module registry, storage keys, and additive data-pack patterns.</p>
                 <p>Storage: {storageBlocked() ? <span className="text-[var(--warn)]">A localStorage write failed in this session. New changes may be held in memory; older saved data may still exist on this device, so export any available backup before clearing app data.</span> : 'localStorage (nova_*) + IndexedDB (datasets, media & profile picture), stored on this device. Online providers process requests according to their own policies.'}</p>
               </div>

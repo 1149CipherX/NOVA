@@ -11,6 +11,7 @@ import { Btn, Slider, Toggle, useLocalState } from '@/components/ui';
 import { cn } from '@/utils/cn';
 import { toast } from '@/lib/utils';
 import { NovaMascot } from '@/components/NovaMascot';
+import { FeatureStudio } from '@/components/FeatureStudio';
 import { useBrand } from '@/lib/brand';
 
 const INTRO_SLIDES: { id: string; emotion: MascotEmotion; title: string; copy: string }[] = [
@@ -21,10 +22,16 @@ const INTRO_SLIDES: { id: string; emotion: MascotEmotion; title: string; copy: s
     copy: 'Learns when you study, how much battery you have, and adapts your schedule with zero cloud tracking.',
   },
   {
-    id: 'personality',
+    id: 'streak',
     emotion: 'determined',
-    title: 'Living Face & Challenges',
-    copy: '25 live expressions react across every section, chess match & quiz while Repair Tokens guard your streak.',
+    title: 'Earning XP Extends Your Streak',
+    copy: 'Any XP today keeps your streak alive. 3 weekly Streak Freezes + Repair Tokens protect missed days — we remind you before it breaks.',
+  },
+  {
+    id: 'widgets',
+    emotion: 'cool',
+    title: 'Reminders, Widgets & Daily Rhythm',
+    copy: 'Turn on notifications and add widgets — Study Streak countdown, Media Player, Tools & Motivation — each opens NOVA right where you left off.',
   },
   {
     id: 'privacy',
@@ -185,10 +192,10 @@ export function OnboardingCard({
                 ? 'Set up your profile & photo'
                 : step === 2
                   ? 'Important dates & study goal'
-                  : 'Interests, theme & device lock'}
+                  : 'Interests, features, theme & device lock'}
           </h2>
           <p className="text-[9.5px] leading-snug text-[var(--muted)]">
-            {b('Hi, I’m NOVA — I learn your rhythm, shift with your interests & keep your streak alive.')}
+            {b('Hi, I’m NOVA — earning any XP today extends your streak, and every level unlocks new features you choose.')}
           </p>
         </div>
       </div>
@@ -535,6 +542,9 @@ export function OnboardingCard({
                 })}
               </div>
             )}
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[.03] p-2.5" data-testid="onboarding-feature-picker">
+            <FeatureStudio compact />
           </div>
           <p className="micro">Tap a visual palette to preview live</p>
           <div className="grid grid-cols-3 gap-1.5">

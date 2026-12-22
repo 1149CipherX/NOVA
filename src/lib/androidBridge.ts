@@ -114,6 +114,24 @@ export interface NovaNativeBridge {
   stopSpeaking?: () => void;
   getTtsState?: () => string;
   getTtsEngine?: () => string;
+  /** Returns JSON describing native APK version, OTA status, and package-install capability. */
+  getUpdateInfo?: () => string;
+  /** Opens Android's "Install unknown apps" permission screen for NOVA. */
+  requestInstallPermission?: () => void;
+  /** Downloads an HTTPS GitHub release asset (.apk or Web OTA index.html), verifies SHA-256, and stages/launches install. */
+  startSelfUpdate?: (
+    url: string,
+    mode: 'apk' | 'ota',
+    expectedSha256: string,
+    versionLabel: string,
+    buildNumber: number,
+  ) => string;
+  /** Retries launching the OS installer for an already-downloaded verified APK in cache. */
+  installStagedApk?: () => string;
+  /** Removes any staged Web OTA bundle so the next reload falls back to the APK's bundled UI. */
+  clearStagedOta?: () => void;
+  /** Confirms the active Web OTA booted cleanly (prevents crash-loop rollback). */
+  confirmOtaBoot?: (versionLabel: string) => void;
 }
 
 type BridgeWindow = Window & {
@@ -176,6 +194,79 @@ export function getNovaNativeBridge(): NovaNativeBridge | undefined {
   } catch {
     return undefined;
   }
+}
+
+export interface NativeUpdateCapabilities {
+  available: boolean;
+  supportsApkInstall: boolean;
+  supportsWebOta: boolean;
+  canRequestPackageInstalls: boolean;
+  apkVersionName: string | null;
+  apkVersionCode: number | null;
+  activeWebOtaVersion: string | null;
+  activeWebOtaBuild: number | null;
+  hasStagedApk: boolean;
+}
+
+export function getNativeUpdateCapabilities(): NativeUpdateCapabilities {
+  const bridge = getNovaNativeBridge();
+  if (!bridge?.getUpdateInfo) {
+    return {
+      available: !!bridge,
+      supportsApkInstall: false,
+      supportsWebOta: false,
+      canRequestPackageInstalls: false,
+      apkVersionName: null,
+      apkVersionCode: null,
+      activeWebOtaVersion: null,
+      activeWebOtaBuild: null,
+      hasStagedApk: false,
+    };
+  }
+  try {
+    const parsed = JSON.parse(bridge.getUpdateInfo() || '{}') as Partial<NativeUpdateCapabilities> & { ok?: boolean };
+    return {
+      available: true,
+      supportsApkInstall: !!parsed.supportsApkInstall,
+      supportsWebOta: !!parsed.supportsWebOta,
+      canRequestPackageInstalls: !!parsed.canRequestPackageInstalls,
+      apkVersionName: typeof parsed.apkVersionName === 'string' && parsed.apkVersionName ? parsed.apkVersionName : null,
+      apkVersionCode: typeof parsed.apkVersionCode === 'number' && parsed.apkVersionCode > 0 ? parsed.apkVersionCode : null,
+      activeWebOtaVersion: typeof parsed.activeWebOtaVersion === 'string' && parsed.activeWebOtaVersion ? parsed.activeWebOtaVersion : null,
+      activeWebOtaBuild: typeof parsed.activeWebOtaBuild === 'number' && parsed.activeWebOtaBuild > 0 ? parsed.activeWebOtaBuild : null,
+      hasStagedApk: !!parsed.hasStagedApk,
+    };
+  } catch {
+    return {
+      available: true,
+      supportsApkInstall: false,
+      supportsWebOta: false,
+      canRequestPackageInstalls: false,
+      apkVersionName: null,
+      apkVersionCode: null,
+      activeWebOtaVersion: null,
+      activeWebOtaBuild: null,
+      hasStagedApk: false,
+    };
+  }
+}
+
+export function confirmNativeOtaBoot(versionLabel: string): void {
+  try {
+    getNovaNativeBridge()?.confirmOtaBoot?.(versionLabel);
+  } catch { /* older native shell */ }
+}
+
+export function requestNativeInstallPermission(): void {
+  try {
+    getNovaNativeBridge()?.requestInstallPermission?.();
+  } catch { /* ignore */ }
+}
+
+export function clearNativeStagedOta(): void {
+  try {
+    getNovaNativeBridge()?.clearStagedOta?.();
+  } catch { /* ignore */ }
 }
 
 export function detectAndroidCapabilities(): AndroidCapabilities {

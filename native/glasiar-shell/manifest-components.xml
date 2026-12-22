@@ -1,3 +1,7 @@
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="nova.sami.app.fileprovider" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/nova_file_paths"/>
+        </provider>
         <receiver android:name="nova.sami.app.NovaBriefWidgetProvider" android:exported="true" android:icon="@mipmap/ic_nova" android:label="@string/nova_brief_widget_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
@@ -45,6 +49,24 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/nova_plan_widget_info"/>
+        </receiver>
+        <receiver android:name="nova.sami.app.NovaMediaWidgetProvider" android:exported="true" android:icon="@mipmap/ic_nova" android:label="@string/nova_media_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nova_media_widget_info"/>
+        </receiver>
+        <receiver android:name="nova.sami.app.NovaToolsWidgetProvider" android:exported="true" android:icon="@mipmap/ic_nova" android:label="@string/nova_tools_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nova_tools_widget_info"/>
+        </receiver>
+        <receiver android:name="nova.sami.app.NovaMotivationWidgetProvider" android:exported="true" android:icon="@mipmap/ic_nova" android:label="@string/nova_motivation_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/nova_motivation_widget_info"/>
         </receiver>
         <service android:name="nova.sami.app.NovaBriefTileService" android:exported="true" android:icon="@mipmap/ic_nova" android:label="@string/nova_brief_tile_label" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

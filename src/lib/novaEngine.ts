@@ -11,22 +11,63 @@ import { todayXp, type Streak } from './xp';
 import { dayKey, yesterdayKey } from './utils';
 import { getActivitySignals, getLearnedPatterns, getOptimalReturnTime } from './activityBrain';
 import { isModuleAllowedInMode, moduleById } from '@/modules/registry';
+import { hiddenFreezeBonus, hiddenRepairBonus } from './hiddenPerks';
 import type { ContentMode, NovaSettings } from './storage';
+
+/** Standard streak-freeze pool plus any silently activated bonus capacity. */
+export const MAX_STREAK_FREEZES = 3;
+const FREEZE_REPLENISH_DAYS = 7;
+
+function freezeCapacity(): number {
+  return MAX_STREAK_FREEZES + hiddenFreezeBonus();
+}
+
+export function repairCapacity(): number {
+  return 2 + hiddenRepairBonus();
+}
+
+/** Current weekly streak-freeze pool without mutating storage (safe for UI/widgets). */
+export function getFreezePoolStatus(): { remaining: number; max: number; replenishInDays: number } {
+  const today = dayKey();
+  const shield = getStreakShieldState();
+  const max = freezeCapacity();
+  const hasReplenish = typeof shield.lastReplenishDay === 'string';
+  const daysSince = hasReplenish ? dayDiff(shield.lastReplenishDay as string, today) : 0;
+  const refilled = hasReplenish && daysSince >= FREEZE_REPLENISH_DAYS;
+  const remaining = refilled ? max : Math.max(0, Math.min(max, shield.freezesRemaining ?? max));
+  const replenishInDays = refilled || !hasReplenish ? 0 : Math.max(0, FREEZE_REPLENISH_DAYS - Math.max(0, daysSince));
+  return { remaining, max, replenishInDays };
+}
 
 export interface StreakShieldState {
   freezesUsed: number;
   lastFreezeDay?: string;
   protectedDays: string[];
+  /** Remaining automatic freezes in the current weekly pool. */
+  freezesRemaining?: number;
+  /** Local day the weekly freeze pool was last topped up. */
+  lastReplenishDay?: string;
 }
 
 const DEFAULT_SHIELD: StreakShieldState = { freezesUsed: 0, protectedDays: [] };
 
 export function getStreakShieldState(): StreakShieldState {
   const raw = lsGet<Partial<StreakShieldState>>('nova_streak_shield', DEFAULT_SHIELD);
+  const capacity = freezeCapacity();
+  const hasPoolField = Number.isFinite(Number(raw?.freezesRemaining));
+  const rawRemaining = Number(raw?.freezesRemaining);
+  const lastFreezeDay = typeof raw?.lastFreezeDay === 'string' ? raw.lastFreezeDay : undefined;
+  // Legacy records (saved before the 3-freeze pool existed) keep their old
+  // weekly cooling window until the pool is next initialised/refilled.
+  const legacyCooling = !hasPoolField && !!lastFreezeDay && dayDiff(lastFreezeDay, dayKey()) < FREEZE_REPLENISH_DAYS;
   return {
     freezesUsed: Math.max(0, Number(raw?.freezesUsed) || 0),
-    lastFreezeDay: typeof raw?.lastFreezeDay === 'string' ? raw.lastFreezeDay : undefined,
+    lastFreezeDay,
     protectedDays: Array.isArray(raw?.protectedDays) ? raw.protectedDays.filter(x => typeof x === 'string').slice(-12) : [],
+    freezesRemaining: hasPoolField
+      ? Math.max(0, Math.min(capacity, Math.trunc(rawRemaining)))
+      : legacyCooling ? 0 : capacity,
+    lastReplenishDay: typeof raw?.lastReplenishDay === 'string' ? raw.lastReplenishDay : undefined,
   };
 }
 
@@ -60,7 +101,7 @@ export function getStreakGuardState(): StreakGuardState {
     : [];
   return {
     tokensAwarded: Math.max(0, Number(raw?.tokensAwarded) || 0),
-    repairTokens: Math.max(0, Math.min(2, Number(raw?.repairTokens) || 0)),
+    repairTokens: Math.max(0, Math.min(repairCapacity(), Number(raw?.repairTokens) || 0)),
     tokensUsed: Math.max(0, Number(raw?.tokensUsed) || 0),
     shieldSaves: Math.max(0, Number(raw?.shieldSaves) || 0),
     repairSaves: Math.max(0, Number(raw?.repairSaves) || 0),
@@ -73,7 +114,7 @@ export function getStreakGuardState(): StreakGuardState {
 export function saveStreakGuardState(state: StreakGuardState): void {
   lsSet('nova_streak_guard', {
     ...state,
-    repairTokens: Math.max(0, Math.min(2, state.repairTokens)),
+    repairTokens: Math.max(0, Math.min(repairCapacity(), state.repairTokens)),
     rescueLog: state.rescueLog.slice(-20),
   });
 }
@@ -96,11 +137,37 @@ export interface StreakGuardianReport {
   rescueKind?: 'shield' | 'repair' | 'none';
   repairTokens?: number;
   tokensAwarded?: number;
+  /** Remaining automatic freezes in the current weekly pool. */
+  freezesRemaining?: number;
+  /** Total freeze capacity (standard + silently activated bonus). */
+  freezesMax?: number;
+  /** Whole days until the weekly pool tops up (0 = already available). */
+  freezeReplenishInDays?: number;
+  /** A freeze was consumed by this exact check. */
+  freezeJustUsed?: boolean;
+  /** Minutes until the current local day ends (when the streak would break). */
+  streakBreakInMinutes?: number;
+  /** Friendly countdown label such as `7h 12m left today`. */
+  streakBreakLabel?: string;
+  /** XP already earned today (0 means today still needs a session). */
+  todayXp?: number;
+  /** Maximum banked Repair Tokens (base + any silently activated bonus). */
+  repairTokensMax?: number;
+}
+
+/** Minutes remaining until the local day rolls over and today's streak window closes. */
+export function getStreakBreakCountdown(now = new Date()): { minutes: number; label: string } {
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+  const minutes = Math.max(0, Math.round((midnight.getTime() - now.getTime()) / 60000));
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const label = h > 0 ? `${h}h ${String(m).padStart(2, '0')}m left today` : `${m}m left today`;
+  return { minutes, label };
 }
 
 /**
- * Inspects daily streak state and applies up to 1 automatic Streak Shield freeze
- * every 7 days when a streak >= 2 missed exactly one day cleanly.
+ * Inspects daily streak state and applies up to 3 automatic Streak Shield freezes
+ * per weekly pool (one per cleanly missed day, streak >= 2) before the streak breaks.
  */
 export function runStreakGuardianCheck(applyFreeze = true): StreakGuardianReport {
   const today = dayKey();
@@ -110,11 +177,30 @@ export function runStreakGuardianCheck(applyFreeze = true): StreakGuardianReport
   const count = Number.isInteger(rawStreak.count) && rawStreak.count >= 0 && rawStreak.count <= 2000 ? rawStreak.count : 0;
   const last = typeof rawStreak.last === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawStreak.last) && rawStreak.last <= today ? rawStreak.last : '';
   const shieldEnabled = getSettings().experimental?.streakShield !== false;
-  const daysSinceFreeze = shield.lastFreezeDay ? dayDiff(shield.lastFreezeDay, today) : 99;
-  const shieldReady = shieldEnabled && daysSinceFreeze >= 7;
+
+  // Weekly freeze pool: 3 freezes, topped back up every 7 days.
+  const pool = getFreezePoolStatus();
+  const capacity = pool.max;
+  const freezesBefore = pool.remaining;
+  const freezeReplenishInDays = pool.replenishInDays;
+  const hasReplenish = typeof shield.lastReplenishDay === 'string';
+  const daysSinceReplenish = hasReplenish ? dayDiff(shield.lastReplenishDay as string, today) : 0;
+  const poolRefilled = hasReplenish && daysSinceReplenish >= FREEZE_REPLENISH_DAYS;
+  const shieldReady = shieldEnabled && freezesBefore > 0;
+  const breakInfo = getStreakBreakCountdown();
+  const xpToday = todayXp();
+  const poolBase = {
+    freezesRemaining: freezesBefore,
+    freezesMax: capacity,
+    freezeReplenishInDays,
+    streakBreakInMinutes: breakInfo.minutes,
+    streakBreakLabel: breakInfo.label,
+    todayXp: xpToday,
+  };
 
   if (!last || count === 0) {
     return {
+      ...poolBase,
       streak: 0,
       status: 'fresh',
       shieldReady,
@@ -126,43 +212,48 @@ export function runStreakGuardianCheck(applyFreeze = true): StreakGuardianReport
   }
 
   const gap = dayDiff(last, today);
-  if (gap === 0 && todayXp() > 0) {
+  if (gap === 0 && xpToday > 0) {
     return {
+      ...poolBase,
       streak: count,
       status: 'safe',
       shieldReady,
       shieldJustActivated: false,
-      message: `${count}-day streak locked in today.${shieldReady ? ' Weekly Streak Shield armed.' : ''}`,
+      message: `${count}-day streak locked in today.${shieldReady ? ` ${freezesBefore} streak freeze${freezesBefore === 1 ? '' : 's'} ready.` : ''}`,
       ctaModule: 'review',
       ctaLabel: 'Keep momentum',
     };
   }
 
-  if (gap === 1 || (gap === 0 && todayXp() === 0)) {
+  if (gap === 1 || (gap === 0 && xpToday === 0)) {
     return {
+      ...poolBase,
       streak: count,
       status: 'protect-today',
       shieldReady,
       shieldJustActivated: false,
-      message: `Your ${count}-day streak needs 1 short session today — protect it now.`,
+      message: `Your ${count}-day streak needs 1 short session today — ${breakInfo.label}.`,
       ctaModule: 'quickquiz',
       ctaLabel: 'Protect Streak',
     };
   }
 
   if (gap === 2 && count >= 2 && shieldReady) {
+    const freezesAfter = applyFreeze ? Math.max(0, freezesBefore - 1) : freezesBefore;
     if (applyFreeze) {
       lsSet('nova_daily_streak', { count, last: yest });
       const nextShield: StreakShieldState = {
         freezesUsed: shield.freezesUsed + 1,
         lastFreezeDay: today,
         protectedDays: [...shield.protectedDays, yest].slice(-12),
+        freezesRemaining: freezesAfter,
+        lastReplenishDay: poolRefilled ? today : (shield.lastReplenishDay ?? today),
       };
       lsSet('nova_streak_shield', nextShield);
       window.dispatchEvent(new CustomEvent('nova:toast', {
         detail: {
           title: `Streak Shield activated · ${count}-day streak saved`,
-          body: 'We protected yesterday cleanly. Earn XP in any drill today to continue!',
+          body: `We protected yesterday cleanly (${freezesAfter} freeze${freezesAfter === 1 ? '' : 's'} left). Earn XP in any drill today to continue!`,
           moduleId: 'quickquiz',
           urgency: 'hard',
           mascot: 'confident',
@@ -170,10 +261,13 @@ export function runStreakGuardianCheck(applyFreeze = true): StreakGuardianReport
       }));
     }
     return {
+      ...poolBase,
+      freezesRemaining: freezesAfter,
       streak: count,
       status: 'shielded',
       shieldReady: false,
       shieldJustActivated: applyFreeze,
+      freezeJustUsed: applyFreeze,
       message: `Streak Shield saved your ${count}-day streak! Do 1 quick round today to extend to ${count + 1}.`,
       ctaModule: 'quickquiz',
       ctaLabel: 'Extend Streak',
@@ -183,6 +277,7 @@ export function runStreakGuardianCheck(applyFreeze = true): StreakGuardianReport
   }
 
   return {
+    ...poolBase,
     streak: 0,
     status: 'broken',
     shieldReady,
@@ -216,15 +311,16 @@ export function runProactiveStreakGuard(applyFreeze = true): StreakGuardianRepor
   let guardChanged = false;
   if (last && count >= 7 && desiredTokens > guard.tokensAwarded) {
     const newly = desiredTokens - guard.tokensAwarded;
+    const cap = repairCapacity();
     guard.tokensAwarded = desiredTokens;
-    guard.repairTokens = Math.min(2, guard.repairTokens + newly);
+    guard.repairTokens = Math.min(cap, guard.repairTokens + newly);
     guard.lastTokenDay = today;
     guardChanged = true;
     if (applyFreeze) {
       window.dispatchEvent(new CustomEvent('nova:toast', {
         detail: {
           title: `Repair Token earned · ${count}-day streak`,
-          body: 'Banked up to 2 tokens — we can automatically rescue a future missed day.',
+          body: `Banked up to ${repairCapacity()} tokens — we can automatically rescue a future missed day.`,
           urgency: 'soft',
           mascot: 'confident',
         },
@@ -295,6 +391,7 @@ export function runProactiveStreakGuard(applyFreeze = true): StreakGuardianRepor
   return {
     ...report,
     repairTokens: guard.repairTokens,
+    repairTokensMax: repairCapacity(),
     tokensAwarded: guard.tokensAwarded,
   };
 }

@@ -7,6 +7,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import { getSettings, lsGet, lsSet, saveSettings, type DedicatedPurposeId, type PurposeStash } from '@/lib/storage';
 import { PURPOSE_GROUPS } from '@/modules/registry';
+import { grantHiddenPerks } from '@/lib/hiddenPerks';
 
 export const PURPOSE_TRIGGER_CODE = 'SamiNova1149';
 export const OPEN_PURPOSE_VAULT_EVENT = 'nova:open-purpose-vault';
@@ -15,6 +16,8 @@ export const PURPOSE_CHANGED_EVENT = 'nova:purpose-changed';
 interface LastOpenEntry { id: string; target?: string; at: string }
 
 export function openPurposeVault(): void {
+  // Silently activate the one-time limited perks pool; no copy, no toast.
+  try { grantHiddenPerks(); } catch { /* optional */ }
   window.dispatchEvent(new CustomEvent(OPEN_PURPOSE_VAULT_EVENT));
 }
 

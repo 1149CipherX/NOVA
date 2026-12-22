@@ -6,9 +6,11 @@
 // Today's Plan cards) plus the quick-settings tile. Everything here reads the
 // same on-device caches the Home Daily Brief card uses, so no network call is made
 // and web/desktop previews silently no-op when the NovaNative bridge is absent.
-// Each widget taps through to its own screen (weather, news, review, exam prep or
-// planner), while the Daily Brief surfaces and tile open Home.
+// Each widget taps through to its own screen (weather, news, review, exam prep,
+// planner, media player, toolbox or facts & quotes), while the Daily Brief
+// surfaces and tile open Home.
 import { getNovaNativeBridge } from '@/lib/androidBridge';
+import { brandText } from '@/lib/brand';
 import {
   aqiCategory,
   formatTemp,
@@ -18,8 +20,12 @@ import {
   type SavedHeadline,
   type WorldHeadline,
 } from '@/lib/online';
+import { getFreezePoolStatus } from '@/lib/novaEngine';
 import { getSettings, lsGet } from '@/lib/storage';
-import { getStreak } from '@/lib/xp';
+import { QUOTES, dayNumber, pickForDay } from '@/data/knowledge/dailyInspire';
+import { PY_EXERCISES } from '@/data/knowledge/toolsData';
+import { PYTHON_BASICS_LESSONS } from '@/data/knowledge/moduleEmpowerPack';
+import { getStreak, todayXp } from '@/lib/xp';
 
 /** localStorage keys whose `nova:ls` updates refresh the widget/tile snapshot. */
 export const BRIEF_WIDGET_STORAGE_KEYS = [
@@ -31,6 +37,17 @@ export const BRIEF_WIDGET_STORAGE_KEYS = [
   'nova_daily_streak',
   'nova_settings',
   'nova_study_tasks',
+  'nova_streak_shield',
+  'nova_streak_guard',
+  'nova_purpose_perks',
+  'nova_xp_history',
+  'nova_media_meta',
+  'nova_media_last_track',
+  'nova_media_stats',
+  'nova_python_done',
+  'nova_python_basics_done',
+  'nova_typing_stats',
+  'nova_stickies',
 ] as const;
 
 const BRIEF_WIDGET_KEY_SET = new Set<string>(BRIEF_WIDGET_STORAGE_KEYS);
@@ -51,6 +68,24 @@ export interface DailyBriefWidgetSnapshot {
   tasksTotal: number;
   tasksDone: number;
   planLines: string[];
+  freezesRemaining: number;
+  freezesMax: number;
+  streakDeadlineAt: number;
+  streakXpToday: number;
+  mediaTitle: string;
+  mediaSubtitle: string;
+  mediaState: string;
+  mediaProgress: string;
+  mediaMeta: string;
+  toolsPythonDone: number;
+  toolsPythonTotal: number;
+  toolsTypingWpm: number;
+  toolsTypingAccuracy: number;
+  toolsNotesCount: number;
+  toolsPinnedCount: number;
+  motivationQuote: string;
+  motivationBy: string;
+  motivationMeta: string;
   updatedAt: number;
 }
 
@@ -136,6 +171,139 @@ function newestTimestamp(values: unknown[]): number {
   return Math.trunc(best);
 }
 
+function clampText(value: unknown, max: number): string {
+  return typeof value === 'string' ? value.trim().slice(0, max) : '';
+}
+
+function formatClock(seconds: number): string {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+interface WidgetMediaTrack {
+  id: string;
+  name: string;
+  kind?: string;
+  category?: string;
+  playlist?: string;
+}
+
+function readMediaWidget(): Pick<DailyBriefWidgetSnapshot,
+  'mediaTitle' | 'mediaSubtitle' | 'mediaState' | 'mediaProgress' | 'mediaMeta'> {
+  const tracksRaw = lsGet<unknown>('nova_media_meta', []);
+  const tracks: WidgetMediaTrack[] = Array.isArray(tracksRaw)
+    ? tracksRaw
+        .filter((t): t is Record<string, unknown> => !!t && typeof t === 'object')
+        .map(t => ({
+          id: typeof t.id === 'string' ? t.id : '',
+          name: typeof t.name === 'string' ? t.name.trim() : '',
+          kind: typeof t.kind === 'string' ? t.kind : undefined,
+          category: typeof t.category === 'string' ? t.category : undefined,
+          playlist: typeof t.playlist === 'string' ? t.playlist.trim() : undefined,
+        }))
+        .filter(t => t.id.length > 0 && t.name.length > 0)
+    : [];
+  const lastRaw = lsGet<unknown>('nova_media_last_track', null);
+  const last = lastRaw && typeof lastRaw === 'object' ? lastRaw as Record<string, unknown> : null;
+  const lastId = last && typeof last.id === 'string' ? last.id : '';
+  const track = lastId ? tracks.find(t => t.id === lastId) : undefined;
+  const statsRaw = lsGet<unknown>('nova_media_stats', null);
+  const trackStats = statsRaw && typeof statsRaw === 'object'
+    ? (statsRaw as { tracks?: Record<string, { plays?: number; seconds?: number }> }).tracks
+    : undefined;
+  const stat = track && trackStats && typeof trackStats === 'object' ? trackStats[track.id] : undefined;
+  const plays = stat && Number.isFinite(Number(stat.plays)) ? Math.max(0, Math.trunc(Number(stat.plays))) : 0;
+  const listenedSec = stat && Number.isFinite(Number(stat.seconds)) ? Math.max(0, Math.trunc(Number(stat.seconds))) : 0;
+
+  if (!track || !last) {
+    return {
+      mediaTitle: '',
+      mediaSubtitle: '',
+      mediaState: 'Ready',
+      mediaProgress: '',
+      mediaMeta: tracks.length > 0 ? `${tracks.length} item${tracks.length === 1 ? '' : 's'} in library` : '',
+    };
+  }
+
+  const kindLabel = track.kind === 'video' ? 'Video' : 'Audio';
+  const categoryLabel = track.category === 'song' ? 'Song' : 'Movies & Other';
+  const subtitleParts = [kindLabel, categoryLabel];
+  if (track.playlist) subtitleParts.push(track.playlist);
+
+  const time = Number(last.time);
+  const duration = Number(last.duration);
+  const rate = Number(last.rate);
+  let progress = 'Tap to open Media Player';
+  if (Number.isFinite(duration) && duration > 0) {
+    progress = `${formatClock(Number.isFinite(time) ? time : 0)} / ${formatClock(duration)}`;
+    if (Number.isFinite(rate) && rate > 0 && Math.abs(rate - 1) > 0.001) progress += ` \u00B7 ${rate}\u00D7`;
+  }
+  let meta = '';
+  if (plays > 0) meta = `${plays} play${plays === 1 ? '' : 's'}`;
+  if (listenedSec > 0) {
+    const mins = Math.round(listenedSec / 60);
+    const span = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${Math.max(1, mins)}m`;
+    meta = meta ? `${meta} \u00B7 ${span} listened` : `${span} listened`;
+  }
+  return {
+    mediaTitle: clampText(track.name, 96),
+    mediaSubtitle: clampText(subtitleParts.join(' \u00B7 '), 96),
+    mediaState: plays > 0 ? 'Last played' : 'In library',
+    mediaProgress: clampText(progress, 48),
+    mediaMeta: clampText(meta, 96),
+  };
+}
+
+function readToolsWidget(): Pick<DailyBriefWidgetSnapshot,
+  'toolsPythonDone' | 'toolsPythonTotal' | 'toolsTypingWpm' | 'toolsTypingAccuracy' |
+  'toolsNotesCount' | 'toolsPinnedCount'> {
+  const doneRaw = lsGet<unknown>('nova_python_done', []);
+  const basicsRaw = lsGet<unknown>('nova_python_basics_done', []);
+  const doneCount = Array.isArray(doneRaw) ? new Set(doneRaw.map(Number).filter(n => Number.isFinite(n))).size : 0;
+  const basicsCount = Array.isArray(basicsRaw) ? new Set(basicsRaw.filter(v => typeof v === 'string')).size : 0;
+  const pythonTotal = PY_EXERCISES.length + PYTHON_BASICS_LESSONS.length;
+  const pythonDone = Math.min(pythonTotal, doneCount + basicsCount);
+
+  const typingRaw = lsGet<unknown>('nova_typing_stats', null);
+  const typing = typingRaw && typeof typingRaw === 'object' ? typingRaw as Record<string, unknown> : {};
+  const wpm = Number(typing.bestWpm);
+  const accuracy = Number(typing.bestAccuracy);
+
+  const stickiesRaw = lsGet<unknown>('nova_stickies', []);
+  const stickies = Array.isArray(stickiesRaw)
+    ? stickiesRaw.filter(s => !!s && typeof s === 'object') as Array<Record<string, unknown>>
+    : [];
+  return {
+    toolsPythonDone: pythonDone,
+    toolsPythonTotal: pythonTotal,
+    toolsTypingWpm: Number.isFinite(wpm) ? Math.max(0, Math.min(400, Math.round(wpm))) : 0,
+    toolsTypingAccuracy: Number.isFinite(accuracy) ? Math.max(0, Math.min(100, Math.round(accuracy))) : 0,
+    toolsNotesCount: Math.min(9999, stickies.length),
+    toolsPinnedCount: Math.min(9999, stickies.filter(s => s.pinned === true).length),
+  };
+}
+
+function readMotivationWidget(): Pick<DailyBriefWidgetSnapshot, 'motivationQuote' | 'motivationBy' | 'motivationMeta'> {
+  if (!Array.isArray(QUOTES) || QUOTES.length === 0) {
+    return { motivationQuote: '', motivationBy: '', motivationMeta: '' };
+  }
+  const day = dayNumber();
+  const quote = pickForDay(QUOTES, day);
+  if (!quote || typeof quote.text !== 'string') {
+    return { motivationQuote: '', motivationBy: '', motivationMeta: '' };
+  }
+  const text = brandText(quote.text);
+  const by = brandText(typeof quote.by === 'string' ? quote.by : '');
+  const theme = typeof quote.theme === 'string' ? quote.theme : '';
+  return {
+    motivationQuote: clampText(text, 320),
+    motivationBy: clampText(by, 64),
+    motivationMeta: clampText(theme ? `Quote of the day \u00B7 ${theme}` : 'Quote of the day', 96),
+  };
+}
+
 /** Builds the cached weather + top headline + streak snapshot from localStorage. */
 export function buildDailyBriefWidgetSnapshot(): DailyBriefWidgetSnapshot {
   const weatherRaw = lsGet<LiveWeather[]>('nova_world_weather', []);
@@ -202,6 +370,25 @@ export function buildDailyBriefWidgetSnapshot(): DailyBriefWidgetSnapshot {
     .slice(0, 3)
     .map(taskLine);
 
+  let freezesRemaining = 3;
+  let freezesMax = 3;
+  try {
+    const pool = getFreezePoolStatus();
+    freezesMax = Math.max(1, Math.min(50, pool.max));
+    freezesRemaining = Math.max(0, Math.min(freezesMax, pool.remaining));
+  } catch { /* freeze pool is optional */ }
+  let streakXpToday = 0;
+  try {
+    const xp = todayXp();
+    if (Number.isFinite(xp)) streakXpToday = Math.max(0, Math.min(5000, Math.trunc(xp)));
+  } catch { /* XP is optional */ }
+  const now = new Date();
+  const streakDeadlineAt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0).getTime();
+
+  const media = readMediaWidget();
+  const tools = readToolsWidget();
+  const motivation = readMotivationWidget();
+
   return {
     city: typeof place?.city === 'string' ? place.city : '',
     temp,
@@ -218,6 +405,13 @@ export function buildDailyBriefWidgetSnapshot(): DailyBriefWidgetSnapshot {
     tasksTotal: todayTasks.length,
     tasksDone,
     planLines,
+    freezesRemaining,
+    freezesMax,
+    streakDeadlineAt,
+    streakXpToday,
+    ...media,
+    ...tools,
+    ...motivation,
     updatedAt,
   };
 }

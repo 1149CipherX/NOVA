@@ -55,10 +55,14 @@ export const ALL_LS_KEYS = [
   'nova_media_placeholders',
   // Activity brain (open/session/battery rhythm), exploration coverage/missions & streak guardian state
   'nova_activity_signals', 'nova_exploration', 'nova_streak_guard',
+  // Silent one-time streak-perk pool (activated only through the hidden unlock path)
+  'nova_purpose_perks',
   // User-centered daily pillar time plan & 7/day notification budget counter
   'nova_user_plan', 'nova_notif_daily_counts', 'nova_launcher_icon_idx', 'nova_launcher_icon_day', 'nova_launcher_icon_auto', 'nova_logo_origin_day',
   // Section "New" badge first-seen/seen registry (expires after 3 days or once opened)
   'nova_new_badges',
+  // Developer coffee/support URL override & cached GitHub remote release metadata
+  'nova_support_url', 'nova_update_state',
 ] as const;
 
 export type IdbLifecycleState = 'healthy' | 'degraded' | 'blocked' | 'quota-exceeded' | 'unavailable';
@@ -910,6 +914,12 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     if (data.nova_settings.customModes !== undefined && !isPlainObj(data.nova_settings.customModes)) {
       return 'Invalid customModes in settings.';
     }
+    if (data.nova_settings.features !== undefined) {
+      if (!Array.isArray(data.nova_settings.features) || data.nova_settings.features.length > 64
+        || data.nova_settings.features.some((x: unknown) => typeof x !== 'string' || x.length > 32)) {
+        return 'Invalid feature selection in settings.';
+      }
+    }
     if (data.nova_settings.purposeLock !== undefined && data.nova_settings.purposeLock !== null && !['studies', 'entertainment', 'research', 'online', 'tools', 'mind'].includes(String(data.nova_settings.purposeLock))) {
       return 'Invalid purposeLock in settings.';
     }
@@ -1021,6 +1031,36 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     }
     if (sg.rescueLog !== undefined && (!Array.isArray(sg.rescueLog) || sg.rescueLog.length > 100)) {
       return 'Invalid streak guard rescueLog.';
+    }
+  }
+
+  if ('nova_purpose_perks' in data && data.nova_purpose_perks != null) {
+    const pk = data.nova_purpose_perks;
+    if (!isPlainObj(pk)) return 'Invalid streak perks object.';
+    for (const numKey of ['freezesBonus', 'repairBonus', 'repairTokensGranted'] as const) {
+      if (pk[numKey] !== undefined && (typeof pk[numKey] !== 'number' || !Number.isFinite(pk[numKey]) || pk[numKey] < 0 || pk[numKey] > 50)) {
+        return `Invalid streak perks field "${numKey}".`;
+      }
+    }
+    if (pk.grantedAt !== undefined && typeof pk.grantedAt !== 'string') return 'Invalid streak perks grantedAt.';
+  }
+
+  if ('nova_streak_shield' in data && data.nova_streak_shield != null) {
+    const sh = data.nova_streak_shield;
+    if (!isPlainObj(sh)) return 'Invalid streak shield object.';
+    for (const numKey of ['freezesUsed', 'freezesRemaining'] as const) {
+      if (sh[numKey] !== undefined && (typeof sh[numKey] !== 'number' || !Number.isFinite(sh[numKey]) || sh[numKey] < 0 || sh[numKey] > 100)) {
+        return `Invalid streak shield field "${numKey}".`;
+      }
+    }
+    if (sh.protectedDays !== undefined && (!Array.isArray(sh.protectedDays) || sh.protectedDays.length > 100
+      || sh.protectedDays.some((d: unknown) => typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)))) {
+      return 'Invalid streak shield protectedDays list.';
+    }
+    for (const dayKey of ['lastFreezeDay', 'lastReplenishDay'] as const) {
+      if (sh[dayKey] !== undefined && (typeof sh[dayKey] !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(sh[dayKey]))) {
+        return `Invalid streak shield field "${dayKey}".`;
+      }
     }
   }
 
@@ -1175,6 +1215,9 @@ export interface BackupQuantitative {
   likedCount?: number;
   discoveredSections?: number;
   repairTokens?: number;
+  streakFreezes?: number;
+  streakFreezeBonus?: number;
+  repairTokenCap?: number;
   learnedOpens?: number;
   ytPlaylists?: number;
   mediaTracks?: number;
@@ -1233,7 +1276,16 @@ export function collectQuantitative(
   const explorationObj = isPlainObj(data.nova_exploration) ? data.nova_exploration : {};
   const discoveredSections = isPlainObj(explorationObj.discovered) ? Object.keys(explorationObj.discovered).length : 0;
   const guardObj = isPlainObj(data.nova_streak_guard) ? data.nova_streak_guard : {};
-  const repairTokens = Math.max(0, Math.min(2, Number(guardObj.repairTokens) || 0));
+  const perksObj = isPlainObj(data.nova_purpose_perks) ? data.nova_purpose_perks : {};
+  const freezeBonus = Math.max(0, Math.min(50, Number(perksObj.freezesBonus) || 0));
+  const repairBonus = Math.max(0, Math.min(50, Number(perksObj.repairBonus) || 0));
+  const repairTokenCap = 2 + repairBonus;
+  const repairTokens = Math.max(0, Math.min(repairTokenCap, Number(guardObj.repairTokens) || 0));
+  const shieldObj = isPlainObj(data.nova_streak_shield) ? data.nova_streak_shield : {};
+  const freezeMax = 3 + freezeBonus;
+  const streakFreezes = Number.isFinite(Number(shieldObj.freezesRemaining))
+    ? Math.max(0, Math.min(freezeMax, Number(shieldObj.freezesRemaining)))
+    : freezeMax;
   const signalsObj = isPlainObj(data.nova_activity_signals) ? data.nova_activity_signals : {};
   const learnedOpens = Array.isArray(signalsObj.opens) ? signalsObj.opens.length : 0;
   const freqObj = isPlainObj(data.nova_freq) ? data.nova_freq : {};
@@ -1285,6 +1337,9 @@ export function collectQuantitative(
     likedCount,
     discoveredSections,
     repairTokens,
+    streakFreezes,
+    streakFreezeBonus: freezeBonus,
+    repairTokenCap,
     learnedOpens,
     ytPlaylists: arrLen('nova_yt_playlists'),
     mediaTracks: arrLen('nova_media_meta'),
@@ -2128,6 +2183,7 @@ export interface NovaSettings {
   showPlayerInStudy: boolean; // show mini player controls while in Study mode
   customModes?: Partial<Record<ContentMode, string[]>>; // per-mode custom module collections
   customHomePinned?: string[]; // user-selected quick tiles on Home
+  features?: string[]; // user-selected feature packs (see featureUnlock.ts), level-gated
   purposeLock?: DedicatedPurposeId | null; // dedicated single-purpose mode unlocked via vault code
   purposeStash?: PurposeStash | null;      // preserved history from stopped modules when dedicated mode is active
   experimental?: Partial<ExperimentalPrefs>;

@@ -14,7 +14,8 @@ import { flushPendingIdbWrites, initIdbDatasetLayer, requestPersistentStorage } 
 import { hydrateReminderEngine } from '@/lib/reminders';
 import { checkExamLifecycleAlerts } from '@/lib/examModes';
 import { bootLiveEarth, bootWorldDesk } from '@/lib/online';
-import { hideNativeSplash, registerNativeBackButtonBridge, registerNativeLifecycleBridge, setKeepAwakeNative, setPrivacyScreenNative, syncNativeSystemBars } from '@/lib/androidBridge';
+import { hideNativeSplash, registerNativeBackButtonBridge, registerNativeLifecycleBridge, setKeepAwakeNative, setPrivacyScreenNative, syncNativeSystemBars, confirmNativeOtaBoot } from '@/lib/androidBridge';
+import { CURRENT_WEB_RELEASE_VERSION } from '@/lib/updater';
 import { markModuleVisit, recordModuleSeconds } from '@/lib/usageTracker';
 import { getSectionFirstSeenMap, markSectionSeen, noteModuleVisitForBrain, recordAppOpen, recordBatterySample, recordSessionEnd } from '@/lib/activityBrain';
 import { trackModuleInterest } from '@/lib/interestEngine';
@@ -493,6 +494,7 @@ export default function App() {
   }, [startupSplash]);
   useEffect(() => {
     hideNativeSplash();
+    confirmNativeOtaBoot(CURRENT_WEB_RELEASE_VERSION);
   }, []);
   useEffect(() => {
     const sync = () => setSettingsState(getSettings());

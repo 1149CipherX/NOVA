@@ -24,7 +24,7 @@ export function getAppTitle(): string {
 
 /**
  * Replaces every standalone "NOVA" brand mention with the editable app name.
- * User-authored text, identifiers (`SamiNova1149`, `nova_*` keys), URLs and
+ * User-authored text, identifiers (the hidden vault trigger, `nova_*` keys), URLs and
  * mixed-case names like "Nova" are left untouched because only the uppercase
  * word token "NOVA" is substituted.
  */

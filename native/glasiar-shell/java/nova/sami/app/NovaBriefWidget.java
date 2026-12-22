@@ -42,6 +42,9 @@ import java.util.Locale;
  *  - NovaStudyStreakWidgetProvider    : focused 2x2 study-streak card
  *  - NovaExamWidgetProvider           : focused 2x2 exam-countdown card
  *  - NovaPlanWidgetProvider           : focused 4x2 today's-plan card
+ *  - NovaMediaWidgetProvider          : focused 4x2 media-player card
+ *  - NovaToolsWidgetProvider          : focused 4x2 offline-tools card
+ *  - NovaMotivationWidgetProvider     : focused 4x2 daily-motivation card
  */
 public final class NovaBriefWidget {
     static final String PREFS_NAME = "nova_brief_widget";
@@ -54,6 +57,9 @@ public final class NovaBriefWidget {
     static final String LAYOUT_STREAK = "nova_streak_widget";
     static final String LAYOUT_EXAM = "nova_exam_widget";
     static final String LAYOUT_PLAN = "nova_plan_widget";
+    static final String LAYOUT_MEDIA = "nova_media_widget";
+    static final String LAYOUT_TOOLS = "nova_tools_widget";
+    static final String LAYOUT_MOTIVATION = "nova_motivation_widget";
 
     private static final String K_CITY = "city";
     private static final String K_TEMP = "temp";
@@ -70,6 +76,24 @@ public final class NovaBriefWidget {
     private static final String K_TASKS_TOTAL = "tasks_total";
     private static final String K_TASKS_DONE = "tasks_done";
     private static final String K_PLAN_LINES = "plan_lines";
+    private static final String K_FREEZES_REMAINING = "freezes_remaining";
+    private static final String K_FREEZES_MAX = "freezes_max";
+    private static final String K_STREAK_DEADLINE_AT = "streak_deadline_at";
+    private static final String K_STREAK_XP_TODAY = "streak_xp_today";
+    private static final String K_MEDIA_TITLE = "media_title";
+    private static final String K_MEDIA_SUBTITLE = "media_subtitle";
+    private static final String K_MEDIA_STATE = "media_state";
+    private static final String K_MEDIA_PROGRESS = "media_progress";
+    private static final String K_MEDIA_META = "media_meta";
+    private static final String K_TOOLS_PYTHON_DONE = "tools_python_done";
+    private static final String K_TOOLS_PYTHON_TOTAL = "tools_python_total";
+    private static final String K_TOOLS_TYPING_WPM = "tools_typing_wpm";
+    private static final String K_TOOLS_TYPING_ACCURACY = "tools_typing_accuracy";
+    private static final String K_TOOLS_NOTES_COUNT = "tools_notes_count";
+    private static final String K_TOOLS_PINNED_COUNT = "tools_pinned_count";
+    private static final String K_MOTIVATION_QUOTE = "motivation_quote";
+    private static final String K_MOTIVATION_BY = "motivation_by";
+    private static final String K_MOTIVATION_META = "motivation_meta";
     private static final String K_UPDATED_AT = "updated_at";
 
     private static final int OPEN_REQUEST_CODE = 1011;
@@ -78,6 +102,9 @@ public final class NovaBriefWidget {
     private static final int OPEN_REQUEST_CODE_REVIEW = 1014;
     private static final int OPEN_REQUEST_CODE_EXAM = 1015;
     private static final int OPEN_REQUEST_CODE_PLAN = 1016;
+    private static final int OPEN_REQUEST_CODE_MEDIA = 1017;
+    private static final int OPEN_REQUEST_CODE_TOOLS = 1018;
+    private static final int OPEN_REQUEST_CODE_MOTIVATION = 1019;
     private static final int TILE_LABEL_MAX = 24;
     private static final int TILE_CITY_MAX = 12;
     private static final int TILE_SUBTITLE_MAX = 64;
@@ -101,6 +128,24 @@ public final class NovaBriefWidget {
         int tasksTotal = 0;
         int tasksDone = 0;
         List<String> planLines = new ArrayList<String>();
+        int freezesRemaining = 0;
+        int freezesMax = 3;
+        long streakDeadlineAt = 0L;
+        int streakXpToday = 0;
+        String mediaTitle = "";
+        String mediaSubtitle = "";
+        String mediaState = "";
+        String mediaProgress = "";
+        String mediaMeta = "";
+        int toolsPythonDone = 0;
+        int toolsPythonTotal = 0;
+        int toolsTypingWpm = 0;
+        int toolsTypingAccuracy = 0;
+        int toolsNotesCount = 0;
+        int toolsPinnedCount = 0;
+        String motivationQuote = "";
+        String motivationBy = "";
+        String motivationMeta = "";
         long updatedAt = 0L;
 
         boolean hasWeather() {
@@ -131,6 +176,24 @@ public final class NovaBriefWidget {
             s.tasksTotal = prefs.getInt(K_TASKS_TOTAL, 0);
             s.tasksDone = prefs.getInt(K_TASKS_DONE, 0);
             s.planLines = splitLines(prefs.getString(K_PLAN_LINES, ""), 3);
+            s.freezesRemaining = prefs.getInt(K_FREEZES_REMAINING, 0);
+            s.freezesMax = prefs.getInt(K_FREEZES_MAX, 3);
+            s.streakDeadlineAt = prefs.getLong(K_STREAK_DEADLINE_AT, 0L);
+            s.streakXpToday = prefs.getInt(K_STREAK_XP_TODAY, 0);
+            s.mediaTitle = prefs.getString(K_MEDIA_TITLE, "");
+            s.mediaSubtitle = prefs.getString(K_MEDIA_SUBTITLE, "");
+            s.mediaState = prefs.getString(K_MEDIA_STATE, "");
+            s.mediaProgress = prefs.getString(K_MEDIA_PROGRESS, "");
+            s.mediaMeta = prefs.getString(K_MEDIA_META, "");
+            s.toolsPythonDone = prefs.getInt(K_TOOLS_PYTHON_DONE, 0);
+            s.toolsPythonTotal = prefs.getInt(K_TOOLS_PYTHON_TOTAL, 0);
+            s.toolsTypingWpm = prefs.getInt(K_TOOLS_TYPING_WPM, 0);
+            s.toolsTypingAccuracy = prefs.getInt(K_TOOLS_TYPING_ACCURACY, 0);
+            s.toolsNotesCount = prefs.getInt(K_TOOLS_NOTES_COUNT, 0);
+            s.toolsPinnedCount = prefs.getInt(K_TOOLS_PINNED_COUNT, 0);
+            s.motivationQuote = prefs.getString(K_MOTIVATION_QUOTE, "");
+            s.motivationBy = prefs.getString(K_MOTIVATION_BY, "");
+            s.motivationMeta = prefs.getString(K_MOTIVATION_META, "");
             s.updatedAt = prefs.getLong(K_UPDATED_AT, 0L);
         } catch (Throwable ignored) { /* treat as empty snapshot */ }
         return s;
@@ -174,6 +237,25 @@ public final class NovaBriefWidget {
                     if (line.length() > 0) planLines.add(line);
                 }
             }
+            int freezesMax = clampInt(o.optInt("freezesMax", 3), 1, 50);
+            int freezesRemaining = clampInt(o.optInt("freezesRemaining", 0), 0, freezesMax);
+            long streakDeadlineAt = o.optLong("streakDeadlineAt", 0L);
+            if (streakDeadlineAt < 0L) streakDeadlineAt = 0L;
+            int streakXpToday = clampInt(o.optInt("streakXpToday", 0), 0, 5000);
+            String mediaTitle = clean(o.optString("mediaTitle", ""), 96);
+            String mediaSubtitle = clean(o.optString("mediaSubtitle", ""), 96);
+            String mediaState = clean(o.optString("mediaState", ""), 24);
+            String mediaProgress = clean(o.optString("mediaProgress", ""), 48);
+            String mediaMeta = clean(o.optString("mediaMeta", ""), 96);
+            int toolsPythonDone = clampInt(o.optInt("toolsPythonDone", 0), 0, 999);
+            int toolsPythonTotal = clampInt(o.optInt("toolsPythonTotal", 0), 0, 999);
+            int toolsTypingWpm = clampInt(o.optInt("toolsTypingWpm", 0), 0, 400);
+            int toolsTypingAccuracy = clampInt(o.optInt("toolsTypingAccuracy", 0), 0, 100);
+            int toolsNotesCount = clampInt(o.optInt("toolsNotesCount", 0), 0, 9999);
+            int toolsPinnedCount = clampInt(o.optInt("toolsPinnedCount", 0), 0, 9999);
+            String motivationQuote = clean(o.optString("motivationQuote", ""), 320);
+            String motivationBy = clean(o.optString("motivationBy", ""), 64);
+            String motivationMeta = clean(o.optString("motivationMeta", ""), 96);
             long updatedAt = o.optLong("updatedAt", 0L);
             if (updatedAt <= 0L) updatedAt = System.currentTimeMillis();
 
@@ -194,6 +276,24 @@ public final class NovaBriefWidget {
                 .putInt(K_TASKS_TOTAL, tasksTotal)
                 .putInt(K_TASKS_DONE, tasksDone)
                 .putString(K_PLAN_LINES, join(planLines, "\n"))
+                .putInt(K_FREEZES_REMAINING, freezesRemaining)
+                .putInt(K_FREEZES_MAX, freezesMax)
+                .putLong(K_STREAK_DEADLINE_AT, streakDeadlineAt)
+                .putInt(K_STREAK_XP_TODAY, streakXpToday)
+                .putString(K_MEDIA_TITLE, mediaTitle)
+                .putString(K_MEDIA_SUBTITLE, mediaSubtitle)
+                .putString(K_MEDIA_STATE, mediaState)
+                .putString(K_MEDIA_PROGRESS, mediaProgress)
+                .putString(K_MEDIA_META, mediaMeta)
+                .putInt(K_TOOLS_PYTHON_DONE, toolsPythonDone)
+                .putInt(K_TOOLS_PYTHON_TOTAL, toolsPythonTotal)
+                .putInt(K_TOOLS_TYPING_WPM, toolsTypingWpm)
+                .putInt(K_TOOLS_TYPING_ACCURACY, toolsTypingAccuracy)
+                .putInt(K_TOOLS_NOTES_COUNT, toolsNotesCount)
+                .putInt(K_TOOLS_PINNED_COUNT, toolsPinnedCount)
+                .putString(K_MOTIVATION_QUOTE, motivationQuote)
+                .putString(K_MOTIVATION_BY, motivationBy)
+                .putString(K_MOTIVATION_META, motivationMeta)
                 .putLong(K_UPDATED_AT, updatedAt)
                 .apply();
         } catch (Throwable ignored) {
@@ -218,6 +318,9 @@ public final class NovaBriefWidget {
                 refreshProvider(app, manager, NovaStudyStreakWidgetProvider.class, LAYOUT_STREAK);
                 refreshProvider(app, manager, NovaExamWidgetProvider.class, LAYOUT_EXAM);
                 refreshProvider(app, manager, NovaPlanWidgetProvider.class, LAYOUT_PLAN);
+                refreshProvider(app, manager, NovaMediaWidgetProvider.class, LAYOUT_MEDIA);
+                refreshProvider(app, manager, NovaToolsWidgetProvider.class, LAYOUT_TOOLS);
+                refreshProvider(app, manager, NovaMotivationWidgetProvider.class, LAYOUT_MOTIVATION);
             }
         } catch (Throwable ignored) { /* widget host unavailable */ }
         try { NovaBriefTileService.requestRefresh(app); } catch (Throwable ignored) {}
@@ -258,6 +361,9 @@ public final class NovaBriefWidget {
             if (LAYOUT_STREAK.equals(layoutName)) return buildStreak(context);
             if (LAYOUT_EXAM.equals(layoutName)) return buildExam(context);
             if (LAYOUT_PLAN.equals(layoutName)) return buildPlan(context);
+            if (LAYOUT_MEDIA.equals(layoutName)) return buildMedia(context);
+            if (LAYOUT_TOOLS.equals(layoutName)) return buildTools(context);
+            if (LAYOUT_MOTIVATION.equals(layoutName)) return buildMotivation(context);
         } catch (Throwable ignored) { /* host/context unavailable */ }
         return null;
     }
@@ -358,15 +464,51 @@ public final class NovaBriefWidget {
         String streak = s.streak > 0
             ? "\uD83D\uDD25 " + s.streak + (s.streak == 1 ? " day" : " days")
             : "0 days";
-        String caption = s.streak > 0
-            ? "Keep it going today"
-            : "Open NOVA to start your streak";
+        String caption;
+        if (s.streak <= 0) {
+            caption = "Earn XP today to start your streak";
+        } else if (s.streakXpToday > 0) {
+            caption = "Today's XP earned \u2014 streak is safe";
+        } else {
+            caption = "Earn XP today to extend your streak";
+        }
+        String timer = streakTimer(s, System.currentTimeMillis());
+        String freezes = s.freezesMax > 0
+            ? "\u2744 " + s.freezesRemaining + "/" + s.freezesMax + " freezes \u00B7 Tap to open Review"
+            : "Tap to open Review";
         setText(views, context, "nova_streak_widget_streak", streak);
         setText(views, context, "nova_streak_widget_caption", caption);
-        setText(views, context, "nova_streak_widget_meta", metaLine(context, s));
+        setText(views, context, "nova_streak_widget_timer", timer);
+        setText(views, context, "nova_streak_widget_meta", freezes);
         bindOpen(views, context, "nova_streak_widget_root", "review", "",
-            "Study streak. " + streak + ". " + caption + ". Tap to open Review.");
+            "Study streak. " + streak + ". " + caption + ". " + timer + ". " + freezes + ".");
         return views;
+    }
+
+    /** Counts down the remaining local-day window in which today's XP extends the streak. */
+    private static String streakTimer(Snapshot s, long nowMs) {
+        if (s.streak <= 0) return "Earn XP today to start Day 1";
+        if (s.streakXpToday > 0) {
+            if (s.streakDeadlineAt > nowMs) {
+                return "Logged \u00B7 resets in " + formatRemaining(s.streakDeadlineAt - nowMs);
+            }
+            return "Today's session complete \u00B7 streak safe";
+        }
+        if (s.streakDeadlineAt > nowMs) {
+            return "\u23F3 " + formatRemaining(s.streakDeadlineAt - nowMs) + " left to keep streak";
+        }
+        return "\u23F3 Log XP today to protect your streak";
+    }
+
+    private static String formatRemaining(long ms) {
+        if (ms <= 0L) return "";
+        long totalMinutes = Math.max(1L, (ms + 59999L) / 60000L);
+        long hours = totalMinutes / 60L;
+        long minutes = totalMinutes % 60L;
+        if (hours > 0L) {
+            return hours + "h " + (minutes < 10L ? "0" : "") + minutes + "m";
+        }
+        return minutes + "m";
     }
 
     private static RemoteViews buildExam(Context context) {
@@ -426,6 +568,88 @@ public final class NovaBriefWidget {
         setText(views, context, "nova_plan_widget_meta", "Tap to open Planner");
         bindOpen(views, context, "nova_plan_widget_root", "planner", "",
             "Today's plan. " + progress + ". Tap to open Planner.");
+        return views;
+    }
+
+    private static RemoteViews buildMedia(Context context) {
+        RemoteViews views = create(context, LAYOUT_MEDIA);
+        if (views == null) return null;
+        Snapshot s = load(context);
+
+        boolean hasTrack = s.mediaTitle.length() > 0;
+        String state = s.mediaState.length() > 0 ? s.mediaState : "Ready";
+        String track = hasTrack ? s.mediaTitle : "Nothing playing yet";
+        String subtitle = hasTrack
+            ? (s.mediaSubtitle.length() > 0 ? s.mediaSubtitle : "Media Player")
+            : "Open Media Player to add songs or movies";
+        String progress;
+        if (hasTrack && s.mediaProgress.length() > 0) {
+            progress = s.mediaProgress;
+        } else if (hasTrack) {
+            progress = "Tap to open Media Player";
+        } else {
+            progress = "\u2014";
+        }
+        String meta = s.mediaMeta.length() > 0 ? s.mediaMeta : "Tap to open Media Player";
+        setText(views, context, "nova_media_widget_state", state);
+        setText(views, context, "nova_media_widget_track", track);
+        setText(views, context, "nova_media_widget_subtitle", subtitle);
+        setText(views, context, "nova_media_widget_progress", progress);
+        setText(views, context, "nova_media_widget_meta", meta);
+        bindOpen(views, context, "nova_media_widget_root", "media", "",
+            "Media player. " + track + ". " + state + ". Tap to open Media Player.");
+        return views;
+    }
+
+    private static RemoteViews buildTools(Context context) {
+        RemoteViews views = create(context, LAYOUT_TOOLS);
+        if (views == null) return null;
+        Snapshot s = load(context);
+
+        String python;
+        if (s.toolsPythonTotal > 0) {
+            python = "\uD83D\uDC0D Python \u00B7 " + s.toolsPythonDone + "/" + s.toolsPythonTotal + " exercises done";
+        } else {
+            python = "\uD83D\uDC0D Python \u00B7 tap to practise";
+        }
+        String typing;
+        if (s.toolsTypingWpm > 0) {
+            typing = "\u2328 Typing best \u00B7 " + s.toolsTypingWpm + " WPM"
+                + (s.toolsTypingAccuracy > 0 ? " \u00B7 " + s.toolsTypingAccuracy + "%" : "");
+        } else {
+            typing = "\u2328 Typing \u00B7 no session yet";
+        }
+        String notes;
+        if (s.toolsNotesCount > 0) {
+            notes = "\uD83D\uDCDD " + s.toolsNotesCount + (s.toolsNotesCount == 1 ? " sticky note" : " sticky notes")
+                + (s.toolsPinnedCount > 0 ? " \u00B7 " + s.toolsPinnedCount + " pinned" : "");
+        } else {
+            notes = "\uD83D\uDCDD Sticky notes \u00B7 none saved yet";
+        }
+        setText(views, context, "nova_tools_widget_python", python);
+        setText(views, context, "nova_tools_widget_typing", typing);
+        setText(views, context, "nova_tools_widget_notes", notes);
+        setText(views, context, "nova_tools_widget_meta", "Tap to open Toolbox");
+        bindOpen(views, context, "nova_tools_widget_root", "toolbox", "",
+            "Tools summary. " + python + ". " + typing + ". " + notes + ". Tap to open Toolbox.");
+        return views;
+    }
+
+    private static RemoteViews buildMotivation(Context context) {
+        RemoteViews views = create(context, LAYOUT_MOTIVATION);
+        if (views == null) return null;
+        Snapshot s = load(context);
+
+        String quote = s.motivationQuote.length() > 0
+            ? "\u201C" + s.motivationQuote + "\u201D"
+            : "Open NOVA for today's motivational quote.";
+        String by = s.motivationBy.length() > 0 ? "\u2014 " + s.motivationBy : "Facts & Quotes";
+        String meta = s.motivationMeta.length() > 0 ? s.motivationMeta : "Tap to open Facts & Quotes";
+        setText(views, context, "nova_motivation_widget_quote", quote);
+        setText(views, context, "nova_motivation_widget_by", by);
+        setText(views, context, "nova_motivation_widget_meta", meta);
+        bindOpen(views, context, "nova_motivation_widget_root", "inspire", "quotes",
+            "Daily motivation. " + quote + " " + by + ". Tap to open Facts & Quotes.");
         return views;
     }
 
@@ -577,6 +801,9 @@ public final class NovaBriefWidget {
         if ("review".equals(m)) return OPEN_REQUEST_CODE_REVIEW;
         if ("examprep".equals(m)) return OPEN_REQUEST_CODE_EXAM;
         if ("planner".equals(m)) return OPEN_REQUEST_CODE_PLAN;
+        if ("media".equals(m)) return OPEN_REQUEST_CODE_MEDIA;
+        if ("toolbox".equals(m)) return OPEN_REQUEST_CODE_TOOLS;
+        if ("inspire".equals(m) && "quotes".equals(t)) return OPEN_REQUEST_CODE_MOTIVATION;
         return OPEN_REQUEST_CODE;
     }
 

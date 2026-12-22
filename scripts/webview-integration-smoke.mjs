@@ -100,8 +100,16 @@ try {
 
   // Verify Introduction Slides + Create-or-Import Backup Setup choice
   await page.locator('[data-testid="onboarding-intro-slides"]').waitFor({ timeout: 3000 });
+  const introSlides = page.locator('[data-testid="onboarding-intro-slides"]');
+  assert.ok(/Meet NOVA/i.test(await introSlides.innerText()), 'Onboarding should open on the intro slide');
   await page.getByRole('button', { name: 'Next intro slide' }).click();
-  await page.getByText(/25 live expressions/i).waitFor({ timeout: 3000 });
+  await page.getByText(/Earning XP Extends Your Streak/i).waitFor({ timeout: 3000 });
+  const introStreakText = await introSlides.innerText();
+  assert.ok(/Streak Freezes/i.test(introStreakText) && /Repair Tokens/i.test(introStreakText), 'Streak intro slide should explain freezes and Repair Tokens');
+  await page.getByRole('button', { name: 'Next intro slide' }).click();
+  await page.getByText(/Reminders, Widgets & Daily Rhythm/i).waitFor({ timeout: 3000 });
+  const introWidgetText = await introSlides.innerText();
+  assert.ok(/Media Player/i.test(introWidgetText) && /Motivation/i.test(introWidgetText), 'Widgets intro slide should list Media Player, Tools and Motivation widgets');
   await page.getByRole('button', { name: /Have one\? Import/i }).click();
   await page.locator('[data-testid="onboarding-import-panel"]').waitFor({ timeout: 3000 });
   await page.getByRole('button', { name: /Create Profile/i }).click();
@@ -116,6 +124,17 @@ try {
   await allocator.getByRole('button', { name: /Chess/i }).first().click();
   await page.getByRole('button', { name: /Next: Theme/i }).click();
   await page.getByText(/See quotes, facts & alerts by your interests\?/i).waitFor({ timeout: 3000 });
+  const onboardingPicker = page.locator('[data-testid="onboarding-feature-picker"]');
+  await onboardingPicker.waitFor({ timeout: 3000 });
+  const linguaToggle = onboardingPicker.locator('[data-testid="feature-toggle-lingua"]');
+  assert.equal(await linguaToggle.getAttribute('aria-pressed'), 'true', 'Lingua should be selected by default at Level 1');
+  assert.equal(await onboardingPicker.locator('[data-testid="feature-toggle-media"]').getAttribute('aria-disabled'), 'true', 'Level-locked features should be disabled in onboarding');
+  await linguaToggle.click();
+  await page.waitForTimeout(120);
+  assert.equal(await linguaToggle.getAttribute('aria-pressed'), 'false', 'Lingua feature toggle should turn off');
+  await linguaToggle.click();
+  await page.waitForTimeout(120);
+  assert.equal(await linguaToggle.getAttribute('aria-pressed'), 'true', 'Lingua feature toggle should turn back on');
   await page.getByRole('button', { name: /Physics & Space/i }).click();
   await page.getByRole('button', { name: /Save & Start/i }).click();
   await page.waitForTimeout(200);
@@ -126,6 +145,23 @@ try {
   const afterReload = await page.evaluate(() => document.body.innerText);
   assert.ok(/Sami Khan/.test(afterReload) && !/New to NOVA · Step/i.test(afterReload), 'Onboarding profile or completion flag did not persist across reload');
   assert.ok(/Home Spotlight/i.test(afterReload) && /Quotes of the day/i.test(afterReload) && /Facts of the day/i.test(afterReload) && /3 Terms of the day/i.test(afterReload), 'Home-only Quotes/Facts/Terms 3-pack missing');
+
+  // Retention prompts + Home feature studio (XP extends streak, widgets, notifications, level unlocks)
+  await page.locator('[data-testid="retention-prompts"]').waitFor({ timeout: 5000 });
+  const retentionText = await page.locator('[data-testid="retention-prompts"]').innerText();
+  assert.ok(/Earning any XP today extends your streak/i.test(retentionText), 'Retention prompts should explain that earning XP extends the streak');
+  assert.ok(/Enable notifications/i.test(retentionText) && /How to add widgets/i.test(retentionText) && /Protect your streak/i.test(retentionText) && /Use NOVA daily/i.test(retentionText), 'Retention prompts missing notifications/widgets/regular-use/protect-streak cards');
+  await page.getByRole('button', { name: /How to add widgets/i }).click();
+  await page.locator('[data-testid="widget-guide-panel"]').waitFor({ timeout: 3000 });
+  const widgetGuideText = await page.locator('[data-testid="widget-guide-panel"]').innerText();
+  assert.ok(/11 widgets/i.test(widgetGuideText) && /Quick Settings tile/i.test(widgetGuideText) && /Media Player/i.test(widgetGuideText) && /Tools/i.test(widgetGuideText) && /Daily Motivation/i.test(widgetGuideText), 'Widget guide should list all 11 widgets and the Quick Settings tile');
+  await page.getByRole('button', { name: /Hide widget guide/i }).click();
+  const featureStudio = page.locator('[data-testid="home-feature-studio"]');
+  await featureStudio.waitFor({ timeout: 5000 });
+  assert.equal(await featureStudio.locator('[data-testid="feature-toggle-lingua"]').getAttribute('aria-pressed'), 'true', 'Lingua selection should persist after onboarding');
+  assert.ok(/Next unlock/i.test(await featureStudio.locator('[data-testid="next-feature-unlock"]').innerText()), 'Feature studio should show the next level unlock');
+  await featureStudio.locator('[data-testid="feature-toggle-media"]').click({ force: true });
+  await page.getByText(/Unlocks at Level 2/i).first().waitFor({ timeout: 3000 });
 
   // 2. Query-string deep-link + Study Visuals + Broken deep-link recovery + Hardware Back event
   await page.goto('http://127.0.0.1:4599/?mod=subjects&t=physics');
@@ -1663,6 +1699,67 @@ try {
   assert.equal(featureNativeCalls.speakText[0][1], 'ar-SA', 'Native TTS call must pass the language speechLang tag');
   assert.ok(featureNativeCalls.speakText[0][0].trim().length > 0, 'Native TTS call must pass a phrase to speak');
   assert.ok(featureNativeCalls.stopSpeaking >= 1, 'Native TTS must stop any prior utterance before speaking');
+
+  // Settings -> About: GitHub info/projects/support links & Remote Self-Updater (Web OTA + APK)
+  await page.evaluate(() => { location.hash = 'settings/about'; });
+  await page.getByText('Remote Updates · Web OTA & APK').first().waitFor({ timeout: 5000 });
+  await page.getByText('PC Connect').first().waitFor({ timeout: 4000 });
+  await page.getByText('Mini Projects').first().waitFor({ timeout: 4000 });
+  await page.getByText('NOVA Wiki & Guides').first().waitFor({ timeout: 4000 });
+
+  await page.getByRole('button', { name: 'Edit URL' }).click();
+  await page.getByRole('textbox', { name: 'Custom Buy Me a Coffee or Support URL' }).fill('https://buymeacoffee.com/1149cipherx');
+  await page.getByRole('button', { name: 'Save Support URL' }).click();
+  await page.waitForTimeout(150);
+  assert.equal(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('nova_support_url') || 'null')),
+    'https://buymeacoffee.com/1149cipherx',
+    'Custom Buy Me a Coffee URL did not persist',
+  );
+  await page.getByRole('button', { name: 'Edit URL' }).click();
+  await page.getByRole('button', { name: 'Use Default Profile' }).click();
+  await page.waitForTimeout(150);
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem('nova_support_url')),
+    null,
+    'Reset support URL should clear custom override',
+  );
+
+  await page.route('https://api.github.com/repos/1149CipherX/NOVA/releases*', async route => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        {
+          tag_name: 'v11.50.1099-glasiar',
+          name: 'NOVA 11.50.1099 Glasiar',
+          draft: false,
+          published_at: '2026-12-23T00:00:00Z',
+          html_url: 'https://github.com/1149CipherX/NOVA/releases/tag/v11.50.1099-glasiar',
+          body: 'Remote self-update verification release.',
+          assets: [
+            {
+              name: 'NOVA_11.50.1099_Glasiar.apk',
+              browser_download_url: 'https://github.com/1149CipherX/NOVA/releases/download/v11.50.1099-glasiar/NOVA_11.50.1099_Glasiar.apk',
+              size: 7300000,
+              digest: 'sha256:' + 'c'.repeat(64),
+            },
+            {
+              name: 'nova-ota-index.html',
+              browser_download_url: 'https://github.com/1149CipherX/NOVA/releases/download/v11.50.1099-glasiar/nova-ota-index.html',
+              size: 9300000,
+              digest: 'sha256:' + 'd'.repeat(64),
+            },
+          ],
+        },
+      ]),
+    });
+  });
+  await page.getByRole('button', { name: 'Check for Updates' }).click();
+  await page.getByText('Latest GitHub Release: v11.50.1099-glasiar').waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: /Instant Web Update \(OTA\)/i }).waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: /Download APK/i }).waitFor({ timeout: 3000 });
+  await page.unroute('https://api.github.com/repos/1149CipherX/NOVA/releases*');
 
   assert.equal(errors.length, 0, `WebView runtime errors detected:\n${errors.join('\n')}`);
   console.log(`WebView integration sweep passed (headless Chromium boot=${bootMs}ms${heapMb != null ? `, heap=${heapMb}MB` : ''}): onboarding, Home spotlight, query/broken deeplinks, swipe left/right & slide transitions, hardware back, IDB persistence/checkpoint, PBKDF2 AppLock + persistent cooldown, Block Smash drag-drop/Runner/2048, Exam Season Modes & Web Search, KaTeX math rendering & YT audio-only playlists, notification media controls, .ics alarms, editable Nova app name, 16-emotion launcher rotation & downloadable system TTS voices verified.`);

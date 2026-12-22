@@ -1436,7 +1436,7 @@
     .end annotation
 
     .line 60
-    const-string v0, "11.50.998-glasiar-native-fix"
+    const-string v0, "11.50.1015-glasiar-native"
 
     return-object v0
 .end method
@@ -1884,6 +1884,148 @@
     iget-object v0, p0, Lnova/sami/app/NovaExtraBridge;->activity:Lnova/sami/app/MainActivity;
 
     invoke-static {v0, p1}, Lnova/sami/app/NovaBriefWidget;->updateSnapshot(Landroid/content/Context;Ljava/lang/String;)V
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    return-void
+
+    :catchall_0
+    move-exception v0
+
+    return-void
+.end method
+
+.method public getUpdateInfo()Ljava/lang/String;
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    :try_start_0
+    iget-object v0, p0, Lnova/sami/app/NovaExtraBridge;->activity:Lnova/sami/app/MainActivity;
+
+    invoke-static {v0}, Lnova/sami/app/NovaUpdateHelper;->getUpdateInfoJson(Landroid/content/Context;)Ljava/lang/String;
+
+    move-result-object v0
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    return-object v0
+
+    :catchall_0
+    move-exception v0
+
+    const-string v0, "{\"ok\":false}"
+
+    return-object v0
+.end method
+
+.method public requestInstallPermission()V
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    :try_start_0
+    iget-object v0, p0, Lnova/sami/app/NovaExtraBridge;->activity:Lnova/sami/app/MainActivity;
+
+    invoke-static {v0}, Lnova/sami/app/NovaUpdateHelper;->requestInstallPermission(Landroid/app/Activity;)V
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    return-void
+
+    :catchall_0
+    move-exception v0
+
+    return-void
+.end method
+
+.method public startSelfUpdate(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;
+    .locals 6
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    :try_start_0
+    iget-object v0, p0, Lnova/sami/app/NovaExtraBridge;->activity:Lnova/sami/app/MainActivity;
+
+    move-object v1, p1
+
+    move-object v2, p2
+
+    move-object v3, p3
+
+    move-object v4, p4
+
+    move v5, p5
+
+    invoke-static/range {v0 .. v5}, Lnova/sami/app/NovaUpdateHelper;->startSelfUpdate(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;
+
+    move-result-object v0
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    return-object v0
+
+    :catchall_0
+    move-exception v0
+
+    const-string v0, "{\"ok\":false,\"message\":\"Native update bridge error.\"}"
+
+    return-object v0
+.end method
+
+.method public installStagedApk()Ljava/lang/String;
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    :try_start_0
+    iget-object v0, p0, Lnova/sami/app/NovaExtraBridge;->activity:Lnova/sami/app/MainActivity;
+
+    invoke-static {v0}, Lnova/sami/app/NovaUpdateHelper;->installStagedApk(Landroid/app/Activity;)Ljava/lang/String;
+
+    move-result-object v0
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    return-object v0
+
+    :catchall_0
+    move-exception v0
+
+    const-string v0, "{\"ok\":false,\"message\":\"Installer bridge error.\"}"
+
+    return-object v0
+.end method
+
+.method public clearStagedOta()V
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    :try_start_0
+    iget-object v0, p0, Lnova/sami/app/NovaExtraBridge;->activity:Lnova/sami/app/MainActivity;
+
+    invoke-static {v0}, Lnova/sami/app/NovaUpdateHelper;->clearStagedOta(Landroid/content/Context;)V
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    return-void
+
+    :catchall_0
+    move-exception v0
+
+    return-void
+.end method
+
+.method public confirmOtaBoot(Ljava/lang/String;)V
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    :try_start_0
+    iget-object v0, p0, Lnova/sami/app/NovaExtraBridge;->activity:Lnova/sami/app/MainActivity;
+
+    invoke-static {v0, p1}, Lnova/sami/app/NovaUpdateHelper;->confirmOtaBoot(Landroid/content/Context;Ljava/lang/String;)V
     :try_end_0
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 

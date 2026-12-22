@@ -24,7 +24,8 @@ export type NetProviderId =
   | 'lan-http-probe'
   | 'youtube-oembed'
   | 'duckduckgo'
-  | 'arroxy-api';
+  | 'arroxy-api'
+  | 'github-releases';
 
 export interface NetProviderMeta {
   id: NetProviderId;
@@ -118,6 +119,13 @@ export const NET_PROVIDERS: Record<NetProviderId, NetProviderMeta> = {
     host: 'User-configured extractor or direct media host',
     dataSent: 'Only the pasted URL and format preference when you tap In-App Download.',
     purpose: brandText('Attempts in-app audio/video stream resolution or direct media download into NOVA.'),
+  },
+  'github-releases': {
+    id: 'github-releases',
+    label: 'GitHub Releases & Self-Update Feed',
+    host: 'api.github.com / github.com / objects.githubusercontent.com / release-assets.githubusercontent.com',
+    dataSent: 'Standard HTTPS GET request for public NOVA release metadata and update bundles (no user or device data sent).',
+    purpose: brandText('Checks for newer NOVA releases and downloads user-approved Web OTA or APK updates from 1149CipherX/NOVA.'),
   },
 };
 

@@ -416,11 +416,22 @@ function applyNativeOverlay(tree, overlayDir) {
     const insertAt = lineStart !== -1 ? lineStart + 1 : close;
     const eol = text.includes('\r\n') ? '\r\n' : '\n';
     const declaredNames = new Set(
-      [...text.matchAll(/android:name="(nova\.sami\.app\.[A-Za-z0-9_$]+)"/g)].map(match => match[1]),
+      [...text.matchAll(/android:name="([^"]+)"/g)].map(match => match[1]),
     );
     const sourceXml = fs.readFileSync(componentsFile, 'utf8').replace(/\r\n/g, '\n');
+    const keptPermissions = [];
     const keptBlocks = [];
     let droppedBlocks = 0;
+    for (const match of sourceXml.matchAll(/[ \t]*<uses-permission\b[^>]*\/>/g)) {
+      const permXml = match[0];
+      const name = /android:name="([^"]+)"/.exec(permXml)?.[1];
+      if (name && declaredNames.has(name)) {
+        droppedBlocks += 1;
+        continue;
+      }
+      if (name) declaredNames.add(name);
+      keptPermissions.push(permXml.trimEnd());
+    }
     for (const match of sourceXml.matchAll(/[ \t]*<(receiver|service|activity|provider|activity-alias)\b[\s\S]*?<\/\1>/g)) {
       const blockXml = match[0];
       const name = /android:name="([^"]+)"/.exec(blockXml)?.[1];
@@ -430,14 +441,27 @@ function applyNativeOverlay(tree, overlayDir) {
       }
       keptBlocks.push(blockXml.trimEnd());
     }
+    if (keptPermissions.length) {
+      const appIdx = text.indexOf('<application');
+      if (appIdx === -1) throw new Error('Decoded AndroidManifest.xml has no <application> tag.');
+      const appLineStart = text.lastIndexOf('\n', appIdx);
+      const permInsertAt = appLineStart !== -1 ? appLineStart + 1 : appIdx;
+      const permBlock = keptPermissions.join('\n').replace(/\n/g, eol) + eol;
+      text = text.slice(0, permInsertAt) + permBlock + text.slice(permInsertAt);
+    }
+    const closeAfterPerms = text.lastIndexOf('</application>');
+    const closeLineStart = text.lastIndexOf('\n', closeAfterPerms);
+    const compInsertAt = closeLineStart !== -1 ? closeLineStart + 1 : closeAfterPerms;
     const block = keptBlocks.length
       ? keptBlocks.join('\n').replace(/\n/g, eol) + eol
       : '';
-    if (block) text = text.slice(0, insertAt) + block + text.slice(insertAt);
-    else if (droppedBlocks === 0) throw new Error('manifest-components.xml has no component blocks to insert.');
+    if (block) text = text.slice(0, compInsertAt) + block + text.slice(compInsertAt);
+    else if (droppedBlocks === 0 && keptPermissions.length === 0) {
+      throw new Error('manifest-components.xml has no component blocks to insert.');
+    }
     if (droppedBlocks) console.log(`Native overlay manifest: skipped ${droppedBlocks} component(s) already declared in the decoded manifest.`);
     fs.writeFileSync(manifestPath, text);
-    insertedComponents = keptBlocks.length > 0;
+    insertedComponents = keptBlocks.length > 0 || keptPermissions.length > 0;
   }
   return { insertedComponents, expectedNewResFiles };
 }
@@ -523,8 +547,9 @@ function parseManifestVersion(text) {
 }
 
 function manifestStructure(text) {
-  return text.split(/\r?\n/).filter(line =>
-    !/versionCode\(0x0101021b\)/.test(line) && !/versionName\(0x0101021c\)/.test(line));
+  return text.split(/\r?\n/)
+    .filter(line => !/versionCode\(0x0101021b\)/.test(line) && !/versionName\(0x0101021c\)/.test(line))
+    .map(line => line.replace(/ \(line=\d+\)/g, ''));
 }
 
 function parseSignature(text) {
@@ -716,7 +741,14 @@ function main() {
       '--replace', `assets/sw.js=${distSw}`,
     ];
     if (nativeOverlayDir) {
-      packArgs.push('--from-rebuilt', 'resources.arsc', '--from-rebuilt', 'classes.dex', '--new-from-rebuilt', 'res/');
+      packArgs.push(
+        '--from-rebuilt', 'resources.arsc',
+        '--from-rebuilt', 'classes.dex',
+        '--new-from-rebuilt', 'res/',
+        '--replace-from-rebuilt', 'res/layout/nova_',
+        '--replace-from-rebuilt', 'res/xml/nova_',
+        '--replace-from-rebuilt', 'res/drawable/nova_',
+      );
       if (overlayReplacesMipmaps) {
         packArgs.push('--replace-from-rebuilt', 'res/mipmap-');
       }
@@ -824,6 +856,9 @@ function main() {
         'NovaStudyStreakWidgetProvider',
         'NovaExamWidgetProvider',
         'NovaPlanWidgetProvider',
+        'NovaMediaWidgetProvider',
+        'NovaToolsWidgetProvider',
+        'NovaMotivationWidgetProvider',
       ];
       for (const providerClass of widgetProviders) {
         assert.match(
@@ -851,6 +886,12 @@ function main() {
       );
       assert.match(manifest, /BIND_QUICK_SETTINGS_TILE/, 'Tile service is missing the BIND_QUICK_SETTINGS_TILE permission.');
       assert.match(manifest, /android\.service\.quicksettings\.action\.QS_TILE/, 'Tile service is missing the QS_TILE action.');
+      assert.match(manifest, /REQUEST_INSTALL_PACKAGES/, 'Manifest is missing REQUEST_INSTALL_PACKAGES permission for self-update.');
+      assert.match(
+        manifest,
+        /E: provider[\s\S]{0,900}?name\(0x01010003\)="androidx\.core\.content\.FileProvider"[\s\S]{0,900}?authorities\(0x01010018\)="nova\.sami\.app\.fileprovider"/,
+        'Manifest is missing the FileProvider authority for self-update APKs.',
+      );
     } else {
       assert.deepEqual(
         manifestStructure(manifest),
@@ -878,17 +919,22 @@ function main() {
         'nova_brief_widget_info', 'nova_brief_compact_widget_info', 'nova_brief_wide_widget_info',
         'nova_weather_widget_info', 'nova_headline_widget_info', 'nova_streak_widget_info',
         'nova_exam_widget_info', 'nova_plan_widget_info',
+        'nova_media_widget_info', 'nova_tools_widget_info', 'nova_motivation_widget_info',
         'nova_weather_widget_bg', 'nova_headline_widget_bg', 'nova_streak_widget_bg',
         'nova_exam_widget_bg', 'nova_plan_widget_bg',
+        'nova_media_widget_bg', 'nova_tools_widget_bg', 'nova_motivation_widget_bg',
         'nova_brief_widget_label', 'nova_brief_compact_label', 'nova_brief_wide_label',
         'nova_weather_widget_label', 'nova_headline_widget_label', 'nova_streak_widget_label',
         'nova_exam_widget_label', 'nova_plan_widget_label',
+        'nova_media_widget_label', 'nova_tools_widget_label', 'nova_motivation_widget_label',
         'nova_brief_widget_description', 'nova_brief_compact_description', 'nova_brief_wide_description',
         'nova_weather_widget_description', 'nova_headline_widget_description', 'nova_streak_widget_description',
         'nova_exam_widget_description', 'nova_plan_widget_description',
-        'nova_brief_tile_label',
+        'nova_media_widget_description', 'nova_tools_widget_description', 'nova_motivation_widget_description',
+        'nova_brief_tile_label', 'nova_streak_widget_empty_timer',
         'nova_weather_widget_title', 'nova_headline_widget_title', 'nova_streak_widget_title',
         'nova_exam_widget_title', 'nova_plan_widget_title',
+        'nova_media_widget_title', 'nova_tools_widget_title', 'nova_motivation_widget_title',
       ]) {
         assert.ok(resourcesDump.includes(marker), `Signed APK resource table is missing ${marker}.`);
       }
@@ -918,7 +964,7 @@ function main() {
         ]],
         ['res/layout/nova_streak_widget.xml', [
           'nova_streak_widget_root', 'nova_streak_widget_title', 'nova_streak_widget_streak',
-          'nova_streak_widget_caption', 'nova_streak_widget_meta',
+          'nova_streak_widget_caption', 'nova_streak_widget_timer', 'nova_streak_widget_meta',
         ]],
         ['res/layout/nova_exam_widget.xml', [
           'nova_exam_widget_root', 'nova_exam_widget_title', 'nova_exam_widget_days',
@@ -927,6 +973,19 @@ function main() {
         ['res/layout/nova_plan_widget.xml', [
           'nova_plan_widget_root', 'nova_plan_widget_title', 'nova_plan_widget_progress',
           'nova_plan_widget_tasks', 'nova_plan_widget_meta',
+        ]],
+        ['res/layout/nova_media_widget.xml', [
+          'nova_media_widget_root', 'nova_media_widget_title', 'nova_media_widget_state',
+          'nova_media_widget_track', 'nova_media_widget_subtitle', 'nova_media_widget_progress',
+          'nova_media_widget_meta',
+        ]],
+        ['res/layout/nova_tools_widget.xml', [
+          'nova_tools_widget_root', 'nova_tools_widget_title', 'nova_tools_widget_python',
+          'nova_tools_widget_typing', 'nova_tools_widget_notes', 'nova_tools_widget_meta',
+        ]],
+        ['res/layout/nova_motivation_widget.xml', [
+          'nova_motivation_widget_root', 'nova_motivation_widget_title', 'nova_motivation_widget_quote',
+          'nova_motivation_widget_by', 'nova_motivation_widget_meta',
         ]],
       ];
       for (const [layoutEntry, idNames] of layoutChecks) {
@@ -951,6 +1010,9 @@ function main() {
         ['res/xml/nova_streak_widget_info.xml', 2, 2],
         ['res/xml/nova_exam_widget_info.xml', 2, 2],
         ['res/xml/nova_plan_widget_info.xml', 4, 2],
+        ['res/xml/nova_media_widget_info.xml', 4, 2],
+        ['res/xml/nova_tools_widget_info.xml', 4, 2],
+        ['res/xml/nova_motivation_widget_info.xml', 4, 2],
       ];
       for (const [providerEntry, cellsWide, cellsHigh] of providerChecks) {
         const providerTree = run(buildTools.aapt2, ['dump', 'xmltree', signed, '--file', providerEntry], { quiet: true, allowFailure: true });

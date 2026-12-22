@@ -448,6 +448,14 @@ USEFUL_LINKS.push(...X20_USEFUL_LINKS.filter(l => !USEFUL_LINKS.some(u => u.url 
 USEFUL_LINKS.push(...X21_USEFUL_LINKS.filter(l => !USEFUL_LINKS.some(u => u.url === l.url)));
 VERIFIED_LINKS.push(...X20_VERIFIED_LINKS.filter(l => !VERIFIED_LINKS.some(u => u.url === l.url)));
 VERIFIED_LINKS.push(...X21_VERIFIED_LINKS.filter(l => !VERIFIED_LINKS.some(u => u.url === l.url)));
+const NOVA_CREATOR_VERIFIED_LINKS = [
+  { t: 'NOVA GitHub Repository', url: 'https://github.com/1149CipherX/NOVA', c: 'Developer & Projects', d: 'Official NOVA source code, changelog & APK releases by Sami (1149CipherX).' },
+  { t: 'NOVA Wiki & Docs', url: 'https://github.com/1149CipherX/NOVA/wiki', c: 'Developer & Projects', d: 'Architecture guides, offline setup and feature documentation.' },
+  { t: 'PC Connect (GitHub)', url: 'https://github.com/1149CipherX/PC-Connect', c: 'Developer & Projects', d: 'Phone-to-PC bridge & desktop companion project by Sami.' },
+  { t: 'Mini Projects (GitHub)', url: 'https://github.com/1149CipherX/mini-projects', c: 'Developer & Projects', d: 'MessageVault, scripts and experimental utilities by 1149CipherX.' },
+  { t: 'Sami (@1149CipherX) · GitHub Profile', url: 'https://github.com/1149CipherX', c: 'Developer & Projects', d: 'Developer profile, support link & all public repositories.' },
+];
+VERIFIED_LINKS.push(...NOVA_CREATOR_VERIFIED_LINKS.filter(l => !VERIFIED_LINKS.some(u => u.url === l.url)));
 /** Side-by-side Islamic guidance and Pakistani statutory position for common daily-life topics. */
 export const ISLAM_LAW = [...X20_ISLAM_LAW, ...X21_ISLAM_LAW.filter(x => !X20_ISLAM_LAW.some(y => y.topic === x.topic))];
 appendUnique(UNIVERSITIES, [...X6_UNIVERSITIES, ...X7_UNIVERSITIES, ...X8_UNIVERSITIES, ...X9_UNIVERSITIES, ...X10_UNIVERSITIES, ...X11_UNIVERSITIES, ...X12_UNIVERSITIES, ...X13_UNIVERSITIES, ...X14_UNIVERSITIES], x => x.name.toLowerCase());
