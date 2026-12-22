@@ -989,6 +989,57 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
     }
   }
 
+  if ('nova_hourly_sync' in data && data.nova_hourly_sync != null) {
+    const hs = data.nova_hourly_sync;
+    if (!isPlainObj(hs)) return 'Invalid hourly sync settings object.';
+    if (hs.enabled !== undefined && typeof hs.enabled !== 'boolean') return 'Invalid hourly sync enabled flag.';
+    if (hs.wifiOnly !== undefined && typeof hs.wifiOnly !== 'boolean') return 'Invalid hourly sync Wi-Fi-only flag.';
+    if (hs.intervalMinutes !== undefined && ![15, 30, 60, 180].includes(Number(hs.intervalMinutes))) {
+      return 'Invalid hourly sync interval.';
+    }
+    if (hs.sources !== undefined) {
+      if (!isPlainObj(hs.sources)) return 'Invalid hourly sync source settings.';
+      for (const source of ['weather', 'news', 'wiki'] as const) {
+        if (hs.sources[source] !== undefined && typeof hs.sources[source] !== 'boolean') {
+          return `Invalid hourly sync source flag "${source}".`;
+        }
+      }
+    }
+    if (hs.lastStatus !== undefined && hs.lastStatus !== null
+      && !['ok', 'partial', 'offline', 'error', 'waiting-wifi'].includes(String(hs.lastStatus))) {
+      return 'Invalid hourly sync last status.';
+    }
+    if (hs.lastSource !== undefined && hs.lastSource !== null && !['in-app', 'native-job'].includes(String(hs.lastSource))) {
+      return 'Invalid hourly sync last source.';
+    }
+    if (hs.lastSummary !== undefined && (typeof hs.lastSummary !== 'string' || hs.lastSummary.length > 240)) {
+      return 'Invalid hourly sync summary.';
+    }
+    for (const stampKey of ['lastSyncAt', 'nextSyncAt'] as const) {
+      if (hs[stampKey] !== undefined && hs[stampKey] !== null
+        && (typeof hs[stampKey] !== 'string' || hs[stampKey].length > 40)) {
+        return `Invalid hourly sync ${stampKey}.`;
+      }
+    }
+    if (hs.sourceResults !== undefined) {
+      if (!isPlainObj(hs.sourceResults)) return 'Invalid hourly sync source results.';
+      for (const source of ['weather', 'news', 'wiki'] as const) {
+        const result = hs.sourceResults[source];
+        if (result === undefined) continue;
+        if (!isPlainObj(result)) return `Invalid hourly sync result for "${source}".`;
+        if (result.status !== undefined && !['idle', 'ok', 'error', 'skipped'].includes(String(result.status))) {
+          return `Invalid hourly sync status for "${source}".`;
+        }
+        if (result.at !== undefined && result.at !== null && (typeof result.at !== 'string' || result.at.length > 40)) {
+          return `Invalid hourly sync timestamp for "${source}".`;
+        }
+        if (result.detail !== undefined && (typeof result.detail !== 'string' || result.detail.length > 180)) {
+          return `Invalid hourly sync detail for "${source}".`;
+        }
+      }
+    }
+  }
+
   if ('nova_interest_profile' in data && data.nova_interest_profile != null) {
     const ip = data.nova_interest_profile;
     if (!isPlainObj(ip)) return 'Invalid interest profile object.';

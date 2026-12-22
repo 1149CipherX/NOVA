@@ -1081,8 +1081,12 @@ function main() {
     const dexTracked = diff.tracked['classes.dex'];
     const arscTracked = diff.tracked['resources.arsc'];
     if (nativeOverlayDir) {
-      assert.ok(changed.includes('resources.arsc'), 'resources.arsc must change when the native overlay rebuilds resources.');
       assert.equal(arscTracked.candidate.sha256, rebuiltHashes['resources.arsc'].sha256, 'resources.arsc does not match the apktool rebuild.');
+      assert.equal(
+        changed.includes('resources.arsc'),
+        arscTracked.reference.sha256 !== rebuiltHashes['resources.arsc'].sha256,
+        'resources.arsc change state does not match the apktool rebuild.',
+      );
       assert.equal(dexTracked.candidate.sha256, rebuiltHashes['classes.dex'].sha256, 'classes.dex does not match the apktool rebuild.');
       for (const name of newResEntries) {
         const tracked = diff.tracked[name];

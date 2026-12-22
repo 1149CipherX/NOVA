@@ -1,7 +1,7 @@
 import { AlertTriangle, ArrowUpRight, BookOpen, Bookmark, CalendarDays, Check, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudRain, CloudSnow, Copy, Droplets, ExternalLink, Gauge, Globe2, History, Newspaper, RefreshCw, Search, Sparkles, Sun, Trash2, Wind, Navigation, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { bootWorldDesk, convertTemp, fetchCityWeather, fetchInterestWikiArticles, fetchWikiDiscovery, fetchWorldHeadlines, getWikiDiscoveryCache, refreshWeather, requestGpsWeather, resolvedWeatherUnit, savedHeadlineExcerpt, severeWeatherAlerts, toggleSavedHeadline, type InterestWikiArticle, type InterestWikiCache, type LiveWeather, type SavedHeadline, type WikiDiscovery, type WorldHeadline, WIKI_LANGS, wikiArticle, wikiRandomTitle, wikiSearch, type WikiArticle, type WikiHit } from '@/lib/online';
-import { getHourlySyncState, runHourlyOnlineSync, setHourlySyncEnabled, type HourlySyncState } from '@/lib/hourlySync';
+import { HOURLY_SYNC_INTERVAL_OPTIONS, HOURLY_SYNC_SOURCES, HOURLY_SYNC_SOURCE_LABELS, getHourlySyncState, runHourlyOnlineSync, setHourlySyncEnabled, setHourlySyncInterval, setHourlySyncSource, setHourlySyncWifiOnly, type HourlySyncState } from '@/lib/hourlySync';
 import { openExternalUrl } from '@/lib/androidBridge';
 import { copyText } from '@/lib/utils';
 import { trackInterestSignal } from '@/lib/interestEngine';
@@ -232,6 +232,7 @@ export default function WorldDesk({ onBack, onNavigate, target }: ModuleProps) {
     }
   };
 
+  const activeHourlySourcesText = HOURLY_SYNC_SOURCES.filter(source => hourlySync.sources[source]).map(source => HOURLY_SYNC_SOURCE_LABELS[source]).join(', ') || 'nothing';
   const newsCountries = useMemo(
     () => Array.from(new Set((savedOnly ? savedNews : news).map(item => item.country || 'International'))).slice(0, 8),
     [news, savedNews, savedOnly],
@@ -580,23 +581,82 @@ export default function WorldDesk({ onBack, onNavigate, target }: ModuleProps) {
           />
         )}
         {!wikiPage && !wikiBusy && wikiHits.length === 0 && wikiQuery.trim().length < 2 && (
-          <div className="bento mb-2.5 flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-            <div className="min-w-0">
-              <p className="text-[10.5px] font-bold">Hourly Online Sync (60 min)</p>
-              <p className="text-[9px] text-[var(--muted)]">
-                {hourlySync.enabled
-                  ? `Auto-fetches news, weather & interest Wiki every hour${hourlySync.lastSyncAt ? ` · last ${dateLabel(hourlySync.lastSyncAt)}` : ''}`
-                  : 'Hourly background sync paused'}
-              </p>
+          <div className="bento mb-2.5 space-y-2 px-3 py-2" data-testid="hourly-sync-card">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10.5px] font-bold">Hourly Online Sync ({hourlySync.intervalMinutes} min)</p>
+                <p className="text-[9px] text-[var(--muted)]">
+                  {hourlySync.enabled
+                    ? `Auto-fetches ${activeHourlySourcesText} every ${hourlySync.intervalMinutes} min${hourlySync.wifiOnly ? ' on Wi-Fi only' : ''}${hourlySync.lastSyncAt ? ` · last ${dateLabel(hourlySync.lastSyncAt)}` : ''}`
+                    : 'Hourly background sync paused'}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                <Btn small variant={hourlySync.enabled ? 'soft' : 'ghost'} onClick={() => setHourlySync(setHourlySyncEnabled(!hourlySync.enabled))}>
+                  {hourlySync.enabled ? 'Auto: ON' : 'Auto: OFF'}
+                </Btn>
+                <Btn small variant="grad" disabled={hourlySyncBusy || !online} onClick={() => void triggerHourlySync()}>
+                  <RefreshCw size={11} className={hourlySyncBusy ? 'spin' : ''} /> Sync Now
+                </Btn>
+              </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Btn small variant={hourlySync.enabled ? 'soft' : 'ghost'} onClick={() => setHourlySync(setHourlySyncEnabled(!hourlySync.enabled))}>
-                {hourlySync.enabled ? 'Auto: ON' : 'Auto: OFF'}
-              </Btn>
-              <Btn small variant="grad" disabled={hourlySyncBusy || !online} onClick={() => void triggerHourlySync()}>
-                <RefreshCw size={11} className={hourlySyncBusy ? 'spin' : ''} /> Sync Now
-              </Btn>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <label className="inline-flex items-center gap-1 text-[9px] font-semibold text-[var(--muted)]">
+                Every
+                <select
+                  aria-label="Sync interval"
+                  value={hourlySync.intervalMinutes}
+                  onChange={e => setHourlySync(setHourlySyncInterval(Number(e.target.value)))}
+                  className="min-h-8 rounded-lg border border-white/10 bg-[var(--surface)] px-2 text-[10px] font-bold text-[var(--ink)]"
+                >
+                  {HOURLY_SYNC_INTERVAL_OPTIONS.map(minutes => (
+                    <option key={minutes} value={minutes}>{minutes} min</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                aria-pressed={hourlySync.wifiOnly}
+                onClick={() => setHourlySync(setHourlySyncWifiOnly(!hourlySync.wifiOnly))}
+                className={`min-h-8 rounded-lg border px-2 text-[9.5px] font-bold transition ${hourlySync.wifiOnly ? 'border-[color-mix(in_srgb,var(--accent-2)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent-2)_16%,transparent)] text-[var(--ink)]' : 'border-white/10 text-[var(--muted)]'}`}
+              >
+                Wi-Fi only: {hourlySync.wifiOnly ? 'ON' : 'OFF'}
+              </button>
+              {HOURLY_SYNC_SOURCES.map(source => {
+                const on = hourlySync.sources[source];
+                return (
+                  <button
+                    key={source}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setHourlySync(setHourlySyncSource(source, !on))}
+                    className={`min-h-8 rounded-lg border px-2 text-[9.5px] font-bold transition ${on ? 'border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-[var(--ink)]' : 'border-white/10 text-[var(--muted)]'}`}
+                  >
+                    {HOURLY_SYNC_SOURCE_LABELS[source]}: {on ? 'ON' : 'OFF'}
+                  </button>
+                );
+              })}
             </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-[8.5px] text-[var(--muted)]" data-testid="hourly-sync-statuses">
+              {HOURLY_SYNC_SOURCES.map(source => {
+                const result = hourlySync.sourceResults[source];
+                const label = result.status === 'ok'
+                  ? `OK${result.detail ? ` - ${result.detail}` : ''}`
+                  : result.status === 'error'
+                    ? `Error${result.detail ? ` - ${result.detail}` : ''}`
+                    : result.status === 'skipped'
+                      ? 'Paused'
+                      : 'Not synced yet';
+                return (
+                  <span key={source} className={result.status === 'error' ? 'text-[var(--bad)]' : result.status === 'ok' ? 'text-[var(--ok)]' : ''}>
+                    {HOURLY_SYNC_SOURCE_LABELS[source]}: {label}
+                  </span>
+                );
+              })}
+            </div>
+            {hourlySync.lastSummary && (
+              <p className="text-[8.5px] text-[var(--muted)]">{hourlySync.lastSummary}</p>
+            )}
           </div>
         )}
         {!wikiPage && !wikiBusy && wikiHits.length === 0 && wikiQuery.trim().length < 2 && interestWiki?.articles?.length > 0 && (

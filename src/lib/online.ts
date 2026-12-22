@@ -699,6 +699,13 @@ export async function refreshWorldHeadlines(): Promise<WorldHeadline[]> {
   return items;
 }
 
+/** Refreshes the cached major-city weather snapshot and fails when no city could be updated. */
+export async function refreshWorldWeather(): Promise<number> {
+  const count = await fetchAndStorePopularWeather();
+  if (count <= 0) throw new Error('Weather feeds are unavailable right now.');
+  return count;
+}
+
 async function fetchAndStorePopularWeather(): Promise<number> {
   const outcomes = await Promise.allSettled(POPULAR_CITIES.map(c => currentWeather(c.lat, c.lon, c.id, c.city, c.country)));
   const settled = outcomes.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);

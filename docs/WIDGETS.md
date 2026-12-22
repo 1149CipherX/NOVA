@@ -1,8 +1,8 @@
 # NOVA Home-Screen Widgets & Quick-Settings Tile
 
-**Updated:** 2026-12-21 · **Applies to:** `11.50.1013 Glasiar` and later
+**Updated:** 2026-12-22 · **Applies to:** `11.50.1013 Glasiar` and later
 
-NOVA ships **eight** home-screen widgets and one quick-settings tile. Every surface is drawn natively from a single cached snapshot pushed by the WebView bundle through `NovaNative.updateDailyBriefWidget`, so widgets stay readable after the app process is gone and make **no network calls of their own**.
+NOVA ships **eleven** home-screen widgets and one quick-settings tile. Every surface is drawn natively from a single cached snapshot pushed by the WebView bundle through `NovaNative.updateDailyBriefWidget`, so widgets stay readable after the app process is gone and make **no network calls of their own**.
 
 ## Widget catalog
 
@@ -16,6 +16,9 @@ NOVA ships **eight** home-screen widgets and one quick-settings tile. Every surf
 | Nova Study Streak | `NovaStudyStreakWidgetProvider` | 2×2 | Daily streak count + encouragement | Review (`review`) |
 | Nova Exam Countdown | `NovaExamWidgetProvider` | 2×2 | Days to the board exam from Settings, exam date, state | Exam Prep (`examprep`) |
 | Nova Today's Plan | `NovaPlanWidgetProvider` | 4×2 | Open/overdue Planner tasks (up to 3) + today's done/total | Planner (`planner`) |
+| Nova Media | `NovaMediaWidgetProvider` | 4x2 | Playback state, current track/subtitle, progress | Media (`media`) |
+| Nova Tools | `NovaToolsWidgetProvider` | 4x2 | Python/typing/notes shortcuts and meta | Toolbox (`toolbox`) |
+| Nova Motivation | `NovaMotivationWidgetProvider` | 4x2 | Quote of the day, author and meta | Inspire quotes (`inspire/quotes`) |
 | Daily Brief tile | `NovaBriefTileService` | QS tile | Weather glyph + temp/city label, streak/headline subtitle | Home (`home`) |
 
 All widgets are resizable (`resizeMode="horizontal|vertical"`), push-refreshed (`updatePeriodMillis="0"`), and expose an accessible `contentDescription` on the root view that summarises the visible state and tap destination.
@@ -30,7 +33,7 @@ localStorage caches ──► src/lib/briefWidget.ts ──JSON──► NovaNat
                                                                   │
                          SharedPreferences "nova_brief_widget" ◄──┘
                                                                   │
-                     refreshAll() ──► 8 providers (RemoteViews) + QS tile requestListeningState
+                     refreshAll() ──► 11 providers (RemoteViews) + QS tile requestListeningState
 ```
 
 - **Source keys** (`BRIEF_WIDGET_STORAGE_KEYS`): `nova_world_weather`, `nova_world_news`, `nova_world_news_updated`, `nova_world_saved_news`, `nova_weather_unit`, `nova_daily_streak`, `nova_settings` (exam date), `nova_study_tasks` (Planner tasks). No new storage keys are introduced.
@@ -72,7 +75,7 @@ No Android device or emulator is attached to the build environment, so the follo
 |---|---|---|
 | 1 | Launcher icon on Home / app drawer / Recents | Transparent background, no solid plate, crisp at every size |
 | 2 | Icon picker: pick a mascot, Crystal, Chrome | Chosen icon sticks after reboot; auto-switch stays off |
-| 3 | Add each of the 8 widgets from the widget picker | All appear with their own label, icon and preview |
+| 3 | Add each of the 11 widgets from the widget picker | All appear with their own label, icon and preview |
 | 4 | Resize each widget (long-press → resize) | Content stays readable; no clipping/crash |
 | 5 | Open NOVA, load weather/news, return Home | Widgets populate within a moment (no manual refresh needed) |
 | 6 | Tap Daily Brief / Compact / Wide and the QS tile | Opens NOVA on Home |

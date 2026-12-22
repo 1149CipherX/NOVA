@@ -102,11 +102,13 @@ try {
   await page.locator('[data-testid="onboarding-intro-slides"]').waitFor({ timeout: 3000 });
   const introSlides = page.locator('[data-testid="onboarding-intro-slides"]');
   assert.ok(/Meet NOVA/i.test(await introSlides.innerText()), 'Onboarding should open on the intro slide');
-  await page.getByRole('button', { name: 'Next intro slide' }).click();
+  // The onboarding card mounts with a boot entry animation; bypass Playwright's
+  // stability gate so the click still dispatches while the card settles.
+  await page.getByRole('button', { name: 'Next intro slide' }).click({ force: true });
   await page.getByText(/Earning XP Extends Your Streak/i).waitFor({ timeout: 3000 });
   const introStreakText = await introSlides.innerText();
   assert.ok(/Streak Freezes/i.test(introStreakText) && /Repair Tokens/i.test(introStreakText), 'Streak intro slide should explain freezes and Repair Tokens');
-  await page.getByRole('button', { name: 'Next intro slide' }).click();
+  await page.getByRole('button', { name: 'Next intro slide' }).click({ force: true });
   await page.getByText(/Reminders, Widgets & Daily Rhythm/i).waitFor({ timeout: 3000 });
   const introWidgetText = await introSlides.innerText();
   assert.ok(/Media Player/i.test(introWidgetText) && /Motivation/i.test(introWidgetText), 'Widgets intro slide should list Media Player, Tools and Motivation widgets');
@@ -1761,13 +1763,31 @@ try {
   await page.getByRole('button', { name: /Download APK/i }).waitFor({ timeout: 3000 });
   await page.unroute('https://api.github.com/repos/1149CipherX/NOVA/releases*');
 
-  // Hourly sync toggle in World Desk -> Wiki & YouTube Video/Audio Search UI
+  // Hourly sync controls in World Desk -> Wiki & YouTube Video/Audio Search UI
   await page.evaluate(() => { location.hash = 'worlddesk/wiki'; });
   await page.getByText('Hourly Online Sync (60 min)').waitFor({ timeout: 5000 });
   await page.getByRole('button', { name: 'Auto: ON' }).click();
   await page.getByRole('button', { name: 'Auto: OFF' }).waitFor({ timeout: 3000 });
   await page.getByRole('button', { name: 'Auto: OFF' }).click();
   await page.getByRole('button', { name: 'Auto: ON' }).waitFor({ timeout: 3000 });
+  await page.getByLabel('Sync interval').selectOption('30');
+  await page.getByText('Hourly Online Sync (30 min)').waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: 'Wi-Fi only: OFF' }).click();
+  await page.getByRole('button', { name: 'Wi-Fi only: ON' }).waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: 'Weather: ON' }).click();
+  await page.getByRole('button', { name: 'Weather: OFF' }).waitFor({ timeout: 3000 });
+  await page.locator('[data-testid="hourly-sync-statuses"]').getByText(/Weather: Paused/i).waitFor({ timeout: 3000 });
+  const syncCfg = await page.evaluate(() => JSON.parse(localStorage.getItem('nova_hourly_sync') || 'null'));
+  assert.equal(syncCfg?.intervalMinutes, 30, `hourly sync interval did not persist: ${JSON.stringify(syncCfg)}`);
+  assert.equal(syncCfg?.wifiOnly, true, 'hourly sync Wi-Fi-only flag did not persist');
+  assert.equal(syncCfg?.sources?.weather, false, 'hourly sync weather toggle did not persist');
+  assert.equal(syncCfg?.sources?.news, true, 'hourly sync news toggle should stay enabled');
+  await page.getByRole('button', { name: 'Weather: OFF' }).click();
+  await page.getByRole('button', { name: 'Weather: ON' }).waitFor({ timeout: 3000 });
+  await page.getByRole('button', { name: 'Wi-Fi only: ON' }).click();
+  await page.getByRole('button', { name: 'Wi-Fi only: OFF' }).waitFor({ timeout: 3000 });
+  await page.getByLabel('Sync interval').selectOption('60');
+  await page.getByText('Hourly Online Sync (60 min)').waitFor({ timeout: 3000 });
 
   await page.evaluate(() => { location.hash = 'media/yt'; });
   await page.getByRole('textbox', { name: 'Search YouTube or YouTube Music' }).fill('Lofi');

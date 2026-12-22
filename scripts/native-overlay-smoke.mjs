@@ -380,6 +380,10 @@ test('self-updater native overlay declares REQUEST_INSTALL_PACKAGES, FileProvide
   assert.ok(manifestXml.includes('BIND_JOB_SERVICE'), 'manifest-components.xml missing BIND_JOB_SERVICE');
   assert.ok(exists('java', 'nova', 'sami', 'app', 'NovaHourlySyncService.java'), 'missing NovaHourlySyncService.java');
   assert.ok(exists('java', 'nova', 'sami', 'app', 'NovaYtSearchHelper.java'), 'missing NovaYtSearchHelper.java');
+  const hourlySyncJava = read('java', 'nova', 'sami', 'app', 'NovaHourlySyncService.java');
+  for (const symbol of ['intervalMinutes', 'wifiOnly', 'NETWORK_TYPE_UNMETERED', 'NETWORK_TYPE_ANY', 'setPeriodic(', 'js.cancel(JOB_ID)', 'parseSourceEnabled']) {
+    assert.ok(hourlySyncJava.includes(symbol), `NovaHourlySyncService.java missing configurable sync support: ${symbol}`);
+  }
   for (const method of ['scheduleHourlySync(', 'getNativeHourlyCache()', 'searchYouTubeNative(', 'fetchYtPlaylistFeedNative(', 'downloadMediaToDeviceNative(']) {
     assert.ok(bridgeSmali.includes(method), `NovaExtraBridge.smali missing ${method}`);
   }

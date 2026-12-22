@@ -109,6 +109,43 @@ if (storage.importBackup(signBackup(4, { nova_xp_total: 50000, nova_xp_history: 
   throw new Error('Fake inflated XP was accepted');
 }
 
+// Configurable hourly sync config validation and backup round-trip
+const validHourly = {
+  enabled: true,
+  intervalMinutes: 30,
+  wifiOnly: true,
+  sources: { weather: false, news: true, wiki: true },
+  lastSyncAt: '2026-12-22T10:00:00.000Z',
+  nextSyncAt: '2026-12-22T10:30:00.000Z',
+  lastStatus: 'partial',
+  lastSummary: 'Updated news · wiki (hourly)',
+  lastSource: 'in-app',
+  sourceResults: {
+    weather: { status: 'skipped', at: '2026-12-22T10:00:00.000Z', detail: 'Paused in sync settings' },
+    news: { status: 'ok', at: '2026-12-22T10:00:00.000Z', detail: '12 headlines updated' },
+    wiki: { status: 'error', at: '2026-12-22T10:00:00.000Z', detail: 'Wiki HTTP 503' },
+  },
+};
+const restoredHourly = storage.importBackup(signBackup(4, { nova_hourly_sync: validHourly }));
+if (!restoredHourly.ok) throw new Error(`Valid hourly sync config was rejected: ${restoredHourly.error}`);
+const hourlyRoundTrip = storage.lsGet('nova_hourly_sync', null);
+if (hourlyRoundTrip?.intervalMinutes !== 30 || hourlyRoundTrip?.wifiOnly !== true
+  || hourlyRoundTrip?.sources?.weather !== false || hourlyRoundTrip?.sourceResults?.wiki?.status !== 'error') {
+  throw new Error('Hourly sync config did not round-trip losslessly');
+}
+for (const badHourly of [
+  { intervalMinutes: 5 },
+  { intervalMinutes: 60, wifiOnly: 'yes' },
+  { intervalMinutes: 60, sources: { weather: 1 } },
+  { intervalMinutes: 60, lastStatus: 'exploded' },
+  { intervalMinutes: 60, lastSource: 'unknown' },
+  { intervalMinutes: 60, sourceResults: { news: { status: 'broken' } } },
+]) {
+  if (storage.importBackup(signBackup(4, { nova_hourly_sync: badHourly })).ok) {
+    throw new Error(`Invalid hourly sync config was accepted: ${JSON.stringify(badHourly)}`);
+  }
+}
+
 // Passphrase AES-256-GCM encrypted backup round-trip
 storage.lsSet('nova_media_meta', [{ id: 'vid1', name: 'Uploaded clip' }]);
 const enc = await storage.exportSecureBackup('NovaPass#1149');

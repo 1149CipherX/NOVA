@@ -132,7 +132,7 @@ export interface NovaNativeBridge {
   clearStagedOta?: () => void;
   /** Confirms the active Web OTA booted cleanly (prevents crash-loop rollback). */
   confirmOtaBoot?: (versionLabel: string) => void;
-  /** Arms or cancels Android's 60-minute background JobScheduler sync for widgets & cache. */
+  /** Arms, reschedules or cancels Android's configurable background JobScheduler sync for widgets & cache. */
   scheduleHourlySync?: (enabled: boolean, configJson: string) => void;
   /** Returns latest cached weather/headline/wiki fetched by background Android JobService. */
   getNativeHourlyCache?: () => string;

@@ -170,7 +170,7 @@ export default function DailyBrief({ onNavigate }: Pick<ModuleProps, 'onNavigate
   const status = refreshing
     ? 'Updating…'
     : online
-      ? (hourlySync.enabled ? 'Hourly auto-sync · 60m' : 'Cached · refreshes online')
+      ? (hourlySync.enabled ? `Hourly auto-sync · ${hourlySync.intervalMinutes}m${hourlySync.wifiOnly ? ' (Wi-Fi only)' : ''}` : 'Cached · refreshes online')
       : 'Offline cache';
 
   return (

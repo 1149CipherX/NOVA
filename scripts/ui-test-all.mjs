@@ -23,9 +23,31 @@ try {
   }
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const errors = [];
+  // Determinism: the sweep must never depend on live third-party feeds. Block every
+  // non-local request so online refreshes fail fast and consistently, then ignore only
+  // the browser's own failed-resource console lines for those blocked requests. Page
+  // errors and every app-originated console.error still fail the run.
+  await page.route('**/*', route => {
+    const url = route.request().url();
+    if (url.startsWith('http://127.0.0.1:4598/')) return route.continue();
+    return route.abort();
+  });
+  const isBlockedExternalNoise = (message, locationUrl) => {
+    const text = message.text();
+    if (!/Failed to load resource|net::ERR_|ERR_FAILED|429 \(Too Many Requests\)/i.test(text)) return false;
+    try {
+      const host = new URL(locationUrl || '').hostname;
+      return Boolean(host) && host !== '127.0.0.1' && host !== 'localhost';
+    } catch {
+      return false;
+    }
+  };
   page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message));
   page.on('console', m => {
-    if (m.type() === 'error') errors.push('CONSOLE: ' + m.text().slice(0, 200));
+    if (m.type() !== 'error') return;
+    const locationUrl = m.location()?.url || '';
+    if (isBlockedExternalNoise(m, locationUrl)) return;
+    errors.push('CONSOLE: ' + m.text().slice(0, 200));
   });
 
   await page.goto('http://127.0.0.1:4598/');
