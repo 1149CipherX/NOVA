@@ -1,9 +1,9 @@
-import { Copy, Download, ExternalLink, Film, FolderOpen, Image as ImageIcon, Music, Play, Plus, RefreshCw, Server, Terminal as TerminalIcon, Trash2, Video, X } from 'lucide-react';
+import { Combine, Copy, Download, ExternalLink, Film, FolderOpen, Image as ImageIcon, Music, Play, Plus, RefreshCw, Server, Terminal as TerminalIcon, Trash2, Video, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { getNovaNativeBridge } from '@/lib/androidBridge';
 import {
-  isDirectExtensionUrl, parseYouTubeVideoId, resolveMediaInApp, resolveOpenWebMedia,
-  type ArroxyHistoryEntry, type ResolvedMediaStream,
+  isDirectExtensionUrl, parseYouTubeVideoId, pickMuxPair, resolveMediaInApp, resolveOpenWebMedia,
+  type ArroxyHistoryEntry, type ArroxyMuxPair, type ResolvedMediaStream,
 } from '@/lib/arroxyResolve';
 import { addMediaBlobToLibrary } from '@/lib/mediaPlayer';
 import { MAX_MEDIA_DOWNLOAD_BYTES, netDownloadBlob, netJson, netRequest, useOnlineStatus } from '@/lib/netClient';
@@ -18,7 +18,7 @@ interface QueueItem { id: string; url: string; fmt: string }
 type ArroxyPlatform = 'termux' | 'linux' | 'windows';
 interface YtPreview { id: string | null; title: string; author: string; thumb: string }
 type ArroxySaveDest = 'downloads' | 'ask-folder' | 'player';
-interface DownloadPromptState { defaultName: string; name: string; dest: ArroxySaveDest; overrideStreamUrl?: string; streamKind?: 'video' | 'audio' }
+interface DownloadPromptState { defaultName: string; name: string; dest: ArroxySaveDest; overrideStreamUrl?: string; streamKind?: 'video' | 'audio'; muxPair?: ArroxyMuxPair }
 const bashQuote = (value: string) => `'${value.replace(/'/g, `'"'"'`)}'`;
 const psQuote = (value: string) => `'${value.replace(/'/g, `''`)}'`;
 
@@ -41,6 +41,57 @@ export function mimeFromExtension(name: string, kind: 'video' | 'audio'): string
     case 'mkv': return 'video/x-matroska';
     case 'mov': return 'video/quicktime';
     default: return kind === 'audio' ? 'audio/mp4' : 'video/mp4';
+  }
+}
+
+/** Forces a native-muxed output filename to end with .mp4. */
+export function ensureMp4Name(name: string): string {
+  const clean = normalizeSaveFilename(name, 'nova-muxed.mp4');
+  return /\.[a-z0-9]{2,5}$/i.test(clean) ? clean.replace(/\.[a-z0-9]{2,5}$/i, '.mp4') : `${clean}.mp4`;
+}
+
+export interface NativeMuxStartResult {
+  ok: boolean;
+  message?: string;
+  finalName?: string;
+  mode?: 'mux-mp4' | 'mux-player';
+}
+
+/**
+ * Validates a resolved H.264/MP4 + M4A/AAC adaptive pair and starts the native
+ * MediaExtractor + MediaMuxer download through the APK bridge.
+ */
+export function startNativeMux(
+  bridge: { downloadMediaToDeviceNative?: (url: string, filename: string, mode: string) => string } | undefined | null,
+  pair: ArroxyMuxPair,
+  outName: string,
+  dest: ArroxySaveDest,
+): NativeMuxStartResult {
+  for (const raw of [pair.video.url, pair.audio.url]) {
+    try {
+      const u = new URL(raw);
+      if (!['http:', 'https:'].includes(u.protocol)) throw new Error('bad');
+    } catch {
+      return { ok: false, message: 'Invalid stream URL in the adaptive pair — re-resolve the link and try again.' };
+    }
+  }
+  if (!bridge?.downloadMediaToDeviceNative) {
+    return { ok: false, message: 'On-device H.264 + AAC muxing runs inside the Glasiar APK only. In browser preview, tap Save on the video-only and audio-only streams separately, or queue this link in the yt-dlp Batch Script for a muxed MP4.' };
+  }
+  const finalName = ensureMp4Name(outName);
+  const mode: 'mux-mp4' | 'mux-player' = dest === 'player' ? 'mux-player' : 'mux-mp4';
+  try {
+    const nativeRes = JSON.parse(bridge.downloadMediaToDeviceNative(
+      JSON.stringify({ videoUrl: pair.video.url, audioUrl: pair.audio.url }),
+      finalName,
+      mode,
+    ) || '{}') as { ok?: boolean; message?: string };
+    if (nativeRes?.ok) {
+      return { ok: true, message: nativeRes.message || 'Muxing H.264 video + AAC audio on-device…', finalName, mode };
+    }
+    return { ok: false, message: nativeRes?.message || 'Native MP4 mux could not start. Try the yt-dlp Batch Script instead.' };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : 'Native MP4 mux could not start.' };
   }
 }
 
@@ -78,7 +129,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
         setDlProgress(typeof detail.percent === 'number' ? Math.max(0.05, detail.percent / 100) : 0.35);
         setBusyMsg(detail.message || 'Downloading natively inside app…');
       } else if (detail.stage === 'done') {
-        if (detail.mode === 'player-cache') {
+        if (detail.mode === 'player-cache' || detail.mode === 'mux-player') {
           if (!detail.localUrl) {
             setBusyMsg(null);
             setDlProgress(null);
@@ -160,15 +211,18 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
   const [dlProgress, setDlProgress] = useState<number | null>(null);
   const [dlError, setDlError] = useState<string | null>(null);
   const [resolvedDirectUrl, setResolvedDirectUrl] = useState<string | null>(null);
+  const [officialEmbedUrl, setOfficialEmbedUrl] = useState<string | null>(null);
   const [dlPrompt, setDlPrompt] = useState<DownloadPromptState | null>(null);
   const abortDlRef = useRef<AbortController | null>(null);
 
   const firstUrl = url.split(/\r?\n/).map(s => s.trim()).find(Boolean) ?? '';
   const savedSearchHost = getYtSearchHost();
+  const bestMuxPair = resolvedStreams.length > 0 ? pickMuxPair(resolvedStreams, fmt) : null;
 
   const inspectLinkAndStreams = async () => {
     setDlError(null);
     setResolvedStreams([]);
+    setOfficialEmbedUrl(null);
     if (!firstUrl) { toast('Paste a YouTube, webpage, or direct media link first'); return; }
     let parsedUrl: URL;
     try {
@@ -209,6 +263,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
       } else {
         setPreview({ id: ytId, title: `YouTube Video (${ytId})`, author: oembed.ok ? 'Unknown author' : 'Preview', thumb: fallbackThumb });
       }
+      setOfficialEmbedUrl(resolved.officialEmbedUrl ?? null);
       if (resolved.ok && resolved.streams.length > 0) {
         setResolvedStreams(resolved.streams);
         setResolvedDirectUrl(resolved.streams[0].url);
@@ -330,6 +385,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
       if (!targetStreamUrl) {
         setBusyMsg('Resolving downloadable video/audio stream…');
         const resolved = await resolveMediaInApp(firstUrl, extractorUrl, fmt);
+        setOfficialEmbedUrl(resolved.officialEmbedUrl ?? null);
         if (ctrl.signal.aborted) {
           toast('Download cancelled');
           return;
@@ -413,6 +469,43 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
         setDlProgress(null);
       }
     }
+  };
+
+  /** Opens the save dialog for the best muxable H.264 + AAC adaptive pair (or one specific video track). */
+  const openMuxPrompt = (videoUrl?: string) => {
+    setDlError(null);
+    setLastSavedTrackName(null);
+    const pair = pickMuxPair(resolvedStreams, fmt, videoUrl);
+    if (!pair) {
+      setDlError('No muxable H.264/MP4 video + M4A/AAC audio pair was found in the resolved streams. WebM/VP9/Opus, AV1 and other codecs stay out of on-device muxing — tap Save on individual streams or queue this link in the yt-dlp Batch Script.');
+      return;
+    }
+    const baseName = (preview?.title || `nova-${parseYouTubeVideoId(firstUrl) ?? 'muxed'}`).replace(/[\\/:*?"<>|]+/g, ' ').trim();
+    const defaultName = `${baseName || 'nova-muxed'}.mp4`;
+    setDlPrompt({ defaultName, name: defaultName, dest: 'downloads', muxPair: pair });
+  };
+
+  const runConfirmedMux = async (outName: string, dest: ArroxySaveDest, pair: ArroxyMuxPair) => {
+    setDlPrompt(null);
+    setDlError(null);
+    setLastSavedTrackName(null);
+    if (!online) {
+      setDlError('You are offline — connect to Wi-Fi or mobile data to mux adaptive streams, or queue this link in a Termux yt-dlp Batch Script.');
+      return;
+    }
+    const nativeBridge = getNovaNativeBridge();
+    setBusyMsg('Preparing native MP4 mux…');
+    setDlProgress(0.02);
+    const started = startNativeMux(nativeBridge, pair, outName, dest);
+    if (started.ok) {
+      activeNativeJobRef.current = { sourceUrl: firstUrl || pair.video.url, fmt, audio: false };
+      setBusyMsg(started.message || 'Muxing H.264 video + AAC audio on-device…');
+      setDlProgress(0.06);
+      return;
+    }
+    setBusyMsg(null);
+    setDlProgress(null);
+    setDlError(started.message || 'Native MP4 mux could not start. Try the yt-dlp Batch Script instead.');
   };
 
   const add = () => {
@@ -714,9 +807,14 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
                         .{st.ext.toUpperCase()}{st.sizeText ? ` · ${st.sizeText}` : ''}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center justify-end gap-1">
+                      {st.kind === 'video' && st.videoOnly && st.muxFamily === 'mp4-avc' && pickMuxPair(resolvedStreams, fmt, st.url) && (
+                        <Btn small variant="soft" disabled={!!busyMsg} onClick={() => openMuxPrompt(st.url)}>
+                          <Combine size={11} /> Mux MP4
+                        </Btn>
+                      )}
                       <Btn small variant="soft" disabled={!!busyMsg} onClick={() => openDownloadPrompt('player', st)}>
-                        <Music size={11} /> Player
+                        <Music size={12} /> Player
                       </Btn>
                       <Btn small variant="grad" disabled={!!busyMsg} onClick={() => openDownloadPrompt('downloads', st)}>
                         <Download size={11} /> Save
@@ -725,6 +823,20 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
                   </div>
                 ))}
               </div>
+              {bestMuxPair && (
+                <div className="bento mt-2 space-y-1.5 border-[var(--accent)]/40 p-3" data-testid="arroxy-mux-pair">
+                  <p className="flex items-center gap-1.5 text-[10.5px] font-bold text-[var(--accent-2)]">
+                    <Combine size={13} /> Adaptive Pair · H.264 MP4 + AAC M4A → single MP4
+                  </p>
+                  <p className="truncate text-[9.5px] text-[var(--muted)]">{bestMuxPair.video.label} + {bestMuxPair.audio.label}</p>
+                  <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
+                    Downloads both adaptive tracks and muxes them on-device into one playable MP4 (no re-encoding). WebM/VP9/Opus and AV1 streams still use the yt-dlp Batch Script.
+                  </p>
+                  <Btn small variant="grad" disabled={!!busyMsg} onClick={() => openMuxPrompt()}>
+                    <Combine size={11} /> Mux MP4
+                  </Btn>
+                </div>
+              )}
             </Section>
           )}
 
@@ -733,6 +845,23 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
               <p className="text-[10.5px] font-bold text-[var(--ok)]">Direct Stream Ready</p>
               <a href={resolvedDirectUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent-2)] underline">
                 <ExternalLink size={12} /> Open / Save stream in browser
+              </a>
+            </div>
+          )}
+
+          {officialEmbedUrl && (
+            <div className="bento space-y-1.5 border-[var(--warn)]/40 p-3" data-testid="arroxy-official-embed">
+              <p className="text-[10.5px] font-bold">YouTube&apos;s Official Embedded Player</p>
+              <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
+                This video&apos;s streams are gated or signature-protected. Arroxy does not bypass sign-in, bot checks, CAPTCHA or stream signature protection. Watch it through YouTube&apos;s own official embedded player, try another Piped/Invidious host, or export to yt-dlp Batch Script.
+              </p>
+              <a
+                href={officialEmbedUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[.05] px-2.5 py-1.5 text-[10px] font-bold text-[var(--accent-2)]"
+              >
+                <ExternalLink size={12} /> Open official YouTube player
               </a>
             </div>
           )}
@@ -790,7 +919,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
           )}
 
           <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
-            Supports direct <code>.mp4/.mp3/.webm</code> links, extensionless CDN streams, webpages with embedded HTML5 video, a native YouTube client chain inside the APK, Piped/Invidious servers, and self-hosted/Termux Cobalt endpoints. Adaptive YouTube tracks are listed separately (video-only / audio-only) — use the yt-dlp Batch Script for a muxed file. Save directly to Device Downloads or {b('NOVA Offline Player')}.
+            Supports direct <code>.mp4/.mp3/.webm</code> links, extensionless CDN streams, webpages with embedded HTML5 video, a native YouTube client chain inside the APK, Piped/Invidious servers, and self-hosted/Termux Cobalt endpoints. Adaptive YouTube tracks are listed separately (video-only / audio-only) — H.264 MP4 + AAC M4A pairs can be muxed into one MP4 on-device with <b>Mux MP4</b>, while WebM/VP9/Opus and AV1 streams use the yt-dlp Batch Script. Gated or signature-protected videos fall back to YouTube&apos;s official embedded player. Save directly to Device Downloads or {b('NOVA Offline Player')}.
           </p>
         </div>
       ) : (
@@ -852,9 +981,16 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
         </>
       )}
 
-      <Modal open={!!dlPrompt} onClose={() => setDlPrompt(null)} title="Save Media Download As">
+      <Modal open={!!dlPrompt} onClose={() => setDlPrompt(null)} title={dlPrompt?.muxPair ? 'Mux Adaptive Video + Audio (MP4)' : 'Save Media Download As'}>
         {dlPrompt && (
           <div className="space-y-3">
+            {dlPrompt.muxPair && (
+              <div className="rounded-xl border border-[var(--accent)]/40 bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] p-2.5 text-[9.5px] leading-relaxed">
+                <p className="font-bold text-[var(--accent-2)]">Muxing adaptive pair on-device (H.264/AVC + AAC → MP4)</p>
+                <p className="truncate text-[var(--muted)]">Video: {dlPrompt.muxPair.video.label}</p>
+                <p className="truncate text-[var(--muted)]">Audio: {dlPrompt.muxPair.audio.label}</p>
+              </div>
+            )}
             <label className="block">
               <span className="micro mb-1 block">Edit File Name</span>
               <input
@@ -875,7 +1011,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
                 ['downloads', 'Device Downloads', 'Standard Downloads folder / Android Download Manager', Download],
                 ['ask-folder', supportsSaveFilePicker() ? 'Choose Folder When Ready…' : 'Prompt Save Location When Ready…', 'Opens Save-As location chooser after stream finishes', FolderOpen],
                 ['player', b('NOVA Offline Player (IndexedDB)'), 'Save inside app for background & offline playback', Music],
-              ] as const).map(([destId, label, sub, Icon]) => (
+              ] as const).filter(([destId]) => !dlPrompt.muxPair || destId !== 'ask-folder').map(([destId, label, sub, Icon]) => (
                 <button
                   key={destId}
                   type="button"
@@ -902,9 +1038,13 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
               <Btn
                 variant="grad"
                 className="flex-1"
-                onClick={() => void runConfirmedDownload(normalizeSaveFilename(dlPrompt.name, dlPrompt.defaultName), dlPrompt.dest, dlPrompt.overrideStreamUrl, dlPrompt.streamKind)}
+                onClick={() => {
+                  const name = normalizeSaveFilename(dlPrompt.name, dlPrompt.defaultName);
+                  if (dlPrompt.muxPair) void runConfirmedMux(name, dlPrompt.dest, dlPrompt.muxPair);
+                  else void runConfirmedDownload(name, dlPrompt.dest, dlPrompt.overrideStreamUrl, dlPrompt.streamKind);
+                }}
               >
-                <Download size={13} /> Start Download
+                {dlPrompt.muxPair ? <><Combine size={13} /> Mux MP4</> : <><Download size={13} /> Start Download</>}
               </Btn>
             </div>
           </div>

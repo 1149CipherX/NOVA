@@ -64,7 +64,15 @@ schema and the manual device test matrix.
   downloads are registered in the host `MainHostBase.mediaAssets` map via
   reflection under a fresh UUID token and emitted as
   `https://appassets.androidplatform.net/media/<token>` so the WebView asset
-  loader can open them.
+  loader can open them. On-device adaptive muxing pairs an H.264/AVC video-only
+  (`mp4-avc`) stream with an M4A/AAC audio adaptive stream through
+  `MediaExtractor` + `MediaMuxer` (no re-encoding; `256 MB` per-stream and
+  `320 MB` combined caps; WebM/VP9/Opus and AV1 stay out of scope and fall back
+  to yt-dlp) and reuses the `downloadMediaToDeviceNative` bridge modes
+  `mux-mp4` (saved under `Downloads/NOVA`) and `mux-player` (registered in
+  `mediaAssets` like player-cache files) with JSON `{ videoUrl, audioUrl }`
+  payloads; temp files are cleaned up in `finally`, and `text/`/HTML/JSON
+  responses are rejected with expired-URL guidance.
 - `java/nova/sami/app/NovaBriefTileService.java` — `TileService` for the
   quick-settings tile (`QS_TILE`, `BIND_QUICK_SETTINGS_TILE`); it refreshes its
   label/subtitle and opens NOVA on Home when tapped (using
@@ -105,7 +113,7 @@ Release overlays are applied by `scripts/apk-release.mjs`:
 ```powershell
 npm run appmint:build
 $env:NOVA_KEYSTORE_PASS = '<keystore password>'   # never committed
-npm run apk:release -- --version-code 1151024 --version-name "11.50.1021 Glasiar" `
+npm run apk:release -- --version-code 1151025 --version-name "11.50.1022 Glasiar" `
   --native-overlay native/glasiar-shell --native-java native/glasiar-shell/java
 ```
 

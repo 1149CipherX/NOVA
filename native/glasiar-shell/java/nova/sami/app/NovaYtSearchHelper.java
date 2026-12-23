@@ -3,6 +3,10 @@ package nova.sami.app;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -18,6 +22,7 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -25,6 +30,7 @@ import java.lang.reflect.Field;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -44,6 +50,8 @@ import java.util.regex.Pattern;
 public final class NovaYtSearchHelper {
     private static final int MAX_RESULTS = 20;
     private static final long MAX_DIRECT_MEDIA_BYTES = 256L * 1024L * 1024L;
+    private static final long MAX_MUX_STREAM_BYTES = 256L * 1024L * 1024L;
+    private static final long MAX_MUX_TOTAL_BYTES = 320L * 1024L * 1024L;
     private static final AtomicBoolean DL_ACTIVE = new AtomicBoolean(false);
     private static final Pattern ENTRY_PATTERN = Pattern.compile("<entry>([\\s\\S]*?)</entry>");
     private static final Pattern VIDEO_ID_PATTERN = Pattern.compile("<yt:videoId>([^<]+)</yt:videoId>");
@@ -294,12 +302,20 @@ public final class NovaYtSearchHelper {
                 res.put("message", "Android activity unavailable.");
                 return res.toString();
             }
-            URL parsed = new URL(rawUrl.trim());
-            String proto = parsed.getProtocol().toLowerCase(Locale.US);
-            if (!"https".equals(proto) && !"http".equals(proto)) {
-                res.put("ok", false);
-                res.put("message", "Only HTTP/HTTPS download URLs are allowed.");
-                return res.toString();
+            final boolean isMux = "mux-mp4".equalsIgnoreCase(mode) || "mux-player".equalsIgnoreCase(mode);
+            final String rawPayload = rawUrl == null ? "" : rawUrl.trim();
+            if (isMux) {
+                JSONObject payload = new JSONObject(rawPayload);
+                requireHttpUrl(payload.optString("videoUrl", "").trim());
+                requireHttpUrl(payload.optString("audioUrl", "").trim());
+            } else {
+                URL parsed = new URL(rawPayload);
+                String proto = parsed.getProtocol().toLowerCase(Locale.US);
+                if (!"https".equals(proto) && !"http".equals(proto)) {
+                    res.put("ok", false);
+                    res.put("message", "Only HTTP/HTTPS download URLs are allowed.");
+                    return res.toString();
+                }
             }
             if (!DL_ACTIVE.compareAndSet(false, true)) {
                 res.put("ok", false);
@@ -307,7 +323,8 @@ public final class NovaYtSearchHelper {
                 return res.toString();
             }
             final boolean isPlayerCache = "player-cache".equalsIgnoreCase(mode);
-            final String cleanName = sanitizeFilename(rawName, "audio".equalsIgnoreCase(mode) ? "nova-audio.m4a" : "nova-video.mp4");
+            final boolean isPlayerMux = "mux-player".equalsIgnoreCase(mode);
+            final String cleanName = sanitizeFilename(rawName, "audio".equalsIgnoreCase(mode) ? "nova-audio.m4a" : (isMux ? "nova-muxed.mp4" : "nova-video.mp4"));
 
             Thread worker = new Thread(new Runnable() {
                 @Override
@@ -315,8 +332,20 @@ public final class NovaYtSearchHelper {
                     HttpURLConnection conn = null;
                     String resolvedCleanName = cleanName;
                     try {
-                        emitDownloadEvent(activity, "starting", 0, 0L, 0L, cleanName, mode, "", "Connecting to stream…");
-                        conn = openFollowedConnection(rawUrl.trim(), "GET", null, null, 15000, 30000);
+                        emitDownloadEvent(activity, "starting", 0, 0L, 0L, cleanName, mode, "", isMux ? "Preparing native MP4 mux…" : "Connecting to stream…");
+                        if (isMux) {
+                            JSONObject payload = new JSONObject(rawPayload);
+                            runMuxDownload(
+                                activity,
+                                payload.optString("videoUrl", "").trim(),
+                                payload.optString("audioUrl", "").trim(),
+                                ensureMp4Name(cleanName),
+                                mode,
+                                isPlayerMux
+                            );
+                            return;
+                        }
+                        conn = openFollowedConnection(rawPayload, "GET", null, null, 15000, 30000);
                         int code = conn.getResponseCode();
                         if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
                         long total = conn.getContentLengthLong();
@@ -401,7 +430,11 @@ public final class NovaYtSearchHelper {
             }, "nova-media-dl");
             worker.start();
             res.put("ok", true);
-            res.put("message", isPlayerCache ? "Caching stream natively for NOVA Player…" : "Saving " + cleanName + " to Downloads/NOVA…");
+            res.put("message", isPlayerMux
+                ? "Muxing H.264 video + AAC audio into NOVA Player cache…"
+                : ("mux-mp4".equalsIgnoreCase(mode)
+                    ? "Muxing H.264 video + AAC audio into " + ensureMp4Name(cleanName) + "…"
+                    : (isPlayerCache ? "Caching stream natively for NOVA Player…" : "Saving " + cleanName + " to Downloads/NOVA…")));
             return res.toString();
         } catch (Throwable err) {
             DL_ACTIVE.set(false);
@@ -437,6 +470,349 @@ public final class NovaYtSearchHelper {
         String token = UUID.randomUUID().toString();
         ((ConcurrentHashMap<String, Uri>) registry).put(token, Uri.fromFile(file));
         return token;
+    }
+
+    private static void requireHttpUrl(String raw) {
+        if (raw == null || raw.trim().isEmpty()) throw new IllegalStateException("Missing media URL for native mux.");
+        try {
+            URL u = new URL(raw.trim());
+            String proto = u.getProtocol().toLowerCase(Locale.US);
+            if (!"https".equals(proto) && !"http".equals(proto)) {
+                throw new IllegalStateException("Only HTTP/HTTPS download URLs are allowed.");
+            }
+            if (u.getHost() == null || u.getHost().isEmpty()) throw new IllegalStateException("Invalid media URL host.");
+        } catch (java.net.MalformedURLException err) {
+            throw new IllegalStateException("Invalid media URL for native mux.");
+        }
+    }
+
+    private static String ensureMp4Name(String raw) {
+        String name = raw == null ? "" : raw.trim();
+        if (name.isEmpty()) return "nova-muxed.mp4";
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) return name.substring(0, dot + 1) + "mp4";
+        return name + ".mp4";
+    }
+
+    /**
+     * Downloads a separate adaptive video-only track and audio-only track and remuxes them
+     * on-device into one MP4 (H.264/AVC video in MP4 + AAC audio in M4A only). Emits the
+     * usual `downloading` / `done` events on `nova:arroxy-download`; any failure is thrown
+     * to the worker's error handler.
+     */
+    private static void runMuxDownload(
+        final Activity activity,
+        final String videoUrl,
+        final String audioUrl,
+        final String outName,
+        final String mode,
+        final boolean playerCache
+    ) throws Exception {
+        File muxDir = new File(activity.getCacheDir(), "nova_arroxy_mux");
+        if (!muxDir.exists() && !muxDir.mkdirs()) throw new IllegalStateException("Could not create the mux work directory.");
+        long cutoff = System.currentTimeMillis() - 6L * 3600L * 1000L;
+        File[] stale = muxDir.listFiles();
+        if (stale != null) {
+            for (File f : stale) {
+                if (f != null && f.lastModified() < cutoff) {
+                    try { f.delete(); } catch (Throwable ignored) {}
+                }
+            }
+        }
+        final String finalName = ensureMp4Name(outName);
+        String token = UUID.randomUUID().toString().replace("-", "");
+        File videoTmp = new File(muxDir, "v-" + token + ".bin");
+        File audioTmp = new File(muxDir, "a-" + token + ".bin");
+        File muxed = new File(muxDir, "m-" + token + ".mp4");
+        try {
+            long videoBytes = downloadMuxInput(activity, videoUrl, videoTmp, finalName, mode, 2, 36, "Downloading video track", "video");
+            emitDownloadEvent(activity, "downloading", 40, videoBytes, videoBytes, finalName, mode, "", "Inspecting video track…");
+            long audioBytes = downloadMuxInput(activity, audioUrl, audioTmp, finalName, mode, 40, 36, "Downloading audio track", "audio");
+            long totalInput = videoBytes + audioBytes;
+            if (totalInput > MAX_MUX_TOTAL_BYTES) throw new IllegalStateException("Mux inputs exceed the 320 MB combined cap.");
+            emitDownloadEvent(activity, "downloading", 78, totalInput, totalInput, finalName, mode, "", "Muxing MP4 (H.264 video + AAC audio) on-device…");
+            muxAvcAacToMp4(activity, videoTmp, audioTmp, muxed, finalName, mode, totalInput);
+            if (!muxed.exists() || muxed.length() <= 0L) throw new IllegalStateException("The muxer produced no output.");
+            long outLen = muxed.length();
+
+            if (playerCache) {
+                File cacheDir = new File(activity.getCacheDir(), "nova_arroxy");
+                if (!cacheDir.exists()) cacheDir.mkdirs();
+                trimCacheDir(cacheDir, 4, 12L * 3600L * 1000L);
+                File dest = new File(cacheDir, finalName);
+                if (dest.exists()) {
+                    try { dest.delete(); } catch (Throwable ignored) {}
+                }
+                if (!muxed.renameTo(dest)) copyFile(muxed, dest);
+                if (!dest.exists() || dest.length() <= 0L) {
+                    try { dest.delete(); } catch (Throwable ignored) {}
+                    throw new IllegalStateException("Could not write the muxed MP4 into the player cache.");
+                }
+                String mediaToken;
+                try {
+                    mediaToken = registerMediaAsset(activity, dest);
+                } catch (Throwable regErr) {
+                    try { dest.delete(); } catch (Throwable ignored) {}
+                    throw regErr;
+                }
+                String localUrl = "https://appassets.androidplatform.net/media/" + mediaToken;
+                emitDownloadEvent(activity, "done", 100, dest.length(), Math.max(totalInput, dest.length()), finalName, mode, localUrl, "Muxed MP4 cached for NOVA Player import");
+                return;
+            }
+
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, finalName);
+                values.put(MediaStore.Downloads.MIME_TYPE, "video/mp4");
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/NOVA");
+                ContentResolver cr = activity.getContentResolver();
+                Uri itemUri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (itemUri == null) throw new IllegalStateException("Could not create Download entry");
+                try (InputStream in = new FileInputStream(muxed);
+                     OutputStream out = cr.openOutputStream(itemUri)) {
+                    if (out == null) throw new IllegalStateException("Download stream failed");
+                    copyMuxOutput(in, out, outLen);
+                }
+                emitDownloadEvent(activity, "done", 100, outLen, Math.max(totalInput, outLen), finalName, mode, "", "Muxed MP4 saved to Downloads/NOVA/" + finalName);
+                toastOnUi(activity, "Saved to Downloads/NOVA: " + finalName);
+            } else {
+                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NOVA");
+                if (!dir.exists()) dir.mkdirs();
+                File dest = new File(dir, finalName);
+                copyFile(muxed, dest);
+                emitDownloadEvent(activity, "done", 100, dest.length(), Math.max(totalInput, dest.length()), finalName, mode, "", "Muxed MP4 saved to Downloads/NOVA/" + finalName);
+                toastOnUi(activity, "Saved to Downloads/NOVA: " + finalName);
+            }
+        } finally {
+            try { videoTmp.delete(); } catch (Throwable ignored) {}
+            try { audioTmp.delete(); } catch (Throwable ignored) {}
+            try { muxed.delete(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static long downloadMuxInput(
+        final Activity activity,
+        final String rawUrl,
+        final File dest,
+        final String displayName,
+        final String mode,
+        final int pctStart,
+        final int pctSpan,
+        final String label,
+        final String kind
+    ) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = openFollowedConnection(rawUrl, "GET", null, null, 15000, 45000);
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) throw new IllegalStateException(label + " failed: HTTP " + code);
+            String mime = conn.getContentType();
+            String mimeLow = mime != null ? mime.toLowerCase(Locale.US) : "";
+            if (mimeLow.startsWith("text/") || mimeLow.contains("json") || mimeLow.contains("html")) {
+                throw new IllegalStateException(label + " did not return media (content type " + mimeLow + "); the stream URL may have expired. Re-resolve the link and try again.");
+            }
+            long declared = conn.getContentLengthLong();
+            if (declared > MAX_MUX_STREAM_BYTES) throw new IllegalStateException(label + " exceeds the 256 MB stream cap.");
+            long written = 0L;
+            long lastEmit = 0L;
+            byte[] buf = new byte[65536];
+            try (InputStream in = conn.getInputStream();
+                 FileOutputStream out = new FileOutputStream(dest, false)) {
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    written += n;
+                    if (written > MAX_MUX_STREAM_BYTES) throw new IllegalStateException(label + " exceeded the 256 MB stream cap.");
+                    out.write(buf, 0, n);
+                    long now = System.currentTimeMillis();
+                    if (now - lastEmit >= 220L) {
+                        lastEmit = now;
+                        int pct;
+                        if (declared > 0L) {
+                            pct = pctStart + (int) Math.min((long) (pctSpan - 1), (written * (long) pctSpan) / declared);
+                        } else {
+                            pct = pctStart + (int) Math.min((long) (pctSpan - 1), written / 1048576L);
+                        }
+                        emitDownloadEvent(activity, "downloading", Math.max(0, Math.min(99, pct)), written, Math.max(declared, written), displayName, mode, "",
+                            String.format(Locale.US, "%s… %.1f MB", label, written / 1048576.0));
+                    }
+                }
+                out.flush();
+            }
+            if (written <= 0L) throw new IllegalStateException(label + " was empty.");
+            return written;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static boolean readMuxSample(MediaExtractor extractor, ByteBuffer buffer, MediaCodec.BufferInfo info) {
+        buffer.clear();
+        int size = extractor.readSampleData(buffer, 0);
+        if (size < 0) return false;
+        info.offset = 0;
+        info.size = size;
+        info.presentationTimeUs = extractor.getSampleTime();
+        info.flags = extractor.getSampleFlags();
+        buffer.position(0);
+        buffer.limit(size);
+        extractor.advance();
+        return true;
+    }
+
+    private static void muxAvcAacToMp4(
+        final Activity activity,
+        final File videoFile,
+        final File audioFile,
+        final File outFile,
+        final String displayName,
+        final String mode,
+        final long totalInputBytes
+    ) throws Exception {
+        MediaExtractor videoEx = null;
+        MediaExtractor audioEx = null;
+        MediaMuxer muxer = null;
+        boolean muxStarted = false;
+        try {
+            videoEx = new MediaExtractor();
+            videoEx.setDataSource(videoFile.getAbsolutePath());
+            int vTrack = -1;
+            MediaFormat vFmt = null;
+            for (int i = 0; i < videoEx.getTrackCount(); i++) {
+                MediaFormat f = videoEx.getTrackFormat(i);
+                String m = f.getString(MediaFormat.KEY_MIME);
+                if (m != null && m.toLowerCase(Locale.US).startsWith("video/")) {
+                    if (!"video/avc".equalsIgnoreCase(m)) {
+                        throw new IllegalStateException("Video track is " + m + "; on-device mux only supports H.264/AVC in MP4. Use the yt-dlp Batch Script for WebM/VP9/Opus or AV1 streams.");
+                    }
+                    vTrack = i;
+                    vFmt = f;
+                    break;
+                }
+            }
+            if (vTrack < 0 || vFmt == null) throw new IllegalStateException("No video track found in the resolved video stream. Use the yt-dlp Batch Script for this link.");
+            if (!vFmt.containsKey("csd-0")) throw new IllegalStateException("Video track has no H.264 codec configuration; cannot mux natively.");
+            videoEx.selectTrack(vTrack);
+
+            audioEx = new MediaExtractor();
+            audioEx.setDataSource(audioFile.getAbsolutePath());
+            int aTrack = -1;
+            MediaFormat aFmt = null;
+            for (int i = 0; i < audioEx.getTrackCount(); i++) {
+                MediaFormat f = audioEx.getTrackFormat(i);
+                String m = f.getString(MediaFormat.KEY_MIME);
+                if (m != null && m.toLowerCase(Locale.US).startsWith("audio/")) {
+                    if (!"audio/mp4a-latm".equalsIgnoreCase(m)) {
+                        throw new IllegalStateException("Audio track is " + m + "; on-device mux only supports AAC (M4A) audio. Use the yt-dlp Batch Script for WebM/Opus audio.");
+                    }
+                    aTrack = i;
+                    aFmt = f;
+                    break;
+                }
+            }
+            if (aTrack < 0 || aFmt == null) throw new IllegalStateException("No audio track found in the resolved audio stream. Use the yt-dlp Batch Script for this link.");
+            audioEx.selectTrack(aTrack);
+
+            int vSize = vFmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE) ? vFmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) : 0;
+            int aSize = aFmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE) ? aFmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) : 0;
+            if (vSize <= 0) vSize = 4 * 1024 * 1024;
+            if (aSize <= 0) aSize = 1024 * 1024;
+            vSize = Math.max(1024 * 1024, Math.min(vSize, 32 * 1024 * 1024));
+            aSize = Math.max(64 * 1024, Math.min(aSize, 8 * 1024 * 1024));
+            ByteBuffer vBuf = ByteBuffer.allocate(vSize);
+            ByteBuffer aBuf = ByteBuffer.allocate(aSize);
+            MediaCodec.BufferInfo vInfo = new MediaCodec.BufferInfo();
+            MediaCodec.BufferInfo aInfo = new MediaCodec.BufferInfo();
+
+            muxer = new MediaMuxer(outFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int vMux = muxer.addTrack(vFmt);
+            int aMux = muxer.addTrack(aFmt);
+            muxer.start();
+            muxStarted = true;
+
+            boolean hasV = readMuxSample(videoEx, vBuf, vInfo);
+            boolean hasA = readMuxSample(audioEx, aBuf, aInfo);
+            long written = 0L;
+            long samples = 0L;
+            long lastEmit = 0L;
+            while (hasV || hasA) {
+                boolean writeVideo = hasV && (!hasA || vInfo.presentationTimeUs <= aInfo.presentationTimeUs);
+                if (writeVideo) {
+                    if (vInfo.size > 0) {
+                        muxer.writeSampleData(vMux, vBuf, vInfo);
+                        written += vInfo.size;
+                        samples++;
+                    }
+                    hasV = readMuxSample(videoEx, vBuf, vInfo);
+                } else {
+                    if (aInfo.size > 0) {
+                        muxer.writeSampleData(aMux, aBuf, aInfo);
+                        written += aInfo.size;
+                        samples++;
+                    }
+                    hasA = readMuxSample(audioEx, aBuf, aInfo);
+                }
+                long now = System.currentTimeMillis();
+                if (now - lastEmit >= 250L) {
+                    lastEmit = now;
+                    int pct = 80;
+                    if (totalInputBytes > 0L) pct = 80 + (int) Math.min(19L, (written * 19L) / totalInputBytes);
+                    emitDownloadEvent(activity, "downloading", Math.max(80, Math.min(99, pct)), written, Math.max(totalInputBytes, written), displayName, mode, "", "Muxing MP4 (H.264 + AAC)…");
+                }
+            }
+            if (samples <= 0L) throw new IllegalStateException("No media samples were available to mux.");
+            muxer.stop();
+            muxStarted = false;
+        } finally {
+            if (muxer != null) {
+                if (muxStarted) {
+                    try { muxer.stop(); } catch (Throwable ignored) {}
+                }
+                try { muxer.release(); } catch (Throwable ignored) {}
+            }
+            if (videoEx != null) {
+                try { videoEx.release(); } catch (Throwable ignored) {}
+            }
+            if (audioEx != null) {
+                try { audioEx.release(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static void copyMuxOutput(InputStream in, OutputStream out, long maxBytes) throws Exception {
+        byte[] buf = new byte[65536];
+        int n;
+        long total = 0L;
+        while ((n = in.read(buf)) != -1) {
+            total += n;
+            if (total > maxBytes + 1024L) throw new IllegalStateException("Muxed output exceeded the expected size cap.");
+            out.write(buf, 0, n);
+        }
+        out.flush();
+    }
+
+    private static void copyFile(File src, File dest) throws Exception {
+        boolean ok = false;
+        try (InputStream in = new FileInputStream(src);
+             OutputStream out = new FileOutputStream(dest, false)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            out.flush();
+            ok = true;
+        } finally {
+            if (!ok) {
+                try { dest.delete(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static void toastOnUi(final Activity activity, final String message) {
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try { Toast.makeText(activity, message, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
+            }
+        });
     }
 
     private static void copyBoundedWithProgress(Activity activity, InputStream in, OutputStream out, long totalBytes, String filename, String mode) throws Exception {
