@@ -19,17 +19,20 @@ export interface ResolvedMediaStream {
   quality?: string;
   mime?: string;
   sizeText?: string;
+  /** Adaptive-only video track that carries no audio; pair with a separate audio track or use yt-dlp to mux. */
+  videoOnly?: boolean;
 }
 
 export interface ArroxyResolutionResult {
   ok: boolean;
-  sourceKind: 'direct' | 'webpage' | 'cobalt' | 'piped' | 'invidious' | 'none';
+  sourceKind: 'direct' | 'webpage' | 'youtube' | 'cobalt' | 'piped' | 'invidious' | 'none';
   title?: string;
   author?: string;
   thumb?: string;
   streams: ResolvedMediaStream[];
   note?: string;
   turnstileBlocked?: boolean;
+  youtubeGated?: boolean;
 }
 
 export interface ArroxyHistoryEntry {
@@ -295,6 +298,299 @@ function qualityScore(label: string | undefined, targetFmt: string): number {
   return 5000 - Math.abs(h - wanted);
 }
 
+// ── Native-proxied YouTube InnerTube player chain ────────────────────────────
+// Runs through the APK's CORS-free `arroxy_http` bridge. Only direct `url`
+// formats are accepted: signatureCipher/cipher payloads are never decrypted and
+// login/anti-bot gates are reported, never bypassed.
+
+interface InnerTubeClient {
+  label: string;
+  clientName: string;
+  clientVersion: string;
+  clientId: string;
+  userAgent: string;
+  extra: Record<string, string | number>;
+}
+
+const YT_INNERTUBE_CLIENTS: InnerTubeClient[] = [
+  {
+    label: 'ANDROID 21.08.38',
+    clientName: 'ANDROID',
+    clientVersion: '21.08.38',
+    clientId: '3',
+    userAgent: 'com.google.android.youtube/21.08.38 (Linux; U; Android 14) gzip',
+    extra: { androidSdkVersion: 34, osName: 'Android', osVersion: '14' },
+  },
+  {
+    label: 'IOS 21.02.3',
+    clientName: 'IOS',
+    clientVersion: '21.02.3',
+    clientId: '5',
+    userAgent: 'com.google.ios.youtube/21.02.3 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)',
+    extra: { deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.1.0.0' },
+  },
+  {
+    label: 'ANDROID 21.03.36',
+    clientName: 'ANDROID',
+    clientVersion: '21.03.36',
+    clientId: '3',
+    userAgent: 'com.google.android.youtube/21.03.36 (Linux; U; Android 14) gzip',
+    extra: { androidSdkVersion: 34, osName: 'Android', osVersion: '14' },
+  },
+];
+
+const YT_INNERTUBE_PLAYER_URL = 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false';
+
+interface InnerTubeFormat {
+  itag?: number;
+  url?: string;
+  signatureCipher?: string;
+  cipher?: string;
+  mimeType?: string;
+  qualityLabel?: string;
+  bitrate?: number;
+  contentLength?: string;
+}
+
+interface InnerTubePlayerResponse {
+  playabilityStatus?: { status?: string; reason?: string };
+  streamingData?: { formats?: InnerTubeFormat[]; adaptiveFormats?: InnerTubeFormat[] };
+  videoDetails?: {
+    title?: string;
+    author?: string;
+    thumbnail?: { thumbnails?: { url?: string }[] };
+  };
+}
+
+function isDirectHttpUrl(raw: string | undefined): raw is string {
+  return typeof raw === 'string' && /^https?:\/\//i.test(raw.trim());
+}
+
+function innertubeVideoCodecRank(format: InnerTubeFormat): number {
+  const mime = (format.mimeType || '').toLowerCase();
+  if (mime.includes('avc1')) return 3;
+  if (mime.includes('vp9') || mime.includes('vp09')) return 2;
+  if (mime.includes('av01')) return 1;
+  return 0;
+}
+
+function innerTubeStreamFromFormat(
+  format: InnerTubeFormat,
+  mode: 'muxed' | 'video-only' | 'audio',
+): ResolvedMediaStream | null {
+  const url = (format.url || '').trim();
+  if (!isDirectHttpUrl(url)) return null;
+  const rawMime = (format.mimeType || '').split(';')[0].trim().toLowerCase();
+  if (mode === 'audio') {
+    const mime = rawMime || 'audio/mp4';
+    const ext = extFromMimeOrUrl(mime, url, 'audio');
+    const kbps = format.bitrate && format.bitrate > 0 ? `${Math.round(format.bitrate / 1000)} kbps` : 'Audio';
+    return {
+      url,
+      label: `Audio only · ${kbps} · ${ext.toUpperCase()}`,
+      kind: 'audio',
+      quality: kbps,
+      mime,
+      ext,
+      sizeText: fmtSizeShort(Number(format.contentLength) || undefined),
+    };
+  }
+  const mime = rawMime || 'video/mp4';
+  const ext = extFromMimeOrUrl(mime, url, 'video');
+  const quality = format.qualityLabel || (format.itag ? `itag ${format.itag}` : 'Video');
+  const muxed = mode === 'muxed';
+  return {
+    url,
+    label: muxed
+      ? `${quality} · ${ext.toUpperCase()} · Video + Audio`
+      : `${quality} · ${ext.toUpperCase()} · Video only (no audio)`,
+    kind: 'video',
+    quality,
+    mime,
+    ext,
+    sizeText: fmtSizeShort(Number(format.contentLength) || undefined),
+    videoOnly: muxed ? undefined : true,
+  };
+}
+
+async function tryInnerTubeYouTube(videoId: string, fmt: string): Promise<ArroxyResolutionResult | null> {
+  const blocked: string[] = [];
+  let sawOkEmpty = false;
+  let sawCipherOnly = false;
+  let sawResponse = false;
+  let metadata: { title?: string; author?: string; thumb?: string } = {};
+
+  for (const client of YT_INNERTUBE_CLIENTS) {
+    const body = JSON.stringify({
+      context: {
+        client: {
+          clientName: client.clientName,
+          clientVersion: client.clientVersion,
+          gl: 'US',
+          hl: 'en',
+          ...client.extra,
+        },
+      },
+      videoId,
+      contentCheckOk: true,
+      racyCheckOk: true,
+    });
+    const res = await arroxyHttp(YT_INNERTUBE_PLAYER_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: '*/*',
+        'User-Agent': client.userAgent,
+        'X-YouTube-Client-Name': client.clientId,
+        'X-YouTube-Client-Version': client.clientVersion,
+        Origin: 'https://www.youtube.com',
+        Referer: 'https://www.youtube.com/',
+      },
+      body,
+      timeoutMs: 12000,
+    });
+    if (!res.ok || !res.body) continue;
+    let data: InnerTubePlayerResponse;
+    try {
+      data = JSON.parse(res.body) as InnerTubePlayerResponse;
+    } catch {
+      continue;
+    }
+    sawResponse = true;
+
+    if (!metadata.title && data.videoDetails?.title) {
+      const thumbs = data.videoDetails.thumbnail?.thumbnails;
+      metadata = {
+        title: data.videoDetails.title,
+        author: data.videoDetails.author,
+        thumb: thumbs && thumbs.length > 0 ? thumbs[thumbs.length - 1]?.url : undefined,
+      };
+    }
+
+    const status = (data.playabilityStatus?.status || '').toUpperCase();
+    const reason = (data.playabilityStatus?.reason || '').trim();
+    if (status && status !== 'OK') {
+      blocked.push(reason ? `${status}: ${reason}` : status);
+      continue;
+    }
+
+    const formats = Array.isArray(data.streamingData?.formats) ? data.streamingData.formats : [];
+    const adaptive = Array.isArray(data.streamingData?.adaptiveFormats) ? data.streamingData.adaptiveFormats : [];
+    const allFormats = [...formats, ...adaptive];
+    if (!allFormats.some(f => isDirectHttpUrl(f?.url))) {
+      if (allFormats.some(f => f?.signatureCipher || f?.cipher)) sawCipherOnly = true;
+      sawOkEmpty = true;
+      continue;
+    }
+
+    const muxedFormats = formats
+      .filter(f => isDirectHttpUrl(f?.url) && !/^audio\//i.test(f.mimeType || ''))
+      .sort((a, b) =>
+        qualityScore(b.qualityLabel, fmt) - qualityScore(a.qualityLabel, fmt)
+        || Number(b.bitrate || 0) - Number(a.bitrate || 0));
+
+    const videoFormats = adaptive
+      .filter(f => isDirectHttpUrl(f?.url) && (/^video\//i.test(f.mimeType || '') || (!f.mimeType && !!f.qualityLabel)))
+      .sort((a, b) => {
+        const q = qualityScore(b.qualityLabel, fmt) - qualityScore(a.qualityLabel, fmt);
+        if (q !== 0) return q;
+        const codec = innertubeVideoCodecRank(b) - innertubeVideoCodecRank(a);
+        if (codec !== 0) return codec;
+        const mp4 = Number((b.mimeType || '').toLowerCase().includes('mp4')) - Number((a.mimeType || '').toLowerCase().includes('mp4'));
+        if (mp4 !== 0) return mp4;
+        return Number(a.bitrate || 0) - Number(b.bitrate || 0);
+      });
+
+    const audioFormats = adaptive
+      .filter(f => isDirectHttpUrl(f?.url) && (/^audio\//i.test(f.mimeType || '') || (!f.mimeType && !!f.bitrate && !f.qualityLabel)))
+      .sort((a, b) => {
+        const mp4 = Number((b.mimeType || '').toLowerCase().includes('mp4')) - Number((a.mimeType || '').toLowerCase().includes('mp4'));
+        if (mp4 !== 0) return mp4;
+        return Number(b.bitrate || 0) - Number(a.bitrate || 0);
+      });
+
+    const dedupe = (
+      list: ResolvedMediaStream[],
+      max: number,
+      keyOf: (stream: ResolvedMediaStream) => string = s => `${s.label}|${s.ext}`,
+    ): ResolvedMediaStream[] => {
+      const out: ResolvedMediaStream[] = [];
+      const seen = new Set<string>();
+      for (const s of list) {
+        if (out.length >= max) break;
+        const key = keyOf(s);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(s);
+      }
+      return out;
+    };
+
+    const muxed = dedupe(
+      muxedFormats.map(f => innerTubeStreamFromFormat(f, 'muxed')).filter((s): s is ResolvedMediaStream => !!s),
+      3,
+    );
+    const audio = dedupe(
+      audioFormats.map(f => innerTubeStreamFromFormat(f, 'audio')).filter((s): s is ResolvedMediaStream => !!s),
+      3,
+      s => s.ext,
+    );
+    const adaptiveQuota = Math.max(1, 8 - muxed.length - audio.length);
+    const adaptiveVideos = dedupe(
+      videoFormats.map(f => innerTubeStreamFromFormat(f, 'video-only')).filter((s): s is ResolvedMediaStream => !!s),
+      adaptiveQuota,
+      s => s.quality || s.label,
+    );
+    const streams = [...muxed, ...adaptiveVideos, ...audio];
+    if (streams.length > 0) {
+      return {
+        ok: true,
+        sourceKind: 'youtube',
+        title: metadata.title,
+        author: metadata.author,
+        thumb: metadata.thumb,
+        streams,
+      };
+    }
+    sawOkEmpty = true;
+  }
+
+  if (!sawResponse && blocked.length === 0) {
+    return {
+      ok: false,
+      sourceKind: 'none',
+      streams: [],
+      note: 'YouTube player request failed on every native client. Check your connection or try a Piped/Invidious host.',
+    };
+  }
+  if (blocked.length > 0) {
+    return {
+      ok: false,
+      sourceKind: 'none',
+      streams: [],
+      youtubeGated: true,
+      note: `YouTube blocked stream access for this video (${blocked[0]}). Arroxy does not bypass sign-in or anti-bot checks; try another video, a Piped/Invidious host, or export to yt-dlp Batch Script.`,
+    };
+  }
+  if (sawCipherOnly) {
+    return {
+      ok: false,
+      sourceKind: 'none',
+      streams: [],
+      note: 'YouTube only returned signature-protected stream URLs (signatureCipher) for this video. Arroxy does not decrypt stream signatures; try a Piped/Invidious host or export to yt-dlp Batch Script.',
+    };
+  }
+  if (sawOkEmpty) {
+    return {
+      ok: false,
+      sourceKind: 'none',
+      streams: [],
+      note: 'YouTube returned no playable formats for this video on its Android/iOS clients (it may be age-, region- or DRM-restricted). Try a Piped/Invidious host or export to yt-dlp Batch Script.',
+    };
+  }
+  return null;
+}
+
 /** Queries a Piped or Invidious endpoint for downloadable muxed video & audio streams. */
 async function tryPipedOrInvidious(hostUrl: string, videoId: string, fmt: string): Promise<ArroxyResolutionResult | null> {
   const base = hostUrl.trim().replace(/\/+$/, '');
@@ -431,6 +727,29 @@ export async function resolveMediaInApp(
   const ep = extractorUrl.trim().replace(/\/+$/, '');
   const epHost = (() => { try { return new URL(ep).hostname; } catch { return ep; } })();
 
+  // 1b. Native-proxied YouTube InnerTube player chain (inside the APK only; the
+  // bridge proxies the POST so there is no browser CORS wall). Direct `url`
+  // formats only — gated / empty / cipher-only responses become explicit notes
+  // that stay attached to any later extractor failure so gating is never hidden.
+  let nativeYtNote: string | undefined;
+  let nativeYtGated = false;
+  if (ytId && getNovaNativeBridge()?.searchYouTubeNative) {
+    const yt = await tryInnerTubeYouTube(ytId, fmt).catch(() => null);
+    if (yt && yt.ok && yt.streams.length > 0) return yt;
+    if (yt && !yt.ok) {
+      nativeYtNote = yt.note;
+      nativeYtGated = Boolean(yt.youtubeGated);
+    }
+  }
+  const failWithYtNote = (note: string, extra?: Partial<ArroxyResolutionResult>): ArroxyResolutionResult => ({
+    ok: false,
+    sourceKind: 'none',
+    streams: [],
+    note: nativeYtNote ? `${nativeYtNote} ${note}` : note,
+    ...(nativeYtGated ? { youtubeGated: true } : {}),
+    ...extra,
+  });
+
   // 2. If a Piped/Invidious search host was saved in Media Player (or entered directly in Arroxy), query it cleanly
   const searchHost = getYtSearchHost();
   const candidateHosts = Array.from(new Set([
@@ -447,12 +766,7 @@ export async function resolveMediaInApp(
 
   // 3. Cobalt v7 / v10+ extraction via configured endpoint (or local Termux http://127.0.0.1:9000)
   if (!/^https?:\/\//i.test(ep)) {
-    return {
-      ok: false,
-      sourceKind: 'none',
-      streams: [],
-      note: 'Enter a valid http(s) Cobalt, Piped, Invidious, or Local Termux (127.0.0.1:9000) endpoint URL.',
-    };
+    return failWithYtNote('Enter a valid http(s) Cobalt, Piped, Invidious, or Local Termux (127.0.0.1:9000) endpoint URL.');
   }
 
   const cobaltRes = await arroxyHttp(ep, {
@@ -509,29 +823,18 @@ export async function resolveMediaInApp(
       const code = data.error?.code || data.text || `HTTP ${cobaltRes.status}`;
       const isTurnstile = /auth\.jwt|turnstile/i.test(String(code)) || cobaltRes.status === 400 || cobaltRes.status === 403;
       if (isTurnstile && ytId) {
-        return {
-          ok: false,
-          sourceKind: 'none',
-          streams: [],
-          turnstileBlocked: true,
-          note: `Public ${epHost} requires Turnstile browser captcha (${code}). Tap "Local Termux (127.0.0.1:9000)", configure a self-hosted Cobalt / Piped / Invidious host, paste any direct/webpage video URL, or use "yt-dlp Batch Script".`,
-        };
+        return failWithYtNote(
+          `Public ${epHost} requires Turnstile browser captcha (${code}). Tap "Local Termux (127.0.0.1:9000)", configure a self-hosted Cobalt / Piped / Invidious host, paste any direct/webpage video URL, or use "yt-dlp Batch Script".`,
+          { turnstileBlocked: true },
+        );
       }
-      return {
-        ok: false,
-        sourceKind: 'none',
-        streams: [],
-        note: `Extractor (${epHost}) returned: ${code}`,
-      };
+      return failWithYtNote(`Extractor (${epHost}) returned: ${code}`);
     } catch { /* fallback to generic error below */ }
   }
 
-  return {
-    ok: false,
-    sourceKind: 'none',
-    streams: [],
-    note: cobaltRes.error
+  return failWithYtNote(
+    cobaltRes.error
       ? `Extractor (${epHost}) unreachable: ${cobaltRes.error}`
       : `Could not resolve a downloadable video/audio stream from ${epHost}.`,
-  };
+  );
 }

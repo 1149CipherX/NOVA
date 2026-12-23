@@ -57,6 +57,14 @@ schema and the manual device test matrix.
   (`intervalMinutes` 15/30/60/180, `wifiOnly`, per-source weather/news/wiki
   flags) that refreshes cached weather, headline and interest Wiki summary for
   widgets without opening the app.
+- `java/nova/sami/app/NovaYtSearchHelper.java` - native Arroxy helpers backing
+  the existing `searchYouTubeNative` bridge (`arroxy_http` CORS-free HTTP proxy
+  with a 4 MB body cap, `arroxy_resolve` direct-stream probe and HTML5/OpenGraph
+  page extractor, cache trimming and MIME filename refinement). Player-cache
+  downloads are registered in the host `MainHostBase.mediaAssets` map via
+  reflection under a fresh UUID token and emitted as
+  `https://appassets.androidplatform.net/media/<token>` so the WebView asset
+  loader can open them.
 - `java/nova/sami/app/NovaBriefTileService.java` — `TileService` for the
   quick-settings tile (`QS_TILE`, `BIND_QUICK_SETTINGS_TILE`); it refreshes its
   label/subtitle and opens NOVA on Home when tapped (using
@@ -97,7 +105,7 @@ Release overlays are applied by `scripts/apk-release.mjs`:
 ```powershell
 npm run appmint:build
 $env:NOVA_KEYSTORE_PASS = '<keystore password>'   # never committed
-npm run apk:release -- --version-code 1151022 --version-name "11.50.1019 Glasiar" `
+npm run apk:release -- --version-code 1151024 --version-name "11.50.1021 Glasiar" `
   --native-overlay native/glasiar-shell --native-java native/glasiar-shell/java
 ```
 

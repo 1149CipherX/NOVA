@@ -21,6 +21,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
@@ -29,6 +30,8 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -335,7 +338,14 @@ public final class NovaYtSearchHelper {
                                  FileOutputStream out = new FileOutputStream(dest, false)) {
                                 copyBoundedWithProgress(activity, in, out, total, resolvedCleanName, mode);
                             }
-                            localUrl = "https://appassets.androidplatform.net/arroxy_cache/" + Uri.encode(resolvedCleanName);
+                            String mediaToken;
+                            try {
+                                mediaToken = registerMediaAsset(activity, dest);
+                            } catch (Throwable regErr) {
+                                try { dest.delete(); } catch (Throwable ignored) {}
+                                throw regErr;
+                            }
+                            localUrl = "https://appassets.androidplatform.net/media/" + mediaToken;
                             emitDownloadEvent(activity, "done", 100, dest.length(), Math.max(total, dest.length()), resolvedCleanName, mode, localUrl, "Cached for NOVA Player import");
                         } else if (Build.VERSION.SDK_INT >= 29) {
                             ContentValues values = new ContentValues();
@@ -401,6 +411,32 @@ public final class NovaYtSearchHelper {
             } catch (Throwable ignored) {}
             return res.toString();
         }
+    }
+
+    /**
+     * Registers a downloaded cache file in the host activity's private media asset map so the
+     * WebView can read it through the asset loader's /media/<token> handler without exposing a
+     * raw file path. The map is owned by MainHostBase and is cleared whenever the user picks a
+     * new SAF folder, so cached playback links are refreshed on every download.
+     */
+    @SuppressWarnings("unchecked")
+    private static String registerMediaAsset(Activity activity, File file) throws Exception {
+        Object registry = null;
+        Class<?> cls = activity.getClass();
+        while (cls != null && registry == null) {
+            try {
+                Field field = cls.getDeclaredField("mediaAssets");
+                field.setAccessible(true);
+                registry = field.get(activity);
+            } catch (NoSuchFieldException ignored) {}
+            cls = cls.getSuperclass();
+        }
+        if (!(registry instanceof ConcurrentHashMap)) {
+            throw new IllegalStateException("NOVA media stream registry is unavailable; cached file cannot be opened in the player.");
+        }
+        String token = UUID.randomUUID().toString();
+        ((ConcurrentHashMap<String, Uri>) registry).put(token, Uri.fromFile(file));
+        return token;
     }
 
     private static void copyBoundedWithProgress(Activity activity, InputStream in, OutputStream out, long totalBytes, String filename, String mode) throws Exception {
@@ -598,7 +634,7 @@ public final class NovaYtSearchHelper {
                 int total = 0;
                 while ((n = stream.read(buf)) != -1) {
                     total += n;
-                    if (total > 2 * 1024 * 1024) break;
+                    if (total > 4 * 1024 * 1024) break;
                     bufOut.write(buf, 0, n);
                 }
                 stream.close();

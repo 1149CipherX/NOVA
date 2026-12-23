@@ -18,9 +18,31 @@ interface QueueItem { id: string; url: string; fmt: string }
 type ArroxyPlatform = 'termux' | 'linux' | 'windows';
 interface YtPreview { id: string | null; title: string; author: string; thumb: string }
 type ArroxySaveDest = 'downloads' | 'ask-folder' | 'player';
-interface DownloadPromptState { defaultName: string; name: string; dest: ArroxySaveDest; overrideStreamUrl?: string }
+interface DownloadPromptState { defaultName: string; name: string; dest: ArroxySaveDest; overrideStreamUrl?: string; streamKind?: 'video' | 'audio' }
 const bashQuote = (value: string) => `'${value.replace(/'/g, `'"'"'`)}'`;
 const psQuote = (value: string) => `'${value.replace(/'/g, `''`)}'`;
+
+/** Picks a stream that can be saved as a complete file without manual muxing. */
+export function pickAutoDownloadStream(streams: ResolvedMediaStream[], wantAudio: boolean): ResolvedMediaStream | null {
+  if (wantAudio) return streams.find(s => s.kind === 'audio') ?? null;
+  return streams.find(s => s.kind === 'video' && !s.videoOnly) ?? null;
+}
+
+/** Re-types a cached blob from its filename extension (the /media/ handler serves octet-stream). */
+export function mimeFromExtension(name: string, kind: 'video' | 'audio'): string {
+  const ext = (name.split('?')[0].split('#')[0].match(/\.([a-z0-9]{2,5})$/i)?.[1] || '').toLowerCase();
+  switch (ext) {
+    case 'mp3': return 'audio/mpeg';
+    case 'm4a': case 'aac': return 'audio/mp4';
+    case 'wav': return 'audio/wav';
+    case 'ogg': case 'opus': return 'audio/ogg';
+    case 'flac': return 'audio/flac';
+    case 'webm': return kind === 'audio' ? 'audio/webm' : 'video/webm';
+    case 'mkv': return 'video/x-matroska';
+    case 'mov': return 'video/quicktime';
+    default: return kind === 'audio' ? 'audio/mp4' : 'video/mp4';
+  }
+}
 
 /** YouTube & video/audio downloader + Termux/Linux/PowerShell yt-dlp batch generator. */
 export function Arroxy({ onBack, onNavigate }: ModuleProps) {
@@ -33,7 +55,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
     const prefill = lsGet<string>('nova_arroxy_prefill', '');
     return typeof prefill === 'string' && prefill ? prefill : '';
   });
-  const activeNativeJobRef = useRef<{ sourceUrl: string; fmt: string }>({ sourceUrl: '', fmt: 'best' });
+  const activeNativeJobRef = useRef<{ sourceUrl: string; fmt: string; audio: boolean }>({ sourceUrl: '', fmt: 'best', audio: false });
   const pushHistory = (entry: Omit<ArroxyHistoryEntry, 'id' | 'at'>) => {
     setHistory(prev => [{ ...entry, id: uid(), at: new Date().toISOString() }, ...prev].slice(0, 40));
   };
@@ -56,7 +78,13 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
         setDlProgress(typeof detail.percent === 'number' ? Math.max(0.05, detail.percent / 100) : 0.35);
         setBusyMsg(detail.message || 'Downloading natively inside app…');
       } else if (detail.stage === 'done') {
-        if (detail.mode === 'player-cache' && detail.localUrl) {
+        if (detail.mode === 'player-cache') {
+          if (!detail.localUrl) {
+            setBusyMsg(null);
+            setDlProgress(null);
+            setDlError('The cached stream could not be exposed to NOVA Player. Try again, or use the yt-dlp Batch Script for this link.');
+            return;
+          }
           setBusyMsg('Importing into Offline Media Player…');
           setDlProgress(0.95);
           void netDownloadBlob({
@@ -72,8 +100,13 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
               return;
             }
             const name = detail.filename || 'nova-media.mp4';
-            const audioLike = /\.(mp3|m4a|aac|wav|ogg|flac)$/i.test(name);
-            const savedTrack = await addMediaBlobToLibrary(blobRes.data, name, audioLike ? 'audio' : 'video');
+            const kind: 'audio' | 'video' = job.audio ? 'audio' : 'video';
+            // The native /media/ handler always serves application/octet-stream, so
+            // re-type the downloaded blob from the filename before storing it.
+            const typed = blobRes.data.type && blobRes.data.type !== 'application/octet-stream'
+              ? blobRes.data
+              : blobRes.data.slice(0, blobRes.data.size, mimeFromExtension(name, kind));
+            const savedTrack = await addMediaBlobToLibrary(typed, name, kind);
             setLastSavedTrackName(savedTrack.name);
             pushHistory({
               filename: savedTrack.name,
@@ -238,10 +271,10 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
     const ext = overrideStream?.ext || (wantAudio ? (fmt === 'flac' ? 'm4a' : fmt) : 'mp4');
     const baseName = (preview?.title || `nova-${parseYouTubeVideoId(firstUrl) ?? 'media'}`).replace(/[\\/:*?"<>|]+/g, ' ').trim();
     const defaultName = baseName.toLowerCase().endsWith(`.${ext}`) ? baseName : `${baseName}.${ext}`;
-    setDlPrompt({ defaultName, name: defaultName, dest: defaultDest, overrideStreamUrl: overrideStream?.url });
+    setDlPrompt({ defaultName, name: defaultName, dest: defaultDest, overrideStreamUrl: overrideStream?.url, streamKind: overrideStream?.kind });
   };
 
-  const runConfirmedDownload = async (outName: string, dest: ArroxySaveDest, overrideStreamUrl?: string) => {
+  const runConfirmedDownload = async (outName: string, dest: ArroxySaveDest, overrideStreamUrl?: string, overrideKind?: 'video' | 'audio') => {
     setDlPrompt(null);
     setDlError(null);
     setLastSavedTrackName(null);
@@ -260,7 +293,9 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
       return;
     }
 
-    const wantAudio = fmt === 'mp3' || fmt === 'm4a' || fmt === 'flac' || /\.(mp3|m4a|aac|wav|ogg|flac)$/i.test(outName);
+    const wantAudio = overrideKind
+      ? overrideKind === 'audio'
+      : (fmt === 'mp3' || fmt === 'm4a' || fmt === 'flac' || /\.(mp3|m4a|aac|wav|ogg|flac)$/i.test(outName));
 
     // 1. Optional Legacy / Capacitor download bridge
     if (dest !== 'player') {
@@ -312,13 +347,19 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
             thumb: resolved.thumb || '',
           });
         }
-        const preferred = resolved.streams.find(s => (wantAudio ? s.kind === 'audio' : s.kind === 'video')) || resolved.streams[0];
+        const preferred = pickAutoDownloadStream(resolved.streams, wantAudio);
+        if (!preferred) {
+          setDlError(wantAudio
+            ? 'No standalone audio track was returned for this link — only video streams are available. Tap Save on one of the streams below, or queue this link in yt-dlp Batch Script to extract audio.'
+            : 'Only separate video-only and audio-only streams exist for this link (no muxed video + audio file). Tap Player or Save on an audio-only or video-only stream below, or queue this link in yt-dlp Batch Script for muxed output.');
+          return;
+        }
         targetStreamUrl = preferred.url;
       }
 
       setResolvedDirectUrl(targetStreamUrl);
       setBusyMsg('Downloading stream directly inside app…');
-      activeNativeJobRef.current = { sourceUrl: firstUrl || sourceLink, fmt };
+      activeNativeJobRef.current = { sourceUrl: firstUrl || sourceLink, fmt, audio: wantAudio };
 
       // Prefer native CORS-free downloader when running in Glasiar APK (both Downloads and Save in NOVA Player)
       const nativeBridge = getNovaNativeBridge();
@@ -749,7 +790,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
           )}
 
           <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
-            Supports direct <code>.mp4/.mp3/.webm</code> links, extensionless CDN streams, webpages with embedded HTML5 video, Piped/Invidious servers, and self-hosted/Termux Cobalt endpoints. Save directly to Device Downloads or {b('NOVA Offline Player')}.
+            Supports direct <code>.mp4/.mp3/.webm</code> links, extensionless CDN streams, webpages with embedded HTML5 video, a native YouTube client chain inside the APK, Piped/Invidious servers, and self-hosted/Termux Cobalt endpoints. Adaptive YouTube tracks are listed separately (video-only / audio-only) — use the yt-dlp Batch Script for a muxed file. Save directly to Device Downloads or {b('NOVA Offline Player')}.
           </p>
         </div>
       ) : (
@@ -861,7 +902,7 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
               <Btn
                 variant="grad"
                 className="flex-1"
-                onClick={() => void runConfirmedDownload(normalizeSaveFilename(dlPrompt.name, dlPrompt.defaultName), dlPrompt.dest, dlPrompt.overrideStreamUrl)}
+                onClick={() => void runConfirmedDownload(normalizeSaveFilename(dlPrompt.name, dlPrompt.defaultName), dlPrompt.dest, dlPrompt.overrideStreamUrl, dlPrompt.streamKind)}
               >
                 <Download size={13} /> Start Download
               </Btn>

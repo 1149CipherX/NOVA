@@ -47,6 +47,7 @@
     "test:fbise-accuracy": "node scripts/fbise-accuracy-audit.mjs",
     "test:chapters": "node scripts/chapter-coverage-smoke.mjs",
     "test:net-safety": "node scripts/net-safety-smoke.mjs",
+    "test:arroxy": "node scripts/arroxy-resolver-smoke.mjs",
     "test:intelligence": "node scripts/intelligence-smoke.mjs",
     "test:webview": "node scripts/webview-integration-smoke.mjs",
     "test:overlay": "node scripts/native-overlay-smoke.mjs",
