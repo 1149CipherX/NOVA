@@ -131,18 +131,14 @@ try {
   assert.ok(/what deserves your attention/i.test(epText), 'ExamPrep Smart focus did not render');
   assert.ok(!epText.includes('hit a snag'), 'ExamPrep crashed');
 
-  // Interactive check: Typing Tutor completion
-  await page.evaluate(() => { location.hash = 'typing'; });
+  // Interactive check: Open Cinema & Torrents (Public Domain catalog + Magnet inspector)
+  await page.evaluate(() => { location.hash = 'cinema'; });
   await page.waitForTimeout(300);
-  const targetText = await page.evaluate(() => {
-    const p = document.querySelector('[aria-live="polite"] p');
-    return p ? p.textContent : '';
-  });
-  assert.ok(targetText && targetText.length > 10, 'TypingTutor target text missing');
-  await page.locator('textarea[aria-label="Typing practice input"]').fill(targetText);
-  await page.waitForTimeout(350);
-  const typingBody = await page.evaluate(() => document.body.innerText);
-  assert.ok(typingBody.includes('Try again'), 'TypingTutor did not finish after typing full lesson');
+  await page.getByText(/Night of the Living Dead/i).waitFor({ timeout: 4000 });
+  await page.getByRole('button', { name: /Magnet \/ \.torrent/i }).click();
+  await page.locator('textarea[aria-label="Magnet URI or torrent URL"]').fill('magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Classic+Film');
+  await page.getByRole('button', { name: /Inspect Link/i }).click();
+  await page.getByText(/Valid Magnet URI/i).waitFor({ timeout: 3000 });
 
   // Interactive check: Skills Studio (tracks, practice step & scenario arena)
   await page.evaluate(() => { location.hash = 'skills'; });

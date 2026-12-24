@@ -11,17 +11,17 @@ import { brandText } from '@/lib/brand';
 const STUDY_SECTIONS: { title: string; ids: string[] }[] = [
   { title: 'Subjects & Revision', ids: ['subjects', 'graphexplainer', 'review', 'studylibrary', 'exam', 'examprep', 'planner', 'customize'] },
   { title: 'ICS Sciences & Practice Labs', ids: ['mathlab', 'physicslab', 'formulas', 'speedcalc', 'studyhub', 'pythonlab', 'terminal', 'network', 'toolbox'] },
-  { title: 'Riddles, Skills & Exam Support', ids: ['skills', 'lingua', 'brainteasers', 'psych', 'english', 'writinglab', 'docs', 'glossary', 'timelines', 'gk', 'worldmap', 'typing', 'books', 'quickquiz', 'dailyquest', 'learningpaths', 'achievements', 'cyber', 'ethics', 'links', 'quran', 'notes', 'system', 'lifeos', 'careers', 'future'] },
+  { title: 'Riddles, Skills & Exam Support', ids: ['skills', 'lingua', 'brainteasers', 'psych', 'english', 'writinglab', 'docs', 'glossary', 'timelines', 'gk', 'worldmap', 'books', 'quickquiz', 'dailyquest', 'learningpaths', 'achievements', 'cyber', 'ethics', 'links', 'quran', 'notes', 'system', 'lifeos', 'careers', 'future'] },
 ];
 
 const TOOLS_SECTIONS: { title: string; ids: string[] }[] = [
   { title: 'Workbench, Code & Network', ids: ['toolbox', 'network', 'pythonlab', 'terminal', 'qr', 'image', 'mapvault'] },
-  { title: 'Math, Docs, Cyber & System', ids: ['mathlab', 'physicslab', 'formulas', 'speedcalc', 'docs', 'notes', 'cyber', 'typing', 'system', 'links', 'browser', 'customize'] },
+  { title: 'Math, Docs, Cyber & System', ids: ['mathlab', 'physicslab', 'formulas', 'speedcalc', 'docs', 'notes', 'cyber', 'system', 'links', 'browser', 'customize'] },
 ];
 
 const FUN_SECTIONS: { title: string; ids: string[] }[] = [
   { title: 'Games & Challenges', ids: ['arcade', 'chess', 'ludo'] },
-  { title: 'Arroxy, Media & Leisure', ids: ['arroxy', 'media', 'worlddesk', 'browser', 'earth'] },
+  { title: 'Arroxy, Cinema & Leisure', ids: ['arroxy', 'cinema', 'media', 'worlddesk', 'browser', 'earth'] },
 ];
 
 const GROUP_COLORS: Record<string, string> = {

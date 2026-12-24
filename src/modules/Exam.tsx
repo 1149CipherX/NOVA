@@ -10,6 +10,7 @@ import { syncMissedQuestionsToSrs } from '@/lib/studyIntelligence';
 import { Btn, Chip, Empty, ModuleShell, Progress, Section, useLocalState, type ModuleProps } from '@/components/ui';
 import { MathText } from '@/components/MathText';
 import type { Mcq } from '@/data/subjects/study';
+import { lsGet } from '@/lib/storage';
 
 // Result rows keep their section maxima so old history stays truthful even
 // after you grow or shrink a question bank in src/data/study.ts.
@@ -20,13 +21,15 @@ const gradeTone = (g: string) => g === 'A+' || g === 'A' ? 'ok' : g === 'B' || g
 
 interface Paper { subject: Subject; mcqs: Mcq[]; shorts: string[]; longs: string[]; shortEach: number; longEach: number; seed: string; minutes: number }
 
-export default function Exam({ onBack }: ModuleProps) {
+export default function Exam({ onBack, target }: ModuleProps) {
   const [results, setResults] = useLocalState<ExamResult[]>('nova_exam_result', []);
   const [cards] = useLocalState<SrsCard[]>('nova_srs_cards', []);
   const [subjectId, setSubjectId] = useState('physics');
   const [chapterKey, setChapterKey] = useState('all');
-  const [paperMode, setPaperMode] = useState<'standard' | 'fbise' | 'objective'>('standard');
-  const [minutes, setMinutes] = useState(20);
+  const [paperMode, setPaperMode] = useState<'standard' | 'fbise' | 'objective' | 'weak'>(() =>
+    target === 'weak' ? 'weak' : 'standard',
+  );
+  const [minutes, setMinutes] = useState(() => (target === 'weak' ? 15 : 20));
   const [seed, setSeed] = useState(dayKey());
   const [paper, setPaper] = useState<Paper | null>(null);
   const [phase, setPhase] = useState<'setup' | 'run' | 'assess' | 'result'>('setup');
@@ -43,8 +46,23 @@ export default function Exam({ onBack }: ModuleProps) {
   const answersRef = useRef(answers);
   answersRef.current = answers;
 
+  useEffect(() => {
+    if (target === 'weak') {
+      setPaperMode('weak');
+      setMinutes(15);
+      setPhase('setup');
+    }
+  }, [target]);
+
   const activeSubject = useMemo(() => SUBJECTS.find(s => s.id === subjectId) ?? SUBJECTS[0], [subjectId]);
   const chapterIndex = useMemo(() => buildSubjectChapterIndex(activeSubject, [], []), [activeSubject]);
+
+  const weakInfo = useMemo(() => {
+    const prog = lsGet<Record<string, { c?: number }>>('nova_examprep_progress', {});
+    const weakBuckets = chapterIndex.buckets.filter(b => b.index >= 0 && (prog[`${activeSubject.id}:${b.index}`]?.c ?? 0) === 1);
+    const untouchedBuckets = chapterIndex.buckets.filter(b => b.index >= 0 && (prog[`${activeSubject.id}:${b.index}`]?.c ?? 0) === 0);
+    return { weakCount: weakBuckets.length, untouchedCount: untouchedBuckets.length };
+  }, [activeSubject.id, chapterIndex]);
 
   const start = () => {
     const subject = SUBJECTS.find(s => s.id === subjectId);
@@ -56,12 +74,44 @@ export default function Exam({ onBack }: ModuleProps) {
     if (!poolMcqs.length && !poolShorts.length && !poolLongs.length) return;
     const bp = FBISE_SUBJECT_FOCUS[subjectId]?.paperBlueprint;
     const h = hashStr(`${seed}|${subjectId}|${chapterKey}|${paperMode}`);
-    const mcqCap = paperMode === 'fbise' ? (bp?.mcqCount ?? 17) : paperMode === 'objective' ? 25 : 10;
-    const shortCap = paperMode === 'fbise' ? (bp?.shortAttemptCount ?? bp?.shortCount ?? 9) : paperMode === 'objective' ? 0 : 5;
-    const longCap = paperMode === 'fbise' ? (bp?.longAttemptCount ?? bp?.longCount ?? 3) : paperMode === 'objective' ? 0 : 2;
+    const mcqCap = paperMode === 'fbise' ? (bp?.mcqCount ?? 17) : paperMode === 'objective' ? 25 : paperMode === 'weak' ? 15 : 10;
+    const shortCap = paperMode === 'fbise' ? (bp?.shortAttemptCount ?? bp?.shortCount ?? 9) : paperMode === 'objective' || paperMode === 'weak' ? 0 : 5;
+    const longCap = paperMode === 'fbise' ? (bp?.longAttemptCount ?? bp?.longCount ?? 3) : paperMode === 'objective' || paperMode === 'weak' ? 0 : 2;
     const shortEach = paperMode === 'fbise' ? (bp?.shortMarksEach ?? 3) : 2;
     const longEach = paperMode === 'fbise' ? (bp?.longMarksEach ?? 8) : 4;
-    const mcqs = seededShuffle(poolMcqs, h).slice(0, mcqCap);
+    let mcqs: Mcq[];
+    if (paperMode === 'weak' && chapterKey === 'all') {
+      const prog = lsGet<Record<string, { c?: number }>>('nova_examprep_progress', {});
+      const missedSet = new Set(
+        results
+          .filter(r => r.subject === subject.name)
+          .flatMap(r => r.incorrect ?? [])
+          .map(m => m.question),
+      );
+      const priorityQs: Mcq[] = [];
+      const seenQ = new Set<string>();
+      const pushUnique = (list: Mcq[]) => {
+        for (const q of seededShuffle(list, h)) {
+          if (!seenQ.has(q.q)) {
+            seenQ.add(q.q);
+            priorityQs.push(q);
+          }
+        }
+      };
+      pushUnique(poolMcqs.filter(q => missedSet.has(q.q)));
+      const weakBucketMcqs = chapterIndex.buckets
+        .filter(b => b.index >= 0 && (prog[`${subject.id}:${b.index}`]?.c ?? 0) === 1)
+        .flatMap(b => chapterIndex.byKey.get(b.key)?.mcqs ?? []);
+      pushUnique(weakBucketMcqs);
+      const untouchedBucketMcqs = chapterIndex.buckets
+        .filter(b => b.index >= 0 && (prog[`${subject.id}:${b.index}`]?.c ?? 0) === 0)
+        .flatMap(b => chapterIndex.byKey.get(b.key)?.mcqs ?? []);
+      pushUnique(untouchedBucketMcqs);
+      pushUnique(poolMcqs);
+      mcqs = priorityQs.slice(0, mcqCap);
+    } else {
+      mcqs = seededShuffle(poolMcqs, h).slice(0, mcqCap);
+    }
     const shorts = shortCap ? seededShuffle(poolShorts, h + 1).slice(0, shortCap) : [];
     const longs = longCap ? seededShuffle(poolLongs, h + 2).slice(0, longCap) : [];
     setPaper({ subject, mcqs, shorts, longs, shortEach, longEach, seed, minutes });
@@ -147,7 +197,20 @@ export default function Exam({ onBack }: ModuleProps) {
     const q = paper.mcqs[idx];
     return (
       <ModuleShell title={`${paper.subject.name} paper`} sub={`Section A · seed ${paper.seed}`} onBack={() => setPhase('setup')} icon={<Timer size={17} />}
-        right={<Chip tone={left < 120 ? 'bad' : 'accent'} className="tabular text-[11px]">{fmtClock(left)}</Chip>}>
+        right={
+          <div className="flex items-center gap-1">
+            <Chip tone="muted" className="tabular text-[10px]">
+              {(() => {
+                const answered = answers.filter(a => a !== null).length;
+                const elapsed = Math.max(0, paper.minutes * 60 - left);
+                return answered > 0
+                  ? `${Math.round(elapsed / answered)}s/Q`
+                  : `~${Math.max(1, Math.round(left / Math.max(1, paper.mcqs.length)))}s/Q`;
+              })()}
+            </Chip>
+            <Chip tone={left < 120 ? 'bad' : 'accent'} className="tabular text-[11px]">{fmtClock(left)}</Chip>
+          </div>
+        }>
         <Progress value={answered / Math.max(1, paper.mcqs.length)} className="mb-2" />
         <div className="no-scrollbar mb-3 flex gap-1 overflow-x-auto">
           {paper.mcqs.map((_, i) => (
@@ -268,11 +331,12 @@ export default function Exam({ onBack }: ModuleProps) {
           const fbiseLong = bp?.longAttemptCount ?? bp?.longCount ?? 3;
           return (
             <>
-              <div className="mb-3 grid grid-cols-3 gap-1.5" role="group" aria-label="Paper format">
+              <div className="mb-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4" role="group" aria-label="Paper format">
                 {([
                   ['standard', 'Standard · 10Q', 20],
                   ['fbise', `FBISE Mock · ${fbiseMcq}Q`, bp?.recommendedMockMinutes ?? 45],
                   ['objective', 'MCQ Drill · 25Q', 15],
+                  ['weak', 'Weak Drill · 15Q', 15],
                 ] as const).map(([pm, label, defMins]) => (
                   <button key={pm} type="button" onClick={() => { setPaperMode(pm); setMinutes(defMins); }}
                     className={`min-h-9 rounded-lg border px-2 text-[10px] font-bold transition ${paperMode === pm ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]'}`}>
@@ -280,6 +344,11 @@ export default function Exam({ onBack }: ModuleProps) {
                   </button>
                 ))}
               </div>
+              {paperMode === 'weak' && (
+                <p className="mb-3 rounded-lg border border-[var(--warn)]/30 bg-[color-mix(in_srgb,var(--warn)_8%,transparent)] px-3 py-2 text-[10px] leading-relaxed text-[var(--ink)]">
+                  <b>Weak-Topic Drill:</b> Prioritizes past exam misses plus {weakInfo.weakCount} Weak &amp; {weakInfo.untouchedCount} Not-started units in {activeSubject.name} before backfilling remaining MCQs.
+                </p>
+              )}
               {bp && paperMode === 'fbise' && (
                 <p className="mb-3 rounded-lg border border-[var(--accent-2)]/30 bg-[color-mix(in_srgb,var(--accent-2)_8%,transparent)] px-3 py-2 text-[10px] leading-relaxed text-[var(--ink)]">
                   <b>2026–27 Blueprint:</b> {bp.totalMarks} marks ({bp.theoryMarks} theory{bp.practicalMarks ? ` + ${bp.practicalMarks} practical` : ''}) · Sec A {fbiseMcq} MCQs · Sec B {fbiseShort}×{bp.shortMarksEach}m · Sec C {fbiseLong}×{bp.longMarksEach}m.

@@ -912,10 +912,10 @@ export function getBatteryAwareRecommendation(
   const isNight = now.getHours() >= 22 || now.getHours() < 5;
   const lowBat = !!bat && bat.pct <= 25 && !bat.charging;
   const candidatesByTier = lowBat || isNight
-    ? ['quickquiz', 'review', 'speedcalc', 'brainteasers', 'typing', 'toolbox', 'chess']
+    ? ['quickquiz', 'review', 'speedcalc', 'brainteasers', 'toolbox', 'chess']
     : bat?.charging
       ? ['pythonlab', 'examprep', 'subjects', 'learningpaths', 'chess', 'network', 'arcade']
-      : ['review', 'subjects', 'quickquiz', 'pythonlab', 'formulas', 'typing', 'chess'];
+      : ['review', 'subjects', 'quickquiz', 'pythonlab', 'formulas', 'chess'];
   const allowed = allowedModules(mode, settings);
   const pickedId = candidatesByTier.find(id => allowed.some(m => m.id === id)) ?? allowed[0]?.id ?? 'home';
   const mod = moduleById(pickedId);

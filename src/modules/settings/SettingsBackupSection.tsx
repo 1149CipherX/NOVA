@@ -1,4 +1,6 @@
-import { AlertTriangle, CheckCircle2, Download, Eye, Lock, Music2, RefreshCw, RotateCcw, ShieldCheck, Upload, XCircle } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, CheckCircle2, Download, Eye, Laptop, Lock, Music2, RefreshCw, RotateCcw, ShieldCheck, Upload, Wifi, XCircle } from 'lucide-react';
+import { fetchPcConnectFile, listPcConnectFiles, pingPcConnectHost, pushBackupToPcConnect, type PcConnectConfig, type PcConnectFileEntry } from '@/lib/pcConnectBridge';
 import { applySettings, exportSecureBackupDetailed, getPreRestoreMeta, getSettings, getStorageSafetyStatus, importSecureBackup, inspectBackup, lsGet, lsSet, offloadedDatasetCount, readBackupFileSafe, rollbackLastRestore, storageQuotaStatus, type BackupInspection, type NovaSettings, type PreRestoreMeta, type StorageSafetyStatus } from '@/lib/storage';
 import { getIdbDatasetSummary, recoverIdbStorage, type IdbDatasetSummary } from '@/lib/idbDatasets';
 import { getReminders, type Reminder } from '@/lib/reminders';
@@ -56,6 +58,10 @@ export function SettingsBackupSection({
   const [replaceOlder, setReplaceOlder] = useLocalState<boolean>('nova_backup_overwrite_mode', false);
   const [lastBackupFile, setLastBackupFile] = useLocalState<string>('nova_last_backup_filename', '');
   const [includeMediaClips, setIncludeMediaClips] = useLocalState<boolean>('nova_backup_include_media', true);
+  const [pcCfg, setPcCfg] = useLocalState<PcConnectConfig>('nova_pc_connect_cfg', { host: '', pin: '' });
+  const [pcStatus, setPcStatus] = useState<string>('');
+  const [pcBusy, setPcBusy] = useState<boolean>(false);
+  const [pcFiles, setPcFiles] = useState<PcConnectFileEntry[]>([]);
 
   return (
     <Accordion title={<span className="flex items-center gap-1.5"><ShieldCheck size={13} className="text-[var(--accent-2)]" /> Backup &amp; restore (verified)</span>} defaultOpen={defaultOpen}>
@@ -389,6 +395,163 @@ export function SettingsBackupSection({
           </div>
         </div>
       )}
+
+      <div className="bento mt-3 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 text-[11px] font-bold">
+            <Laptop size={13} className="text-[var(--accent-2)]" />
+            PC Connect ↔ {b('NOVA')} Wi-Fi Sync
+          </p>
+          <span className="text-[9px] text-[var(--muted)]">LAN Port 48253</span>
+        </div>
+        <p className="mt-0.5 text-[9.5px] text-[var(--muted)]">
+          Push encrypted or JSON backups directly to your Windows PC Connect folder over the same Wi-Fi, or restore backups stored on your PC.
+        </p>
+        <div className="mt-2 grid grid-cols-3 gap-1.5">
+          <input
+            value={pcCfg.host}
+            onChange={e => setPcCfg(c => ({ ...c, host: e.target.value }))}
+            placeholder="PC Wi-Fi IP (192.168.1.x)"
+            aria-label="PC Connect LAN IP address"
+            className="field col-span-2 text-[11px]"
+          />
+          <input
+            value={pcCfg.pin}
+            onChange={e => setPcCfg(c => ({ ...c, pin: e.target.value }))}
+            placeholder="6-digit PIN"
+            aria-label="PC Connect pairing PIN"
+            className="field text-[11px]"
+          />
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <Btn
+            small
+            variant="soft"
+            disabled={pcBusy}
+            onClick={async () => {
+              setPcBusy(true);
+              const res = await pingPcConnectHost(pcCfg.host, pcCfg.pin);
+              if (res.ok) {
+                setPcCfg(c => ({ ...c, lastHostName: res.data.hostName }));
+                setPcStatus(`Connected to ${res.data.hostName} (${res.data.fileCount} files visible)`);
+                toast('PC Connect connected', { body: res.data.hostName });
+              } else {
+                setPcStatus(res.error);
+                toast('PC Connect test failed', { body: res.error, urgency: 'hard' });
+              }
+              setPcBusy(false);
+            }}
+          >
+            <Wifi size={12} /> Test PC
+          </Btn>
+          <Btn
+            small
+            variant="grad"
+            disabled={pcBusy}
+            onClick={async () => {
+              setPcBusy(true);
+              try {
+                const exported = await exportSecureBackupDetailed(backupPass, { includeSmallMedia: includeMediaClips });
+                const fileName = replaceOlder ? (lastBackupFile || 'nova-latest-backup.json') : `nova-v11.50-backup-${dayKey()}.json`;
+                const up = await pushBackupToPcConnect(pcCfg.host, pcCfg.pin, fileName, exported.content, replaceOlder);
+                if (up.ok) {
+                  lsSet('nova_last_backup_at', new Date().toISOString());
+                  setLastBackupFile(up.savedName);
+                  setPcCfg(c => ({ ...c, lastSyncedAt: new Date().toISOString() }));
+                  setPcStatus(`Saved to PC Received folder: ${up.savedName} (${fmtBytes(up.bytes)})`);
+                  toast('Backup pushed to PC Connect', { body: `${up.savedName} (${fmtBytes(up.bytes)})` });
+                  emitMascotEvent('proud', `Synced backup (${up.savedName}) to PC Connect!`, 'settings');
+                } else {
+                  setPcStatus(up.error);
+                  toast('Push to PC failed', { body: up.error, urgency: 'hard' });
+                }
+              } catch (e) {
+                const msg = e instanceof Error ? e.message : 'Unable to prepare backup.';
+                setPcStatus(msg);
+                toast('Backup error', { body: msg, urgency: 'hard' });
+              } finally {
+                setPcBusy(false);
+              }
+            }}
+          >
+            <Upload size={12} /> Send Backup to PC
+          </Btn>
+          <Btn
+            small
+            variant="soft"
+            disabled={pcBusy}
+            onClick={async () => {
+              setPcBusy(true);
+              const res = await listPcConnectFiles(pcCfg.host, pcCfg.pin);
+              if (res.ok) {
+                setPcFiles(res.files);
+                setPcStatus(`Listed ${res.files.length} file(s) from PC Connect.`);
+              } else {
+                setPcStatus(res.error);
+                toast('List files failed', { body: res.error, urgency: 'hard' });
+              }
+              setPcBusy(false);
+            }}
+          >
+            <RefreshCw size={12} /> Pull File List
+          </Btn>
+        </div>
+        {pcStatus && <p className="mt-1.5 text-[9.5px] text-[var(--accent-2)]">{pcStatus}</p>}
+        {pcFiles.length > 0 && (
+          <div className="mt-2 max-h-44 space-y-1 overflow-y-auto pr-0.5">
+            {pcFiles.slice(0, 20).map(f => {
+              const isBackup = /\.json$|\.nova$/i.test(f.name);
+              return (
+                <div key={`${f.scope}:${f.name}`} className="flex items-center justify-between gap-2 rounded-lg bg-white/[.04] px-2 py-1.5 text-[10px]">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{f.name}</p>
+                    <p className="text-[8.5px] text-[var(--muted)]">{f.scope} · {fmtBytes(f.sizeBytes)}</p>
+                  </div>
+                  <Btn
+                    small
+                    variant="soft"
+                    disabled={pcBusy}
+                    onClick={async () => {
+                      setPcBusy(true);
+                      try {
+                        const pulled = await fetchPcConnectFile(pcCfg.host, pcCfg.pin, f.name, f.scope);
+                        if (!pulled.ok) {
+                          toast('Pull failed', { body: pulled.error, urgency: 'hard' });
+                          return;
+                        }
+                        if (isBackup) {
+                          const r = await importSecureBackup(pulled.text, backupPass);
+                          if (r.ok) {
+                            applySettings(getSettings());
+                            setSettingsState(getSettings());
+                            setReminders(getReminders());
+                            setPreRestore(getPreRestoreMeta());
+                            setIdbInfo(await getIdbDatasetSummary());
+                            setStorageSafety(getStorageSafetyStatus());
+                            setBackupStatus({ ok: true, title: `Restored from PC Connect (${f.name})`, detail: `${r.restored} keys restored.` });
+                            toast(`Restored ${f.name} from PC`, { body: `${r.restored} keys restored.` });
+                            window.dispatchEvent(new CustomEvent('nova:xp'));
+                          } else {
+                            download(f.name, pulled.text, 'application/json');
+                            toast('Saved file locally', { body: r.error || 'Not a NOVA backup; saved to device.' });
+                          }
+                        } else {
+                          download(f.name, pulled.text, 'text/plain');
+                          toast('Downloaded from PC Connect', { body: f.name });
+                        }
+                      } finally {
+                        setPcBusy(false);
+                      }
+                    }}
+                  >
+                    <Download size={11} /> {isBackup ? 'Restore' : 'Save'}
+                  </Btn>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       <Btn variant="soft" className="mt-2 w-full" onClick={() => { lsSet('nova_onboarding_done', false); toast('Setup guide re-enabled on Home'); }}>
         Re-open first-time setup wizard

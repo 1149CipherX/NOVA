@@ -153,7 +153,7 @@ const COMPANIONS: Record<string, { label: string; mates: { id: string; reason: s
   media: { label: 'Offline Media', mates: [{ id: 'arroxy', reason: 'Download/save audio or video links' }, { id: 'books', reason: 'Pair audio focus with book ideas' }, { id: 'quran', reason: 'Daily reading goal & recitations' }] },
   arroxy: { label: 'Media Collection', mates: [{ id: 'media', reason: 'Play saved MP3/MP4 files offline' }, { id: 'toolbox', reason: 'Convert formats & hashes' }, { id: 'network', reason: 'Inspect links, DNS & Wi-Fi' }] },
   chess: { label: 'Strategy & Logic', mates: [{ id: 'brainteasers', reason: 'Solve riddles & logic lateral puzzles' }, { id: 'arcade', reason: 'Play Block Smash or Sudoku' }, { id: 'speedcalc', reason: 'Train fast calculation intuition' }] },
-  arcade: { label: 'Brain Games', mates: [{ id: 'chess', reason: 'Crack 60 mate-in-2 puzzles' }, { id: 'brainteasers', reason: 'Test word & math riddles' }, { id: 'typing', reason: 'Beat your personal WPM record' }] },
+  arcade: { label: 'Brain Games', mates: [{ id: 'chess', reason: 'Crack 60 mate-in-1 puzzles' }, { id: 'brainteasers', reason: 'Test word & math riddles' }, { id: 'cinema', reason: 'Watch & download open Public Domain classics' }] },
   quran: { label: 'Faith & Reflection', mates: [{ id: 'lifeos', reason: 'Track daily routines & milestones' }, { id: 'inspire', reason: 'Read thoughtful quotes & facts' }, { id: 'ethics', reason: 'Review virtues & real scenarios' }] },
   lifeos: { label: 'Life Planning', mates: [{ id: 'system', reason: 'Track Pomodoro & 7-day habits' }, { id: 'planner', reason: 'Balance study tasks & mock goal' }, { id: 'health', reason: 'Log water, sleep & steps' }] },
 };

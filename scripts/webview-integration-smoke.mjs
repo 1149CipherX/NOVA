@@ -57,7 +57,22 @@ try {
   });
   const page = await context.newPage();
   const errors = [];
-  page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message));
+  const ytEmbedOrigin = /^https?:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\//i;
+  const isThirdPartyYouTubeFrameError = stack => {
+    const frames = String(stack || '').split('\n').map(line => line.trim()).filter(line => line.startsWith('at '));
+    if (frames.length === 0) return false;
+    const urls = frames.map(frame => (frame.match(/https?:\/\/[^\s)]+/) || [])[0]).filter(Boolean);
+    return urls.length === frames.length && urls.every(url => ytEmbedOrigin.test(url));
+  };
+  page.on('pageerror', e => {
+    const stack = e.stack || '';
+    // Ignore only uncaught errors raised entirely inside YouTube's own embedded
+    // player iframe script (third-party embed code, e.g. its internal
+    // `isExternalMethodAvailable` check); every app or bundled-library error
+    // still fails the sweep.
+    if (isThirdPartyYouTubeFrameError(stack)) return;
+    errors.push(`PAGEERROR: ${e.message}${stack ? `\n${stack}` : ''}`);
+  });
 
   // Inject simulated WebView bridges (AppMint biometric + androidBiometric, Capacitor notifications, MediaBridge)
   await page.addInitScript(() => {
@@ -151,8 +166,13 @@ try {
   // Retention prompts + Home feature studio (XP extends streak, widgets, notifications, level unlocks)
   await page.locator('[data-testid="retention-prompts"]').waitFor({ timeout: 5000 });
   const retentionText = await page.locator('[data-testid="retention-prompts"]').innerText();
+  assert.ok(/Keep Your Streak Alive/i.test(retentionText), 'Retention prompts should show the prominent Keep Your Streak Alive startup header');
   assert.ok(/Earning any XP today extends your streak/i.test(retentionText), 'Retention prompts should explain that earning XP extends the streak');
   assert.ok(/Enable notifications/i.test(retentionText) && /How to add widgets/i.test(retentionText) && /Protect your streak/i.test(retentionText) && /Use NOVA daily/i.test(retentionText), 'Retention prompts missing notifications/widgets/regular-use/protect-streak cards');
+  const streakState = await page.locator('[data-testid="retention-prompts"]').getAttribute('data-streak-state');
+  assert.ok(streakState === 'secured' || streakState === 'at-risk' || streakState === 'day-one', `Unexpected retention streak state: ${streakState}`);
+  const eventGuidance = await page.locator('[data-testid="retention-event-guidance"]').innerText();
+  assert.ok(/Start Day 1 today|locked in for today|streak is at risk/i.test(eventGuidance) && /Freezes|Review|review/i.test(eventGuidance), `Retention event guidance should adapt to the current streak/XP state: ${eventGuidance}`);
   await page.getByRole('button', { name: /How to add widgets/i }).click();
   await page.locator('[data-testid="widget-guide-panel"]').waitFor({ timeout: 3000 });
   const widgetGuideText = await page.locator('[data-testid="widget-guide-panel"]').innerText();
@@ -1523,7 +1543,7 @@ try {
   await page.getByRole('textbox', { name: 'Search NOVA' }).fill('icon_change');
   const iconDialog = page.locator('[data-testid="icon-picker-modal"]');
   await iconDialog.waitFor({ timeout: 4000 });
-  assert.equal(await iconDialog.locator('button[data-testid^="launcher-icon-option-"]').count(), 18, 'Expected 2 brand logos + 16 mascot variants in icon picker');
+  assert.equal(await iconDialog.locator('button[data-testid^="launcher-icon-option-"]').count(), 19, 'Expected 3 brand logos + 16 mascot variants in icon picker');
   await iconDialog.locator('[data-testid="launcher-icon-option-7"]').click();
   await page.waitForTimeout(200);
   const afterIconPick = await page.evaluate(() => ({
@@ -1799,6 +1819,31 @@ try {
   await page.getByText(/Up Next Queue \(/i).waitFor({ timeout: 3000 });
   await ytResults.getByRole('button', { name: /Watch/i }).first().click();
   await page.locator('[data-testid="yt-video-stage"]').waitFor({ timeout: 4000 });
+  // App-owned YouTube controls visibly overlay the iframe stage and own all pointer input.
+  const ytControls = page.locator('[data-testid="yt-app-controls"]');
+  await ytControls.waitFor({ timeout: 4000 });
+  assert.ok(/NOVA controls/i.test(await ytControls.innerText()) && /Override YouTube buttons/i.test(await ytControls.innerText()), 'App-owned YouTube controls should be visible and labelled as overriding YouTube buttons');
+  const ytPriority = await page.evaluate(() => {
+    const host = document.querySelector('[data-testid="yt-video-stage"]');
+    const frame = document.querySelector('iframe[title^="YouTube video"]');
+    return {
+      framePointerEvents: frame ? getComputedStyle(frame).pointerEvents : '',
+      frameTabIndex: frame ? frame.getAttribute('tabindex') : '',
+      controls: Boolean(document.querySelector('[data-testid="yt-app-controls"]')),
+      panelControls: Boolean(document.querySelector('[data-testid="yt-app-panel-controls"]')),
+      panelPriority: Boolean(document.querySelector('[data-testid="yt-app-controls-priority"]')),
+      stage: Boolean(host),
+    };
+  });
+  assert.ok(ytPriority.framePointerEvents === 'none' && ytPriority.frameTabIndex === '-1' && ytPriority.controls && ytPriority.panelControls && ytPriority.panelPriority, `YouTube iframe must not intercept pointer/keyboard controls: ${JSON.stringify(ytPriority)}`);
+  await ytControls.getByRole('button', { name: /NOVA player: Shuffle/i }).click();
+  assert.equal(await ytControls.getByRole('button', { name: /NOVA player: Shuffle/i }).getAttribute('aria-pressed'), 'true', 'App-owned shuffle control should toggle');
+  await ytControls.getByRole('button', { name: /NOVA player: Mute/i }).click();
+  await ytControls.getByRole('button', { name: /NOVA player: Unmute/i }).waitFor({ timeout: 2000 });
+  await ytControls.getByRole('button', { name: /NOVA player: Repeat all/i }).click();
+  await ytControls.getByRole('button', { name: /NOVA player: Repeat one/i }).waitFor({ timeout: 2000 });
+  await ytControls.getByRole('slider', { name: 'NOVA player: Volume' }).fill('60');
+  await ytControls.getByRole('button', { name: /NOVA player: Pause/i }).waitFor({ timeout: 2000 });
   await page.getByRole('button', { name: /Audio-Only \(BG\)/i }).click();
   await page.waitForTimeout(120);
   await page.getByRole('button', { name: /Download in Arroxy/i }).click();

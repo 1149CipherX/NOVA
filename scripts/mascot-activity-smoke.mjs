@@ -267,14 +267,16 @@ try {
   const evFired = api.evaluateBatteryLevel(25, false, false);
   assert.ok(evFired.length <= 1, `Automatic battery events must not shoot multiple alerts at once (fired ${evFired.length})`);
 
-  // Daily logo alternating check (Crystal day 0 -> Chrome day 1)
+  // Daily logo alternating check (Crystal day 0 -> Chrome day 1 -> N-Star day 2)
   const logoDay0 = new Date(2026, 11, 19, 10, 0, 0);
   const logoDay1 = new Date(2026, 11, 20, 10, 0, 0);
+  const logoDay2 = new Date(2026, 11, 21, 10, 0, 0);
   api.lsRemove(api.LOGO_ORIGIN_KEY);
   assert.equal(api.getDailyLogoVariant(logoDay0), 'crystal', 'Day 0 logo must default to Crystal');
   assert.equal(api.getDailyLogoVariant(logoDay1), 'chrome', 'Day 1 logo must switch automatically to Chrome');
+  assert.equal(api.getDailyLogoVariant(logoDay2), 'nstar', 'Day 2 logo must switch automatically to Neon N-Star');
 
-  // 10. Verify NOVA default app name + 1-5 char limit, brandText scoping, 18-variant launcher icon (2 logos + 16 mascots) & 3-day/opened New badges
+  // 10. Verify NOVA default app name + 1-5 char limit, brandText scoping, 19-variant launcher icon (3 logos + 16 mascots) & 3-day/opened New badges
   assert.equal(api.DEFAULT_STUDIO_PREFS.appTitle, 'Nova', 'App name must default to Nova');
   assert.equal(api.APP_TITLE_MAX_LEN, 5);
   assert.equal(api.sanitizeStudioPrefs({ appTitle: 'ABCDEFG' }).appTitle, 'ABCDE', 'appTitle must clamp to 5 chars');
@@ -282,7 +284,7 @@ try {
 
   const nativeCalls = [];
   globalThis.window.NovaNative = { setLauncherIcon: idx => nativeCalls.push(idx) };
-  assert.equal(api.LAUNCHER_ICON_VARIANTS.length, 18, 'Expected 2 brand logos + 16 mascot variants');
+  assert.equal(api.LAUNCHER_ICON_VARIANTS.length, 19, 'Expected 3 brand logos + 16 mascot variants');
   api.lsSet(api.LAUNCHER_ICON_KEY, 0);
   api.lsSet(api.LAUNCHER_ICON_DAY_KEY, api.dayKeyFromIndex(api.localDayIndex(new Date())));
   assert.equal(api.syncLauncherIconOnBoot(), 0);

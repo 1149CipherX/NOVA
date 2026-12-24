@@ -406,7 +406,7 @@ export function getStreakSaverAction(
   mode: ContentMode = 'all',
   settings?: Partial<NovaSettings>,
 ): { moduleId: string; label: string; hint: string } {
-  const order = ['quickquiz', 'dailyquest', 'review', 'speedcalc', 'typing', 'chess', 'arcade'];
+  const order = ['quickquiz', 'dailyquest', 'review', 'speedcalc', 'pythonlab', 'chess', 'arcade'];
   const picked = order.find(id => isModuleAllowedInMode(id, mode, settings)) ?? 'home';
   const mod = moduleById(picked);
   return {
@@ -430,9 +430,6 @@ export interface NovaChallenge {
 
 /** Builds real personal-record "Beat Me" challenges across NOVA sections. */
 export function getNovaChallenges(): NovaChallenge[] {
-  const typing = lsGet<{ bestWpm?: number }>('nova_typing_stats', {});
-  const typingGoal = Math.max(32, (Number(typing?.bestWpm) || 26) + 4);
-
   const speedRaw = lsGet<Record<string, { best?: number }>>('nova_speed_mastery', {});
   const speedBest = Object.values(speedRaw && typeof speedRaw === 'object' ? speedRaw : {}).reduce((mx, row) => Math.max(mx, Number(row?.best) || 0), 0);
   const speedGoal = Math.min(10, Math.max(6, (speedBest || 6) + 1));
@@ -458,16 +455,6 @@ export function getNovaChallenges(): NovaChallenge[] {
       prompt: brandText(`NOVA Engine pace set at ${speedGoal} sharp answers in Speed Math — step in and beat your record.`),
       goalText: `Target: ${speedGoal}/10`,
       accent: '#38bdf8',
-      xpBonus: 15,
-    },
-    {
-      id: 'beat-typing',
-      moduleId: 'typing',
-      sectionLabel: 'Typing Tutor',
-      title: `Beat ${typingGoal} WPM clean pace`,
-      prompt: brandText(`NOVA Engine Typing Challenge: surpass ${typingGoal} WPM with ≥ 94% accuracy.`),
-      goalText: `Target: ${typingGoal} WPM`,
-      accent: '#22d3ee',
       xpBonus: 15,
     },
     {

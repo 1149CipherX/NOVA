@@ -65,6 +65,8 @@ export const ALL_LS_KEYS = [
   'nova_support_url', 'nova_update_state',
   // Hourly personalized sync & YouTube/YT Music client preferences
   'nova_interest_wiki', 'nova_hourly_sync', 'nova_yt_search_hist', 'nova_yt_view_mode', 'nova_yt_privacy_embed', 'nova_yt_search_host', 'nova_yt_queue', 'nova_arroxy_prefill', 'nova_arroxy_history', 'nova_arroxy_yt_clients',
+  // Open Cinema & Torrents, Online 114-Surah Quran Reader & PC Connect LAN sync
+  'nova_cinema_saved', 'nova_quran_online_state', 'nova_pc_connect_cfg',
 ] as const;
 
 export type IdbLifecycleState = 'healthy' | 'degraded' | 'blocked' | 'quota-exceeded' | 'unavailable';
@@ -1213,7 +1215,7 @@ function validateBackupDataset(data: Record<string, unknown>): string | null {
   }
   if ('nova_launcher_icon_idx' in data && data.nova_launcher_icon_idx != null) {
     const idx = data.nova_launcher_icon_idx;
-    if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 0 || idx > 17) return 'Invalid launcher icon index.';
+    if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 0 || idx > 18) return 'Invalid launcher icon index.';
   }
   if ('nova_launcher_icon_auto' in data && data.nova_launcher_icon_auto != null) {
     if (typeof data.nova_launcher_icon_auto !== 'boolean') return 'Invalid launcher icon auto-switch flag.';
@@ -2523,6 +2525,7 @@ export interface ThemePreset {
 export const THEMES: ThemePreset[] = [
   // Dark themes (10)
   { id: 'nebula', name: 'Nebula', mode: 'dark', a: '#8b5cf6', b: '#22d3ee', bg: '#07090e', surface: '#111722' },
+  { id: 'liquid-dark', name: 'Liquid Glass · Dark', mode: 'dark', a: '#38bdf8', b: '#c084fc', bg: '#040814', surface: '#0c162e' },
   { id: 'jungle', name: 'Jungle', mode: 'dark', a: '#22c55e', b: '#a3e635', bg: '#060d09', surface: '#0f1a14' },
   { id: 'solar', name: 'Solar', mode: 'dark', a: '#f59e0b', b: '#fb7185', bg: '#0e0807', surface: '#1a1110' },
   { id: 'glacier', name: 'Glacier', mode: 'dark', a: '#38bdf8', b: '#818cf8', bg: '#060a10', surface: '#0f1726' },
@@ -2536,6 +2539,7 @@ export const THEMES: ThemePreset[] = [
   { id: 'royal-noir', name: 'Royal Noir', mode: 'dark', a: '#a855f7', b: '#f472b6', bg: '#06040c', surface: '#120d21' },
   { id: 'emerald-luxe', name: 'Emerald Luxe', mode: 'dark', a: '#10b981', b: '#f5c451', bg: '#040a08', surface: '#0a1814' },
   // Light themes (7)
+  { id: 'liquid-light', name: 'Liquid Glass · Light', mode: 'light', a: '#0284c7', b: '#7c3aed', bg: '#dcebff', surface: '#f4f9ff' },
   { id: 'daylight', name: 'Daylight', mode: 'light', a: '#6366f1', b: '#0ea5e9', bg: '#f5f7fb', surface: '#ffffff' },
   { id: 'paper', name: 'Warm Paper', mode: 'light', a: '#d97706', b: '#ea580c', bg: '#fbf8f1', surface: '#fffdf7' },
   { id: 'mint', name: 'Mint Leaf', mode: 'light', a: '#059669', b: '#0d9488', bg: '#f1faf6', surface: '#ffffff' },

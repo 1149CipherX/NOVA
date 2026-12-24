@@ -5,7 +5,7 @@ import {
   isDirectExtensionUrl, parseYouTubeVideoId, pickMuxPair, resolveMediaInApp, resolveOpenWebMedia,
   type ArroxyHistoryEntry, type ArroxyMuxPair, type ResolvedMediaStream,
 } from '@/lib/arroxyResolve';
-import { addMediaBlobToLibrary } from '@/lib/mediaPlayer';
+import { addMediaBlobToLibrary, engine, getTracks } from '@/lib/mediaPlayer';
 import { MAX_MEDIA_DOWNLOAD_BYTES, netDownloadBlob, netJson, netRequest, useOnlineStatus } from '@/lib/netClient';
 import { lsGet, lsRemove } from '@/lib/storage';
 import { copyText, download, fmtBytes, normalizeSaveFilename, supportsSaveFilePicker, timeAgo, toast, uid } from '@/lib/utils';
@@ -898,7 +898,19 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
                       </p>
                     </div>
                     {h.dest === 'player' && (
-                      <Btn small variant="soft" onClick={() => onNavigate('media')}>
+                      <Btn
+                        small
+                        variant="soft"
+                        onClick={() => {
+                          const track = h.trackId ? getTracks().find(t => t.id === h.trackId) : undefined;
+                          if (track) {
+                            void engine.play(track.id);
+                            toast(`Playing ${track.name}`, { body: 'Started in NOVA Media Player from your download history.', moduleId: 'media' });
+                          } else {
+                            onNavigate('media');
+                          }
+                        }}
+                      >
                         <Play size={11} /> Play
                       </Btn>
                     )}

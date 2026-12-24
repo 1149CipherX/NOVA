@@ -17,7 +17,7 @@
 // Set `offlineReady: false` ONLY if the module truly needs network (be honest).
 // ═════════════════════════════════════════════════════════════════════════════
 import {
-  Home, Layers, BookOpen, Trophy, Timer, Languages, Cpu, Sigma, Atom, Zap, FunctionSquare, Palette, ShieldCheck, Scale, Link2, Crown, Dices, Gamepad2, Brain, Download, TerminalSquare, StickyNote, QrCode, ScanSearch, FileText, Network, Code2, Wrench, Quote, Music, GraduationCap, HeartPulse, Settings2, Globe, Globe2, BookOpenCheck, Settings, MoonStar, Grid3X3, CalendarDays, CalendarClock, Library, BookOpenText, Lightbulb, History, NotebookPen, TrendingUp, BarChart2, type LucideIcon, Compass, Keyboard, Sparkles,
+  Home, Layers, BookOpen, Trophy, Timer, Languages, Cpu, Sigma, Atom, Zap, FunctionSquare, Palette, ShieldCheck, Scale, Link2, Crown, Dices, Gamepad2, Brain, Download, TerminalSquare, StickyNote, QrCode, ScanSearch, FileText, Network, Code2, Wrench, Quote, Music, GraduationCap, HeartPulse, Settings2, Globe, Globe2, BookOpenCheck, Settings, MoonStar, Grid3X3, CalendarDays, CalendarClock, Library, BookOpenText, Lightbulb, History, NotebookPen, TrendingUp, BarChart2, type LucideIcon, Compass, Film, Sparkles,
 } from 'lucide-react';
 import { SUBJECTS } from '@/data/subjects/study';
 import { SKILL_TRACKS } from '@/data/knowledge/skillsData';
@@ -93,7 +93,7 @@ export const NOVA_PILLARS: NovaPillarSpec[] = [
     ids: new Set([
       'chess', 'ludo', 'arcade', 'lifeos', 'gk', 'worldmap', 'timelines',
       'books', 'inspire', 'nexus', 'brainteasers', 'psych', 'careers', 'skills',
-      'ethics', 'quran', 'health', 'achievements', 'typing', 'mapvault',
+      'ethics', 'quran', 'health', 'achievements', 'cinema', 'mapvault',
       'media', 'worlddesk', 'browser', 'arroxy', 'earth', 'links',
     ]),
   },
@@ -111,7 +111,7 @@ export const STUDY_MODULE_IDS = new Set([
   'planner', 'examprep', 'books', 'quickquiz', 'dailyquest', 'learningpaths', 'skills', 'achievements',
   'glossary', 'timelines', 'writinglab', 'careers', 'review', 'studylibrary',
   'subjects', 'graphexplainer', 'exam', 'english', 'lingua', 'studyhub', 'mathlab', 'physicslab',
-  'speedcalc', 'formulas', 'gk', 'worldmap', 'cyber', 'typing', 'ethics', 'links',
+  'speedcalc', 'formulas', 'gk', 'worldmap', 'cyber', 'ethics', 'links',
   'pythonlab', 'terminal', 'network', 'toolbox', 'docs', 'customize', 'system', 'lifeos',
   'quran', 'notes', 'future', 'inspire', 'nexus', 'brainteasers', 'psych',
 ]);
@@ -120,12 +120,12 @@ export const STUDY_MODULE_IDS = new Set([
 export const TOOLS_MODULE_IDS = new Set([
   'toolbox', 'network', 'pythonlab', 'terminal', 'docs', 'qr', 'image',
   'mapvault', 'mathlab', 'physicslab', 'formulas', 'speedcalc',
-  'notes', 'cyber', 'typing', 'system', 'links', 'browser', 'customize',
+  'notes', 'cyber', 'system', 'links', 'browser', 'customize',
 ]);
 
 /** Entertainment, games, media, browsing & leisure modules shown in "Entertainment" mode. */
 export const ENTERTAINMENT_MODULE_IDS = new Set([
-  'chess', 'ludo', 'arcade', 'arroxy',
+  'chess', 'ludo', 'arcade', 'arroxy', 'cinema',
   'media', 'worlddesk', 'browser', 'earth',
 ]);
 
@@ -192,7 +192,7 @@ export const PURPOSE_GROUPS: Record<DedicatedPurposeId, PurposeGroupSpec> = {
     tabs: [['home', 'Home'], ['toolbox', 'Toolbox'], ['pythonlab', 'Python'], ['terminal', 'Terminal'], ['more', 'Tools']],
     moduleIds: new Set([
       'toolbox', 'pythonlab', 'terminal', 'network', 'qr', 'image', 'docs', 'notes',
-      'mathlab', 'physicslab', 'formulas', 'speedcalc', 'typing', 'cyber', 'mapvault', 'system', 'customize',
+      'mathlab', 'physicslab', 'formulas', 'speedcalc', 'cyber', 'mapvault', 'system', 'customize',
     ]),
   },
   mind: {
@@ -292,7 +292,7 @@ export const MODULES: ModuleMeta[] = [
   { id: 'gk', name: 'General Knowledge', group: 'Study', desc: `${GK_ITEMS.length} GK briefs · ${GK_CAPITALS.length} capitals · quiz`, icon: BookOpenCheck },
   { id: 'worldmap', name: 'World Map', group: 'Study', desc: `${WORLD_PLACES.length} places · ${WORLD_FLAGS.length} flags quiz · ${WORLD_NATURE.length} habitats`, icon: Globe },
   { id: 'cyber', name: 'Cyber Hub', group: 'Learning & Cyber', desc: `${CYBER.length} techniques · daily challenge · PECA · defence quiz`, icon: ShieldCheck },
-  { id: 'typing', name: 'Typing Tutor', group: 'Learning & Cyber', desc: 'Touch typing · live WPM · accuracy drills · key heatmap', icon: Keyboard },
+  { id: 'cinema', name: 'Open Cinema & Torrents', group: 'Tools', desc: 'Public domain movies · MP4 watch/download · .torrent & magnet', icon: Film, offlineReady: false },
   { id: 'ethics', name: 'Ethics & Legal', group: 'Learning & Cyber', desc: 'Virtues · vices · myths · scenarios', icon: Scale },
   { id: 'links', name: 'Useful & Verified Links', group: 'Learning & Cyber', desc: 'Useful + verified official links · pin · search (needs network)', icon: Link2, offlineReady: false },
   { id: 'chess', name: 'Chess Grandmaster', group: 'Games & Brain', desc: `Full engine · adaptive AI · ${PUZZLE_COUNT} puzzles`, icon: Crown },

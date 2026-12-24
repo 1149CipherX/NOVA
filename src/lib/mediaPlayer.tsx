@@ -531,6 +531,28 @@ function extensionFromMime(mime: string, kind: 'audio' | 'video'): string {
   return MIME_EXTENSIONS[mime] ?? (kind === 'video' ? '.mp4' : '.mp3');
 }
 
+const EXTENSION_MIME: Record<string, string> = {
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg',
+  opus: 'audio/ogg', flac: 'audio/flac', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime',
+  webm: 'video/webm', mkv: 'video/x-matroska', avi: 'video/x-msvideo', '3gp': 'video/3gpp',
+};
+
+/**
+ * Android downloads, IndexedDB entries and native /media/ responses often carry a
+ * generic `application/octet-stream` (or empty) MIME type. Chromium refuses to decode
+ * some saved tracks when the Blob keeps that generic type, so normalise it from the
+ * filename/kind before storing or playing back.
+ */
+export function normalizeMediaMime(rawMime: string | null | undefined, fileName: string, kind: 'audio' | 'video'): string {
+  const mime = (rawMime || '').split(';')[0].trim().toLowerCase();
+  if (mime.startsWith('audio/') || mime.startsWith('video/')) return mime;
+  const clean = (fileName || '').split(/[?#]/)[0].trim();
+  const ext = (clean.match(/\.([a-z0-9]{2,5})$/i)?.[1] || '').toLowerCase();
+  if (ext === 'webm') return kind === 'audio' ? 'audio/webm' : 'video/webm';
+  if (ext && EXTENSION_MIME[ext]) return EXTENSION_MIME[ext];
+  return kind === 'video' ? 'video/mp4' : 'audio/mpeg';
+}
+
 /** Placeholder list for tracks whose blob is gone (or was too large to travel in a backup). */
 export function getMediaPlaceholders(): MediaPlaceholderRecord[] {
   try {
@@ -848,7 +870,7 @@ export async function addMediaFiles(
     const kind = inferMediaKind(f);
     if (!kind) continue;
     const category: TrackCategory = categoryChoice === 'auto' ? inferTrackCategory(f, kind) : categoryChoice;
-    const mime = f.type || (kind === 'video' ? 'video/mp4' : 'audio/mpeg');
+    const mime = normalizeMediaMime(f.type, f.name, kind);
     // Hash the incoming bytes so an exact re-upload of a restored placeholder is provable.
     const hashed = await hashMediaBlob(f);
     const fingerprint = buildMediaFingerprint({
@@ -863,7 +885,8 @@ export async function addMediaFiles(
     // Reuse the restored track id when this file is clearly the same media, so likes,
     // playlist membership, saved positions, play counts and thumbnails stay attached.
     const { id, relinked } = await mediaIdForNewFile(fingerprint);
-    await set(id, f, store);
+    const storedFile = f.type === mime ? f : new File([f], f.name, { type: mime, lastModified: f.lastModified });
+    await set(id, storedFile, store);
     const meta = getTracks();
     const existingIndex = meta.findIndex(t => t.id === id);
     if (relinked && existingIndex >= 0) {
@@ -926,7 +949,8 @@ export async function addMediaBlobToLibrary(
   const cleanName = filename.replace(/[\\/:*?"<>|]+/g, ' ').trim() || brandText('NOVA Downloaded Media');
   const kind: 'audio' | 'video' = forceKind ?? (blob.type.startsWith('video/') || /\.(mp4|webm|mkv|mov)$/i.test(cleanName) ? 'video' : 'audio');
   const category: TrackCategory = categoryChoice === 'auto' ? inferTrackCategory(cleanName, kind) : categoryChoice;
-  const file = new File([blob], cleanName, { type: blob.type || (kind === 'video' ? 'video/mp4' : 'audio/mpeg') });
+  const mime = normalizeMediaMime(blob.type, cleanName, kind);
+  const file = new File([blob], cleanName, { type: mime });
   const hashed = await hashMediaBlob(file);
   const fingerprint = buildMediaFingerprint({
     fileName: file.name,
@@ -1549,6 +1573,7 @@ class MediaEngine {
   private statTick = 0;
   private statPending = 0;
   private recordNextPlay = false;
+  private playSeq = 0;
 
   constructor() {
     this.restoreLastTrack();
@@ -1654,13 +1679,14 @@ class MediaEngine {
   /** Forcefully unload the previous element — two tracks can never overlap. */
   private unload() {
     if (this.el) {
-      try {
-        this.el.pause();
-        this.el.removeAttribute('src');
-        this.el.load();
-        this.el.remove();
-      } catch { /* already gone */ }
+      const old = this.el;
       this.el = null;
+      try {
+        old.pause();
+        old.removeAttribute('src');
+        old.load();
+        old.remove();
+      } catch { /* already gone */ }
     }
     if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
   }
@@ -1668,10 +1694,14 @@ class MediaEngine {
   async play(id: string, queueOverride?: string) {
     const meta = getTracks().find(t => t.id === id);
     if (!meta) return;
+    // Every play() call takes a fresh token: slower IndexedDB/thumbnail lookups from an
+    // earlier tap must never overwrite the element, UI state or notification of the latest one.
+    const seq = ++this.playSeq;
     if (queueOverride !== undefined) this.activeQueue = queueOverride || '__all__';
     this.error = null;
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nova:local-media-play'));
     const blob = await get<Blob>(id, store);
+    if (seq !== this.playSeq) return;
     if (!blob) {
       this.error = 'Media file missing from offline storage.';
       this.playing = false;
@@ -1680,6 +1710,7 @@ class MediaEngine {
       return;
     }
     const thumb = meta.kind === 'video' ? await getCachedTrackThumb(id) : null;
+    if (seq !== this.playSeq) return;
     if (meta.kind === 'video' && !thumb) {
       void ensureVideoThumbnail(meta).then(gen => {
         if (gen && this.el instanceof HTMLVideoElement && this.currentId === id) {
@@ -1695,10 +1726,11 @@ class MediaEngine {
     this.statPending = 0;
     this.recordNextPlay = true;
     this.persistLastTrack(true);
-    this.url = URL.createObjectURL(blob);
+    const mime = normalizeMediaMime(blob.type || meta.mime, meta.fileName || meta.name, meta.kind);
+    const typedBlob = blob.type === mime ? blob : blob.slice(0, blob.size, mime);
+    this.url = URL.createObjectURL(typedBlob);
     const el = meta.kind === 'video' ? document.createElement('video') : new Audio();
     el.preload = 'metadata';
-    el.src = this.url;
     el.playbackRate = this.rate;
     el.volume = this.volume;
     el.muted = this.muted;
@@ -1712,7 +1744,10 @@ class MediaEngine {
       el.style.background = '#050814';
       el.style.objectFit = 'contain';
     }
+    // Stale events from an unloaded element must be ignored so old pause/error events
+    // can never flip the newly selected track's UI, session metadata or saved position.
     el.addEventListener('timeupdate', () => {
+      if (this.el !== el) return;
       this.time = el.currentTime;
       this.duration = Number.isFinite(el.duration) ? el.duration : 0;
       // Listening intelligence: only count real forward progress (< 5 s steps),
@@ -1741,11 +1776,13 @@ class MediaEngine {
       emit();
     });
     el.addEventListener('ended', () => {
+      if (this.el !== el) return;
       if (this.statPending > 0) { recordMediaListening(id, this.statPending); this.statPending = 0; }
       savePosition(id, 0, this.duration);
       this.onEnded();
     });
     el.addEventListener('play', () => {
+      if (this.el !== el) return;
       releaseNativeAudioFocus();
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nova:local-media-play'));
       this.playing = true;
@@ -1760,6 +1797,7 @@ class MediaEngine {
       emit();
     });
     el.addEventListener('pause', () => {
+      if (this.el !== el) return;
       this.playing = false;
       if (this.statPending > 0) { recordMediaListening(id, this.statPending); this.statPending = 0; }
       savePosition(id, el.currentTime, el.duration || 0);
@@ -1768,14 +1806,17 @@ class MediaEngine {
       emit();
     });
     el.addEventListener('error', () => {
+      if (this.el !== el) return;
       this.playing = false;
       this.error = meta.kind === 'video'
         ? 'This video’s codec/container cannot be decoded on this phone (try MP4/WebM H.264).'
         : 'Audio track failed to decode.';
+      this.syncNotification(true);
       toast('Playback error', { body: this.error });
       emit();
     });
     el.addEventListener('loadedmetadata', () => {
+      if (this.el !== el) return;
       this.duration = Number.isFinite(el.duration) ? el.duration : 0;
       if (this.duration > 0 && (!meta.duration || Math.abs(meta.duration - this.duration) > 1)) {
         updateTrackFields(id, { duration: Math.round(this.duration) });
@@ -1789,10 +1830,24 @@ class MediaEngine {
       emit();
     });
     this.el = el;
+    el.src = this.url;
     if (meta.kind === 'video') {
       this.attachVideo();
     }
-    try { await el.play(); } catch { this.playing = false; }
+    try {
+      await el.play();
+    } catch (err) {
+      if (this.el === el && !this.error) {
+        this.playing = false;
+        if ((err as { name?: string } | null)?.name !== 'AbortError') {
+          this.error = meta.kind === 'video'
+            ? 'This video’s codec/container cannot be decoded on this phone (try MP4/WebM H.264).'
+            : 'Audio track failed to start on this device.';
+        }
+        this.syncNotification(true);
+      }
+    }
+    if (seq !== this.playSeq) return;
     this.syncNotification(true);
     emit();
   }
@@ -1839,6 +1894,10 @@ class MediaEngine {
     void this.play(list[(safeIdx - 1 + list.length) % list.length].id);
   }
   toggle() {
+    if (this.error && this.currentId && getTracks().some(t => t.id === this.currentId)) {
+      void this.play(this.currentId);
+      return;
+    }
     if (!this.el) {
       const list = this.getQueueTracks();
       const targetId = this.currentId && getTracks().some(t => t.id === this.currentId) ? this.currentId : list[0]?.id;
@@ -1921,6 +1980,7 @@ class MediaEngine {
     }
   }
   stop() {
+    this.playSeq += 1;
     if (this.currentId && this.statPending > 0) {
       recordMediaListening(this.currentId, this.statPending);
     }

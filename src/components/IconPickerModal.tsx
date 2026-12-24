@@ -4,6 +4,7 @@ import { Btn, Modal, Toggle } from '@/components/ui';
 import {
   LAUNCHER_BASE_INDEX,
   LAUNCHER_CHROME_INDEX,
+  LAUNCHER_NSTAR_INDEX,
   LAUNCHER_ICON_AUTO_KEY,
   LAUNCHER_ICON_KEY,
   LAUNCHER_ICON_VARIANTS,
@@ -58,7 +59,7 @@ export function IconPickerModal({ open, onClose }: { open: boolean; onClose: () 
     setSelected(applied);
     setAuto(false);
     playChime('ok');
-    toast(index === LAUNCHER_BASE_INDEX || index === LAUNCHER_CHROME_INDEX
+    toast(index === LAUNCHER_BASE_INDEX || index === LAUNCHER_CHROME_INDEX || index === LAUNCHER_NSTAR_INDEX
       ? `Launcher logo set to ${label}`
       : `Launcher icon set to #${applied} (${label})`, {
       body: 'Saved for your home screen and kept fixed — auto-switching is off, so Android will not replace it on its own.',
@@ -144,7 +145,7 @@ export function IconPickerModal({ open, onClose }: { open: boolean; onClose: () 
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span className="text-[9.5px] text-[var(--muted)]">
-            Active: {selected === LAUNCHER_BASE_INDEX ? 'Crystal (#0)' : selected === LAUNCHER_CHROME_INDEX ? 'Chrome (#17)' : `#${selected}`} · {auto ? 'Auto-switch on' : 'Fixed'} · Command: <code className="font-mono">icon_change</code>
+            Active: {selected === LAUNCHER_BASE_INDEX ? 'Crystal (#0)' : selected === LAUNCHER_CHROME_INDEX ? 'Chrome (#17)' : selected === LAUNCHER_NSTAR_INDEX ? 'N-Star (#18)' : `#${selected}`} · {auto ? 'Auto-switch on' : 'Fixed'} · Command: <code className="font-mono">icon_change</code>
           </span>
           <Btn small variant="soft" onClick={() => choose(LAUNCHER_BASE_INDEX, 'Crystal')}>
             <RotateCcw size={12} /> Default (Crystal)

@@ -157,7 +157,6 @@ export const HOW_TO_GUIDES: HowToGuide[] = [
     pitfall: 'Randomly editing syntax without understanding why the previous trace failed.',
     links: [
       { moduleId: 'pythonlab', label: 'Open Python Lab' },
-      { moduleId: 'typing', label: 'Typing Tutor' },
       { moduleId: 'terminal', label: 'Terminal' },
     ],
   },

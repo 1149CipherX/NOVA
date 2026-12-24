@@ -113,7 +113,7 @@ Release overlays are applied by `scripts/apk-release.mjs`:
 ```powershell
 npm run appmint:build
 $env:NOVA_KEYSTORE_PASS = '<keystore password>'   # never committed
-npm run apk:release -- --version-code 1151025 --version-name "11.50.1022 Glasiar" `
+npm run apk:release -- --version-code 1151026 --version-name "11.50.1023 Glasiar" `
   --native-overlay native/glasiar-shell --native-java native/glasiar-shell/java
 ```
 

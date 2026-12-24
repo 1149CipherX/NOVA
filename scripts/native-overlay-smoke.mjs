@@ -322,7 +322,7 @@ test('transparent launcher icon overlays cover all six density buckets', () => {
     assert.ok(fs.existsSync(dir), `missing mipmap-${density}`);
     const files = fs.readdirSync(dir).sort();
     const expected = [
-      'ic_nova.png', 'ic_nova_chrome.png',
+      'ic_nova.png', 'ic_nova_chrome.png', 'ic_nova_nstar.png',
       ...Array.from({ length: 16 }, (_, i) => `ic_nova_emo_${i + 1}.webp`),
     ].sort();
     assert.deepEqual(files, expected, `mipmap-${density} entries changed`);
@@ -331,9 +331,9 @@ test('transparent launcher icon overlays cover all six density buckets', () => {
       assert.ok(info.alpha, `ic_nova_emo_${i}.webp in mipmap-${density} has no alpha channel`);
       assert.deepEqual([info.width, info.height], [size, size], `ic_nova_emo_${i}.webp in mipmap-${density} has wrong size`);
     }
-    for (const name of ['ic_nova.png', 'ic_nova_chrome.png']) {
+    for (const name of ['ic_nova.png', 'ic_nova_chrome.png', 'ic_nova_nstar.png']) {
       const info = pngInfo(fs.readFileSync(path.join(dir, name)));
-      assert.ok(info.alpha, `${name} in mipmap-${density} must be RGBA (no background plate)`);
+      assert.ok(info.alpha, `${name} in mipmap-${density} must be RGBA`);
       assert.equal(info.bitDepth, 8, `${name} in mipmap-${density} must be 8-bit`);
       assert.deepEqual([info.width, info.height], [size, size], `${name} in mipmap-${density} has wrong size`);
     }
@@ -348,9 +348,9 @@ test('transparent web launcher icons and brand sources stay RGBA', () => {
     assert.ok(info.alpha, `emo-${String(i).padStart(2, '0')}.webp must carry an alpha channel`);
     assert.deepEqual([info.width, info.height], [192, 192], `emo-${String(i).padStart(2, '0')}.webp must stay 192x192`);
   }
-  for (const name of ['nova-crystal.png', 'nova-chrome.png']) {
+  for (const name of ['nova-crystal.png', 'nova-chrome.png', 'nova-nstar.png']) {
     const info = pngInfo(fs.readFileSync(path.join(root, 'src', 'assets', name)));
-    assert.ok(info.alpha, `${name} must stay transparent RGBA`);
+    assert.ok(info.alpha, `${name} must carry 8-bit RGBA`);
     assert.deepEqual([info.width, info.height], [512, 512], `${name} must stay 512x512`);
   }
 });

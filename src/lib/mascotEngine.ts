@@ -429,7 +429,7 @@ const SECTION_PERSONALITIES: Record<string, { emotion: EmoteId; lines: string[];
   dailyquest: { emotion: 'determined', lines: ['One Daily Quest locks your streak and sparks momentum!'], challenge: 'Complete today’s Quest' },
   learningpaths: { emotion: 'determined', lines: ['Follow the checkpoints — small wins build deep mastery.'], challenge: 'Clear 1 checkpoint' },
   quickquiz: { emotion: 'smug', lines: ['5 fast questions. No hesitating — lock that streak in!'], challenge: 'Score 4/5 or 5/5' },
-  typing: { emotion: 'playful', lines: ['Eyes up, fingers rhythmic — raise that WPM cleanly!'], challenge: 'Beat your WPM best' },
+  cinema: { emotion: 'playful', lines: ['Public-domain classics, MP4 downloads & magnet inspector ready.'], challenge: 'Bookmark 1 open film' },
   qr: { emotion: 'cool', lines: ['Encode or scan offline without tracking.'], challenge: 'Generate or scan 1 code' },
   image: { emotion: 'playful', lines: ['Resize, inspect & compress locally on-device.'], challenge: 'Optimize 1 asset' },
   mapvault: { emotion: 'thinking', lines: ['Drop offline pins, bearings & coordinates anywhere.'], challenge: 'Check 1 bearing' },

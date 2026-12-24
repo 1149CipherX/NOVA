@@ -190,16 +190,59 @@ export function RetentionPrompts({
   };
 
   return (
-    <div className="bento anim-rise mb-3 p-3" data-testid="retention-prompts">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="micro text-[var(--accent-2)]">Keep your streak alive</p>
-          <p className="text-[11px] font-bold leading-snug">Earning any XP today extends your streak</p>
+    <div
+      className="bento anim-rise mb-3 overflow-hidden border-[var(--accent)]/40 p-0"
+      data-testid="retention-prompts"
+      data-streak-state={xpToday > 0 ? 'secured' : streak > 0 ? 'at-risk' : 'day-one'}
+      data-notifications={permission}
+    >
+      <div className="border-b border-white/10 bg-[linear-gradient(120deg,color-mix(in_srgb,var(--accent)_24%,transparent),color-mix(in_srgb,var(--warn)_16%,transparent)_55%,transparent)] px-3 pb-2.5 pt-3">
+        <div className="flex items-start gap-2.5">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[var(--warn)]/40 bg-[color-mix(in_srgb,var(--warn)_14%,transparent)] text-[var(--warn)]">
+            <Flame size={20} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="micro text-[var(--accent-2)]">Home startup · retention check-in</p>
+            <h2 className="text-[15px] font-extrabold leading-tight tracking-tight text-[var(--ink)]">Keep Your Streak Alive</h2>
+            <p className="mt-0.5 text-[10.5px] font-semibold leading-snug text-[var(--ink)]">Earning any XP today extends your streak</p>
+          </div>
+          <span className="shrink-0 rounded-full border border-white/15 bg-black/20 px-2 py-1 text-[9px] font-bold tabular text-[var(--ink)]">
+            {streak > 0 ? `${streak}-day streak` : 'Day 0'}
+          </span>
         </div>
-        <Flame size={18} className="shrink-0 text-[var(--warn)]" />
+
+        <div className="mt-2.5 rounded-xl border border-white/10 bg-black/20 p-2.5" data-testid="retention-event-guidance">
+          <p className="text-[11px] font-bold leading-snug text-[var(--ink)]">
+            {xpToday > 0
+              ? `${streak}-day streak locked in for today`
+              : streak > 0
+                ? `Your ${streak}-day streak is at risk — ${countdown.label}`
+                : `Start Day 1 today — ${countdown.label}`}
+          </p>
+          <p className="mt-0.5 text-[9.5px] leading-snug text-[var(--muted)]">
+            {xpToday > 0
+              ? 'Today’s XP is already banked. A short review keeps momentum high for tomorrow.'
+              : streak > 0
+                ? 'Clear one quick quiz, review or drill to bank XP before the day rolls over — a Streak Freeze can cover a missed day, repair tokens bring a broken streak back.'
+                : `Earn any XP today (about 2 minutes) to begin your chain. Freezes ready: ${guard?.freezesRemaining ?? 0}/${guard?.freezesMax ?? 3} · Repair tokens: ${guard?.repairTokens ?? 0}/${guard?.repairTokensMax ?? 2}.`}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[8.5px] font-bold text-[var(--muted)]">⏳ {countdown.label}</span>
+            <span className="rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[8.5px] font-bold text-[var(--muted)]">🧊 Freezes {guard?.freezesRemaining ?? 0}/{guard?.freezesMax ?? 3}</span>
+            <span className="rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[8.5px] font-bold text-[var(--muted)]">🛠 Repair tokens {guard?.repairTokens ?? 0}/{guard?.repairTokensMax ?? 2}</span>
+            <span className={cn(
+              'rounded-md border px-2 py-0.5 text-[8.5px] font-bold',
+              permission === 'granted'
+                ? 'border-[var(--ok)]/35 bg-[color-mix(in_srgb,var(--ok)_10%,transparent)] text-[var(--ok)]'
+                : 'border-[var(--warn)]/35 bg-[color-mix(in_srgb,var(--warn)_10%,transparent)] text-[var(--warn)]',
+            )}>
+              {permission === 'granted' ? '🔔 Reminders armed' : permission === 'denied' ? '🔕 Notifications blocked in device settings' : '🔔 Reminders off — arm them below'}
+            </span>
+          </div>
+        </div>
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-2 p-3 sm:grid-cols-2">
         {/* Notifications */}
         <div className="rounded-xl border border-white/10 bg-white/[.03] p-2.5" data-testid="enable-notifications-prompt">
           <p className="flex items-center gap-1 text-[10px] font-bold text-[var(--ink)]">
@@ -246,7 +289,7 @@ export function RetentionPrompts({
       </div>
 
       {guideOpen && (
-        <div className="mt-2 rounded-xl border border-[var(--accent)]/35 bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] p-2.5 text-[9px] leading-snug" data-testid="widget-guide-panel">
+        <div className="mx-3 mb-3 rounded-xl border border-[var(--accent)]/35 bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] p-2.5 text-[9px] leading-snug" data-testid="widget-guide-panel">
           <p className="font-bold text-[var(--ink)]">1 · Long-press an empty spot on your Android home screen</p>
           <p className="text-[var(--muted)]">2 · Tap <b>Widgets</b> → find <b>{b('NOVA')}</b> → drag any widget you like.</p>
           <p className="mt-1.5 text-[var(--muted)]">
@@ -258,7 +301,7 @@ export function RetentionPrompts({
         </div>
       )}
 
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-2 px-3 pb-3 sm:grid-cols-2">
         {/* Regular use */}
         <div className="rounded-xl border border-white/10 bg-white/[.03] p-2.5" data-testid="regular-use-prompt">
           <p className="flex items-center gap-1 text-[10px] font-bold text-[var(--ink)]">

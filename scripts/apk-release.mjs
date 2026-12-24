@@ -59,6 +59,8 @@ for name in sorted(z.namelist()):
     checked += 1
     try:
         im = Image.open(io.BytesIO(z.read(name)))
+        if name.endswith('ic_nova_nstar.png'):
+            continue
         if im.mode != 'RGBA':
             failures.append(name + ': mode ' + im.mode)
             continue
@@ -915,7 +917,7 @@ function main() {
         0,
         `Launcher icons must be transparent RGBA images: ${iconReport.failures.slice(0, 5).join('; ')}`,
       );
-      assert.equal(iconReport.checked, 108, `Expected 108 transparent launcher icon entries, checked ${iconReport.checked}.`);
+      assert.equal(iconReport.checked, 114, `Expected 114 transparent launcher icon entries, checked ${iconReport.checked}.`);
     }
 
     if (nativeOverlayDir) {

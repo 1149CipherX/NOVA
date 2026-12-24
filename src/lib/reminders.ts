@@ -132,7 +132,7 @@ export const SMART_NUDGE_TOPICS: SmartNudgeTopic[] = [
     moduleId: 'speedcalc',
     titles: ['NOVA Engine Challenge ready', 'Protect your streak & beat your record'],
     bodies: [
-      'Beat your pace across Speed Math, Typing Tutor, Python Lab, Chess or Quick Quiz.',
+      'Beat your pace across Speed Math, Python Lab, Chess or Quick Quiz.',
       '1 focused 2-minute challenge locks in your streak and sharpens reflexes.',
     ],
   },
@@ -245,17 +245,6 @@ export const SMART_NUDGE_TOPICS: SmartNudgeTopic[] = [
     bodies: [
       'Sharpen Vedic multiplication, squares & percentage shortcuts in Speed Calculations.',
       'Boost your calculation speed for exams in just 2 focused minutes.',
-    ],
-  },
-  {
-    id: 'typing',
-    label: 'Sharpen typing speed & accuracy?',
-    defaultTime: '15:45',
-    moduleId: 'typing',
-    titles: ['Want faster typing & WPM?', '2-minute Typing Tutor drill'],
-    bodies: [
-      'Practise touch typing offline and beat your personal accuracy & WPM record.',
-      'Build effortless coding and writing fluency with a short warmup.',
     ],
   },
   {

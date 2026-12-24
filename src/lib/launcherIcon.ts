@@ -14,6 +14,7 @@ import { lsGet, lsSet } from '@/lib/storage';
 import { dayKeyFromIndex, getDailyLogoVariant, localDayIndex } from '@/lib/dailyLogo';
 import crystalLogo from '@/assets/nova-crystal.webp';
 import chromeLogo from '@/assets/nova-chrome.webp';
+import nstarLogo from '@/assets/nova-nstar.webp';
 import emo01 from '@/assets/launcher/emo-01.webp';
 import emo02 from '@/assets/launcher/emo-02.webp';
 import emo03 from '@/assets/launcher/emo-03.webp';
@@ -41,6 +42,8 @@ export const ICON_CHANGE_TRIGGER_CODE = 'icon_change';
 export const LAUNCHER_BASE_INDEX = 0;
 /** 17 = Futuristic Chrome Star (`ic_nova_chrome`). */
 export const LAUNCHER_CHROME_INDEX = 17;
+/** 18 = Neon Crystal N-Star Emblem (`ic_nova_nstar`). */
+export const LAUNCHER_NSTAR_INDEX = 18;
 
 export interface LauncherIconVariant {
   index: number;
@@ -72,6 +75,7 @@ export const LAUNCHER_ICON_VARIANTS: readonly LauncherIconVariant[] = [
   { index: LAUNCHER_BASE_INDEX, label: 'Crystal', src: crystalLogo, brand: true },
   ...EMOJI_VARIANTS,
   { index: LAUNCHER_CHROME_INDEX, label: 'Chrome', src: chromeLogo, brand: true },
+  { index: LAUNCHER_NSTAR_INDEX, label: 'N-Star', src: nstarLogo, brand: true },
 ];
 
 /** Mascot emotions → upright 16-icon emotion sheet indices (1-based). */
@@ -111,12 +115,12 @@ export const LAUNCHER_EMOTION_ICON_MAP: Record<string, number> = {
   welcome: 16,
 };
 
-/** Returns 0..17; unknown values fall back to the crystal emblem (0). */
+/** Returns 0..18; unknown values fall back to the crystal emblem (0). */
 export function normalizeLauncherIconIdx(raw: unknown): number {
   const n = typeof raw === 'number' ? raw : Number(raw);
   if (!Number.isFinite(n)) return LAUNCHER_BASE_INDEX;
   const idx = Math.trunc(n);
-  if (idx === LAUNCHER_BASE_INDEX || idx === LAUNCHER_CHROME_INDEX) return idx;
+  if (idx === LAUNCHER_BASE_INDEX || idx === LAUNCHER_CHROME_INDEX || idx === LAUNCHER_NSTAR_INDEX) return idx;
   if (idx >= 1 && idx <= LAUNCHER_EMOJI_COUNT) return idx;
   return LAUNCHER_BASE_INDEX;
 }
@@ -158,6 +162,7 @@ export function launcherIconLabel(idx: number): string {
   const clean = normalizeLauncherIconIdx(idx);
   if (clean === LAUNCHER_BASE_INDEX) return 'Crystal';
   if (clean === LAUNCHER_CHROME_INDEX) return 'Chrome';
+  if (clean === LAUNCHER_NSTAR_INDEX) return 'N-Star';
   return LAUNCHER_ICON_VARIANTS.find(v => v.index === clean)?.label ?? `#${clean}`;
 }
 
@@ -222,13 +227,14 @@ export function chooseLauncherIcon(index: number): number {
   return applied;
 }
 
-/** Daily emblem index: day 0 = Crystal, day 1 = Chrome, alternating. */
+/** Daily emblem index: day 0 = Crystal, day 1 = Chrome, day 2 = N-Star. */
 export function getDailyLauncherIndex(now = new Date()): number {
-  return getDailyLogoVariant(now) === 'chrome' ? LAUNCHER_CHROME_INDEX : LAUNCHER_BASE_INDEX;
+  const v = getDailyLogoVariant(now);
+  return v === 'chrome' ? LAUNCHER_CHROME_INDEX : v === 'nstar' ? LAUNCHER_NSTAR_INDEX : LAUNCHER_BASE_INDEX;
 }
 
 function isEmblemIndex(idx: number): boolean {
-  return idx === LAUNCHER_BASE_INDEX || idx === LAUNCHER_CHROME_INDEX;
+  return idx === LAUNCHER_BASE_INDEX || idx === LAUNCHER_CHROME_INDEX || idx === LAUNCHER_NSTAR_INDEX;
 }
 
 /**
@@ -324,6 +330,7 @@ export function registerLauncherIconEvents(): () => void {
     if (!detail) return;
     if (typeof detail.index === 'number') setLauncherIconFromEvent(detail.index);
     else if (detail.variant === 'chrome') setLauncherIconFromEvent(LAUNCHER_CHROME_INDEX);
+    else if (detail.variant === 'nstar') setLauncherIconFromEvent(LAUNCHER_NSTAR_INDEX);
     else if (detail.variant === 'crystal') setLauncherIconFromEvent(LAUNCHER_BASE_INDEX);
     else if (detail.emotion) setLauncherIconFromEvent(launcherIconIndexForEmotion(detail.emotion));
   };

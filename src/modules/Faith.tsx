@@ -1,8 +1,15 @@
-import { Languages, MoonStar, Plus, MapPin, BookOpen } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Bookmark, BookOpen, ChevronLeft, ChevronRight, ExternalLink, Globe, Languages, MapPin, MoonStar, Plus, RefreshCw, Volume2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { VERSES, HADITH, DUAS, HALAL_GUIDE, ISLAMIC_TOPICS } from '@/data/knowledge/faith';
 import { DUA_URDU_BY_AR, FAITH_UI, HADITH_URDU, HALAL_URDU, TOPIC_URDU, VERSE_URDU, type FaithLang } from '@/data/knowledge/faithUrdu';
+import { openExternalUrl } from '@/lib/androidBridge';
+import { useOnlineStatus } from '@/lib/netClient';
 import { estimatePrayerTimes, PK_CITIES } from '@/lib/prayer';
+import {
+  buildSurahAudioUrl, DEFAULT_QURAN_ONLINE_STATE, fetchAllSurahs, fetchSurahWithTranslations,
+  QURAN_EN_EDITIONS, QURAN_RECITERS, QURAN_UR_EDITIONS, QURAN_WEB_SOURCES, QUICK_SURAH_INDEX,
+  type OnlineSurahData, type QuranOnlineState, type SurahSummary,
+} from '@/lib/quranOnline';
 import { lsSet } from '@/lib/storage';
 import { addXp } from '@/lib/xp';
 import { dayKey, toast } from '@/lib/utils';
@@ -11,9 +18,9 @@ import { cn } from '@/utils/cn';
 
 const URDU_FONT = { fontFamily: "'Noto Nastaliq Urdu','Jameel Noori Nastaleeq','Urdu Typesetting','Segoe UI',Tahoma,sans-serif" } as const;
 
-export default function Faith({ onBack, target }: ModuleProps) {
-  const [tab, setTab] = useState<'verses' | 'hadith' | 'duas' | 'halal' | 'prayer' | 'goal' | 'study'>(
-    target === 'goal' ? 'goal' : target === 'prayer' ? 'prayer' : 'verses');
+export default function Faith({ onBack, onNavigate, target }: ModuleProps) {
+  const [tab, setTab] = useState<'reader' | 'verses' | 'hadith' | 'duas' | 'halal' | 'prayer' | 'goal' | 'study'>(
+    target === 'goal' ? 'goal' : target === 'prayer' ? 'prayer' : target === 'reader' ? 'reader' : 'verses');
   const [lang, setLang] = useLocalState<FaithLang>('nova_faith_lang', 'en');
   const ui = lang === 'ur' ? FAITH_UI.ur : FAITH_UI.en;
   const showEn = lang !== 'ur';
@@ -56,6 +63,7 @@ export default function Faith({ onBack, target }: ModuleProps) {
       <Tabs
         tabs={[
           { id: 'verses', label: ui.tabs.verses },
+          { id: 'reader', label: lang === 'ur' ? 'مکمل قرآن (آن لائن)' : 'Read Quran (114)' },
           { id: 'hadith', label: ui.tabs.hadith },
           { id: 'duas', label: ui.tabs.duas },
           { id: 'halal', label: ui.tabs.halal },
@@ -66,6 +74,8 @@ export default function Faith({ onBack, target }: ModuleProps) {
         active={tab}
         onChange={setTab}
       />
+
+      {tab === 'reader' && <OnlineQuranReader lang={lang} onNavigate={onNavigate} />}
 
       {tab === 'verses' && (
         <>
@@ -310,5 +320,245 @@ function GoalTab({ lang }: { lang: FaithLang }) {
         {ui.goalFooter}
       </p>
     </>
+  );
+}
+
+function OnlineQuranReader({ lang, onNavigate }: { lang: FaithLang; onNavigate: ModuleProps['onNavigate'] }) {
+  const online = useOnlineStatus();
+  const [state, setState] = useLocalState<QuranOnlineState>('nova_quran_online_state', DEFAULT_QURAN_ONLINE_STATE);
+  const [surahs, setSurahs] = useState<SurahSummary[]>(QUICK_SURAH_INDEX);
+  const [surahData, setSurahData] = useState<OnlineSurahData | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [surahFilter, setSurahFilter] = useState('');
+  const [log, setLog] = useLocalState<Record<string, number>>('nova_quran_log', {});
+
+  const showEn = lang !== 'ur';
+  const showUr = lang !== 'en';
+  const activeSurahNum = Math.min(114, Math.max(1, state.lastSurah || 1));
+
+  useEffect(() => {
+    let alive = true;
+    void fetchAllSurahs().then(res => {
+      if (alive && res.list.length > 0) setSurahs(res.list);
+    });
+    return () => { alive = false; };
+  }, []);
+
+  const loadSurah = async (num: number, enEd = state.enEdition, urEd = state.urEdition) => {
+    setBusy(true);
+    setErr(null);
+    const res = await fetchSurahWithTranslations(num, enEd, urEd);
+    setBusy(false);
+    if (res.ok && res.data) {
+      setSurahData(res.data);
+      setState(s => ({ ...s, lastSurah: num, enEdition: enEd, urEdition: urEd }));
+    } else {
+      setErr(res.error || 'Could not load Surah online right now.');
+    }
+  };
+
+  useEffect(() => {
+    void loadSurah(activeSurahNum, state.enEdition, state.urEdition);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSurahNum, state.enEdition, state.urEdition]);
+
+  const filteredSurahs = useMemo(() => {
+    const q = surahFilter.trim().toLowerCase();
+    if (!q) return surahs;
+    return surahs.filter(s =>
+      String(s.number) === q ||
+      s.englishName.toLowerCase().includes(q) ||
+      s.englishNameTranslation.toLowerCase().includes(q) ||
+      s.name.includes(surahFilter.trim()),
+    );
+  }, [surahs, surahFilter]);
+
+  const logReadingPage = () => {
+    const today = dayKey();
+    setLog({ ...log, [today]: (log[today] ?? 0) + 1 });
+    addXp(4, 'Online Quran reading');
+    toast(lang === 'ur' ? '1 صفحہ تلاوت ریکارڈ ہو گئی' : 'Logged +1 Quran page today');
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="bento p-3">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-[var(--accent-2)]">
+              <Globe size={13} /> {lang === 'ur' ? 'آن لائن قرآن ریڈر (تمام 114 سورتیں)' : 'Online Full Quran Reader (114 Surahs)'}
+            </p>
+            <p className="text-[9.5px] text-[var(--muted)]">
+              {online ? 'Connected to AlQuran Cloud & Islamic Network audio' : 'Offline — showing quick list / cached Surahs'}
+            </p>
+          </div>
+          <Chip tone={online ? 'ok' : 'warn'}>{online ? 'Online' : 'Offline'}</Chip>
+        </div>
+
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          <input
+            value={surahFilter}
+            onChange={e => setSurahFilter(e.target.value)}
+            placeholder={lang === 'ur' ? 'سورت تلاش کریں (مثلاً 36 یا Yasin)...' : 'Filter Surah by # or name (e.g. 18, Kahf)...'}
+            aria-label="Filter Quran Surah"
+            className="field h-9 py-0 text-[10.5px]"
+          />
+          <select
+            value={activeSurahNum}
+            aria-label="Choose Surah"
+            onChange={e => setState(s => ({ ...s, lastSurah: Number(e.target.value), lastAyah: 1 }))}
+            className="field h-9 py-0 text-[10.5px]"
+          >
+            {(filteredSurahs.length ? filteredSurahs : surahs).map(s => (
+              <option key={s.number} value={s.number}>
+                {s.number}. {s.englishName} ({s.numberOfAyahs}v) · {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+          <select
+            value={state.enEdition}
+            aria-label="English translation edition"
+            onChange={e => setState(s => ({ ...s, enEdition: e.target.value }))}
+            className="field h-8 py-0 text-[10px]"
+          >
+            {QURAN_EN_EDITIONS.map(e => <option key={e.id} value={e.id}>EN: {e.label}</option>)}
+          </select>
+          <select
+            value={state.urEdition}
+            aria-label="Urdu translation edition"
+            onChange={e => setState(s => ({ ...s, urEdition: e.target.value }))}
+            className="field h-8 py-0 text-[10px]"
+          >
+            {QURAN_UR_EDITIONS.map(e => <option key={e.id} value={e.id}>UR: {e.label}</option>)}
+          </select>
+          <select
+            value={state.reciter}
+            aria-label="Quran reciter"
+            onChange={e => setState(s => ({ ...s, reciter: e.target.value }))}
+            className="field h-8 py-0 text-[10px]"
+          >
+            {QURAN_RECITERS.map(r => <option key={r.id} value={r.id}>Audio: {r.label}</option>)}
+          </select>
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2">
+          <div className="flex items-center gap-1">
+            <Btn small disabled={activeSurahNum <= 1} onClick={() => setState(s => ({ ...s, lastSurah: Math.max(1, activeSurahNum - 1), lastAyah: 1 }))}>
+              <ChevronLeft size={13} /> Prev
+            </Btn>
+            <Btn small disabled={activeSurahNum >= 114} onClick={() => setState(s => ({ ...s, lastSurah: Math.min(114, activeSurahNum + 1), lastAyah: 1 }))}>
+              Next <ChevronRight size={13} />
+            </Btn>
+            <Btn small variant="soft" onClick={() => void loadSurah(activeSurahNum, state.enEdition, state.urEdition)}>
+              <RefreshCw size={11} className={busy ? 'animate-spin' : ''} /> Reload
+            </Btn>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setState(s => ({ ...s, showTr: !s.showTr }))}
+              className={cn('rounded-lg border px-2 py-1 text-[9px] font-bold', state.showTr ? 'border-[var(--accent-2)]/50 text-[var(--accent-2)]' : 'border-white/10 text-[var(--muted)]')}
+            >
+              Translit {state.showTr ? 'ON' : 'OFF'}
+            </button>
+            <Btn small variant="grad" onClick={logReadingPage}>
+              <Plus size={11} /> Log Page
+            </Btn>
+          </div>
+        </div>
+      </div>
+
+      {/* Online Tilawat Recitation Audio Player */}
+      <div className="bento p-3">
+        <p className="mb-1.5 flex items-center gap-1.5 text-[10.5px] font-bold text-[var(--accent-2)]">
+          <Volume2 size={13} /> Full Surah Tilawat Audio ({QURAN_RECITERS.find(r => r.id === state.reciter)?.label ?? 'Alafasy'})
+        </p>
+        <audio
+          key={`${activeSurahNum}-${state.reciter}`}
+          controls
+          preload="none"
+          src={buildSurahAudioUrl(activeSurahNum, state.reciter)}
+          className="h-9 w-full"
+        />
+      </div>
+
+      {err && (
+        <div role="alert" className="bento border-[var(--warn)]/40 p-3 text-[10.5px] text-[var(--warn)]">
+          {err}
+        </div>
+      )}
+
+      {surahData && (
+        <Section title={`${surahData.surah.number}. ${surahData.surah.englishName} · ${surahData.surah.name} (${surahData.surah.numberOfAyahs} Ayahs)`}>
+          <div className="mb-2 flex items-center justify-between text-[9.5px] text-[var(--muted)]">
+            <span>{surahData.surah.englishNameTranslation} · {surahData.surah.revelationType}</span>
+            <span>Bookmarked Ayah #{state.lastAyah || 1}</span>
+          </div>
+          <div className="space-y-2">
+            {surahData.ayahs.map(a => {
+              const isBookmarked = state.lastSurah === surahData.surah.number && state.lastAyah === a.numberInSurah;
+              return (
+                <div key={a.numberInSurah} className={cn('bento p-3', isBookmarked && 'border-[var(--accent-2)]/60')}>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="rounded-md bg-white/[.06] px-2 py-0.5 text-[9px] font-bold text-[var(--accent-2)]">
+                      {surahData.surah.number}:{a.numberInSurah} · Juz {a.juz}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setState(s => ({ ...s, lastSurah: surahData.surah.number, lastAyah: a.numberInSurah }));
+                        toast(`Bookmarked ${surahData.surah.englishName} ${surahData.surah.number}:${a.numberInSurah}`);
+                      }}
+                      className={cn('inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-semibold', isBookmarked ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}
+                    >
+                      <Bookmark size={10} /> {isBookmarked ? 'Saved' : 'Bookmark'}
+                    </button>
+                  </div>
+                  <p
+                    dir="rtl"
+                    lang="ar"
+                    className="mb-2 text-right leading-[2.05]"
+                    style={{ fontSize: `${state.arabicSize}px`, fontFamily: "'Traditional Arabic','Amiri','Scheherazade New',serif" }}
+                  >
+                    {a.ar}
+                  </p>
+                  {state.showTr && a.tr && <p className="text-[10px] italic text-[var(--accent-2)]">{a.tr}</p>}
+                  {showEn && a.en && <p className="mt-1 text-[11.5px] leading-relaxed">{a.en}</p>}
+                  {showUr && a.ur && (
+                    <p dir="rtl" lang="ur" className={cn('text-right text-[13px] leading-[1.95]', showEn && 'mt-2 border-t border-white/10 pt-1.5')} style={URDU_FONT}>
+                      {a.ur}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Section>
+      )}
+
+      <Section title="Verified Online Quran Sources">
+        <div className="space-y-1.5">
+          {QURAN_WEB_SOURCES.map(src => {
+            const targetUrl = src.url(activeSurahNum);
+            return (
+              <div key={src.name} className="bento flex items-center justify-between gap-2 p-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-bold">{src.name}</p>
+                  <p className="truncate text-[9px] text-[var(--muted)]">{src.desc}</p>
+                </div>
+                <div className="flex gap-1">
+                  <Btn small variant="soft" onClick={() => onNavigate('browser', targetUrl)}>In-App</Btn>
+                  <Btn small onClick={() => void openExternalUrl(targetUrl)}><ExternalLink size={11} /></Btn>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Section>
+    </div>
   );
 }

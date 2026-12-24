@@ -295,6 +295,7 @@ export default function ExamPrep({ onBack, onNavigate, target }: ModuleProps) {
               </p>
               <div className="flex flex-wrap gap-1.5">
                 <Btn small variant="grad" onClick={() => onNavigate('formulas', 'arena')}>Formula Vault</Btn>
+                <Btn small variant="soft" onClick={() => onNavigate('exam', 'weak')}>Weak-Topic Drill</Btn>
                 <Btn small variant="soft" onClick={() => setTab('mistakes')}>Open Mistakes</Btn>
                 <Btn
                   small
@@ -507,8 +508,9 @@ export default function ExamPrep({ onBack, onNavigate, target }: ModuleProps) {
           </div>)}</div>}
       </Section>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <Btn variant="grad" onClick={() => onNavigate('exam')}>Take a timed paper</Btn>
-        <Btn onClick={() => onNavigate('review')}><Layers size={14} /> Review cards</Btn>
+        <Btn variant="grad" onClick={() => onNavigate('exam', 'weak')}>Start Weak-Topic Drill</Btn>
+        <Btn variant="soft" onClick={() => onNavigate('exam')}>Take a timed paper</Btn>
+        <Btn className="col-span-2" onClick={() => onNavigate('review')}><Layers size={14} /> Review cards</Btn>
       </div>
       <details className="bento mt-3 p-3">
         <summary className="cursor-pointer text-[11.5px] font-bold text-[var(--accent-2)]">

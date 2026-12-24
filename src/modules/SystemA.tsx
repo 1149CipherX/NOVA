@@ -598,7 +598,11 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
                     </div>
                   </div>
                 )}
-                <div className="mt-2.5 flex items-center justify-center gap-2">
+                <p className="mt-2 flex items-center justify-between gap-2 text-[9px] text-[var(--muted)]" data-testid="yt-app-controls-priority">
+                  <span className="font-bold uppercase tracking-wide text-[var(--accent-2)]">NOVA controls active</span>
+                  <span>Override YouTube&apos;s iframe buttons</span>
+                </p>
+                <div className="mt-1.5 flex items-center justify-center gap-2" data-testid="yt-app-panel-controls">
                   <button type="button" onClick={() => ytMusic.toggleShuffle()} aria-label="Shuffle YouTube playlist" className={cn('grid h-9 w-9 place-items-center rounded-lg', yt.shuffle ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}><Shuffle size={15} /></button>
                   <button type="button" onClick={() => ytMusic.prev()} aria-label="Previous YouTube track" className="grid h-10 w-10 place-items-center rounded-lg bg-white/[.05]"><SkipBack size={17} /></button>
                   <button type="button" onClick={() => ytMusic.toggle()} aria-label={yt.playing ? 'Pause YouTube audio' : 'Play YouTube audio'} className="grad grid h-12 w-12 place-items-center rounded-full text-white shadow-lg">

@@ -8,7 +8,7 @@
 // valid HTTPS embedder Referer (eliminating Error 153) and keeps a prewarmed
 // player ready so taps trigger audio within the WebView user gesture.
 // ═════════════════════════════════════════════════════════════════════════════
-import { Pause, Play, Radio, SkipBack, SkipForward, X } from 'lucide-react';
+import { Pause, Play, Radio, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { registerNativeLifecycleBridge } from './androidBridge';
 import { isOnlineNow, netJson } from './netClient';
@@ -1087,10 +1087,94 @@ export function YtMusicBackgroundHost() {
         height={showVideoStage && stageRect ? stageRect.height : 160}
         allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
         allowFullScreen
+        tabIndex={-1}
         referrerPolicy="strict-origin-when-cross-origin"
         onLoad={() => ytMusic.initBridge()}
-        className={showVideoStage ? 'h-full w-full border-0' : 'h-[160px] w-[240px] border-0'}
+        className={showVideoStage ? 'pointer-events-none h-full w-full select-none border-0' : 'pointer-events-none h-[160px] w-[240px] select-none border-0'}
       />
+      {showVideoStage && (
+        <div
+          data-testid="yt-app-controls"
+          data-yt-controls="app-owned"
+          className="absolute inset-x-0 bottom-0 z-10 border-t border-white/15 bg-[linear-gradient(to_top,rgba(4,8,18,.97),rgba(4,8,18,.86)_72%,rgba(4,8,18,.42))] px-2 pb-1.5 pt-1 backdrop-blur-sm"
+        >
+          <div className="mb-1 flex items-center gap-2">
+            <input
+              type="range"
+              min={0}
+              max={Math.max(1, Math.floor(s.duration))}
+              step={1}
+              value={Math.min(Math.max(0, Math.floor(s.currentTime)), Math.max(1, Math.floor(s.duration)))}
+              onChange={e => ytMusic.seekTo(Number(e.target.value))}
+              aria-label="NOVA player: Seek"
+              disabled={!(s.duration > 0 && s.duration <= 36000)}
+              className="h-1.5 w-full accent-[var(--accent)]"
+            />
+            <span className="shrink-0 text-[9px] font-semibold tabular text-white/80">
+              {fmtClock(s.currentTime)}{s.duration > 0 && s.duration <= 36000 ? ` / ${fmtClock(s.duration)}` : ''}
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => ytMusic.toggleShuffle()}
+              aria-label={`NOVA player: Shuffle ${s.shuffle ? 'on' : 'off'}`}
+              aria-pressed={s.shuffle}
+              className={s.shuffle ? 'grid h-8 w-8 place-items-center rounded-lg text-[var(--accent-2)]' : 'grid h-8 w-8 place-items-center rounded-lg text-white/65'}
+            >
+              <Shuffle size={13} />
+            </button>
+            <button type="button" onClick={() => ytMusic.prev()} aria-label="NOVA player: Previous track" className="grid h-8 w-8 place-items-center rounded-lg text-white/85">
+              <SkipBack size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => ytMusic.toggle()}
+              aria-label={s.playing ? 'NOVA player: Pause' : 'NOVA player: Play'}
+              className="grad grid h-9 w-9 shrink-0 place-items-center rounded-full text-white shadow-lg"
+            >
+              {s.playing ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}
+            </button>
+            <button type="button" onClick={() => ytMusic.next()} aria-label="NOVA player: Next track" className="grid h-8 w-8 place-items-center rounded-lg text-white/85">
+              <SkipForward size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => ytMusic.cycleRepeat()}
+              aria-label={`NOVA player: Repeat ${s.repeat}`}
+              className="grid h-8 w-8 place-items-center rounded-lg text-[var(--accent-2)]"
+            >
+              {s.repeat === 'one' ? <Repeat1 size={13} /> : <Repeat size={13} />}
+            </button>
+            <span className="ml-auto flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => ytMusic.setVolume(s.volume > 0 ? 0 : 80)}
+                aria-label={s.volume > 0 ? 'NOVA player: Mute' : 'NOVA player: Unmute'}
+                className="grid h-8 w-7 place-items-center rounded-lg text-white/80"
+              >
+                {s.volume > 0 ? <Volume2 size={13} /> : <VolumeX size={13} />}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={s.volume}
+                onChange={e => ytMusic.setVolume(Number(e.target.value))}
+                aria-label="NOVA player: Volume"
+                className="h-1.5 w-12 accent-[var(--accent)]"
+              />
+              <button type="button" onClick={() => ytMusic.stop()} aria-label="NOVA player: Stop" className="grid h-8 w-7 place-items-center rounded-lg text-white/70">
+                <Square size={11} />
+              </button>
+            </span>
+          </div>
+          <p className="mt-0.5 flex items-center justify-between gap-2 text-[8px] leading-none text-white/60">
+            <span className="font-bold uppercase tracking-wide text-[var(--accent-2)]">NOVA controls</span>
+            <span>Override YouTube buttons</span>
+          </p>
+        </div>
+      )}
     </div>
   );
 }

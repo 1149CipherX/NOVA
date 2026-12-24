@@ -26,7 +26,10 @@ export type NetProviderId =
   | 'duckduckgo'
   | 'arroxy-api'
   | 'github-releases'
-  | 'youtube-search';
+  | 'youtube-search'
+  | 'archive-org'
+  | 'alquran-cloud'
+  | 'pc-connect-lan';
 
 export interface NetProviderMeta {
   id: NetProviderId;
@@ -134,6 +137,27 @@ export const NET_PROVIDERS: Record<NetProviderId, NetProviderMeta> = {
     host: 'suggestqueries.google.com / www.youtube.com / user-configured Piped/Invidious host',
     dataSent: 'Only your typed video/music search query or selected playlist ID.',
     purpose: brandText('Searches public videos, songs, and playlist tracklists inside Media Player without requiring an API key.'),
+  },
+  'archive-org': {
+    id: 'archive-org',
+    label: 'Internet Archive Open Cinema & Public Domain Films',
+    host: 'archive.org',
+    dataSent: 'Only your movie search query or selected public-domain film identifier.',
+    purpose: brandText('Streams and downloads legal public-domain / Creative Commons films, MP4 files, and official .torrent metadata in Open Cinema.'),
+  },
+  'alquran-cloud': {
+    id: 'alquran-cloud',
+    label: 'AlQuran Cloud Text, Translation & Audio',
+    host: 'api.alquran.cloud / cdn.islamic.network',
+    dataSent: 'Selected Surah number, translation edition, and audio reciter ID only.',
+    purpose: brandText('Fetches full 114-Surah Arabic text, English/Urdu translations, transliteration, and audio recitation inside Quran & Islamic Studies.'),
+  },
+  'pc-connect-lan': {
+    id: 'pc-connect-lan',
+    label: 'PC Connect Local Wi-Fi Bridge',
+    host: 'User-entered local Windows PC IP on your own Wi-Fi LAN',
+    dataSent: 'Explicitly shared NOVA backup snapshots or study files between your phone and your own PC Connect host.',
+    purpose: brandText('Syncs NOVA backups and study files directly with your own Windows PC Connect instance over local Wi-Fi.'),
   },
 };
 

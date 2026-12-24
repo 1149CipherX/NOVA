@@ -23,6 +23,7 @@ import java.util.Locale;
 public final class NovaLauncherHelper {
     private static final int EMOJI_COUNT = 16;
     private static final int CHROME_INDEX = 17;
+    private static final int NSTAR_INDEX = 18;
     private static final int STATE_IDLE = 0;
     private static final int STATE_INITIALIZING = 1;
     private static final int STATE_READY = 2;
@@ -39,24 +40,25 @@ public final class NovaLauncherHelper {
     private static String aliasClassFor(String pkg, int idx) {
         if (idx == 0) return pkg + ".MainActivityNova";
         if (idx == CHROME_INDEX) return pkg + ".MainActivityChrome";
+        if (idx == NSTAR_INDEX) return pkg + ".MainActivityNStar";
         return pkg + ".MainActivityEmo" + idx;
     }
 
     /**
      * Enables exactly one launcher alias: 0 = Crystal emblem (default), 1..16 = upright
-     * mascot emotion icons, 17 = Chrome star emblem. Out-of-range values fall back to 0.
-     * Safe to call from any thread.
+     * mascot emotion icons, 17 = Chrome star emblem, 18 = Neon Crystal N-Star emblem.
+     * Out-of-range values fall back to 0. Safe to call from any thread.
      */
     public static void applyLauncherIcon(final Activity activity, final int index) {
         if (activity == null) return;
-        final int idx = (index >= 0 && index <= CHROME_INDEX) ? index : 0;
+        final int idx = (index >= 0 && index <= NSTAR_INDEX) ? index : 0;
         Runnable work = new Runnable() {
             @Override
             public void run() {
                 try {
                     PackageManager pm = activity.getPackageManager();
                     String pkg = activity.getPackageName();
-                    for (int i = 0; i <= CHROME_INDEX; i++) {
+                    for (int i = 0; i <= NSTAR_INDEX; i++) {
                         ComponentName cn = new ComponentName(pkg, aliasClassFor(pkg, i));
                         int wanted = (i == idx)
                             ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED

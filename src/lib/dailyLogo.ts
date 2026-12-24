@@ -6,14 +6,16 @@ import { useEffect, useState } from 'react';
 import { lsGet, lsSet } from './storage';
 import crystalLogo from '@/assets/nova-crystal.webp';
 import chromeLogo from '@/assets/nova-chrome.webp';
+import nstarLogo from '@/assets/nova-nstar.webp';
 
-export type DailyLogoVariant = 'crystal' | 'chrome';
+export type DailyLogoVariant = 'crystal' | 'chrome' | 'nstar';
 
 export const LOGO_ORIGIN_KEY = 'nova_logo_origin_day';
 
 export const DAILY_LOGO_ASSETS: Record<DailyLogoVariant, { src: string; label: string }> = {
   crystal: { src: crystalLogo, label: 'Crystal Emblem' },
   chrome: { src: chromeLogo, label: 'Chrome Star' },
+  nstar: { src: nstarLogo, label: 'Neon N-Star' },
 };
 
 const DAY_MS = 86_400_000;
@@ -51,11 +53,12 @@ export function getLogoOriginIndex(now = new Date()): number {
   return today;
 }
 
-/** Day 0 = Crystal (default), day 1 = Chrome Star, day 2 = Crystal … */
+/** Day 0 = Crystal (default), day 1 = Chrome Star, day 2 = Neon N-Star, cycling every 3 days. */
 export function getDailyLogoVariant(now = new Date()): DailyLogoVariant {
   const origin = getLogoOriginIndex(now);
   const elapsed = Math.max(0, localDayIndex(now) - origin);
-  return elapsed % 2 === 1 ? 'chrome' : 'crystal';
+  const slot = elapsed % 3;
+  return slot === 1 ? 'chrome' : slot === 2 ? 'nstar' : 'crystal';
 }
 
 export function getDailyLogoSrc(now = new Date()): string {

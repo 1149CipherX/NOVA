@@ -200,7 +200,7 @@ export function SettingsExperimentsSection({
         <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
           <div>
             <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Zap size={12} className="text-[var(--warn)]" /> Live {b('NOVA Engine')} &ldquo;Beat Me&rdquo; Challenges</span>
-            <span className="text-[9.5px] text-[var(--muted)]">Personal-best Speed Math, Typing, Python, Chess &amp; Quick Quiz duels on Home</span>
+            <span className="text-[9.5px] text-[var(--muted)]">Personal-best Speed Math, Python, Chess &amp; Quick Quiz duels on Home</span>
           </div>
           <Toggle checked={exp.novaChallenges !== false} onChange={v => updateExp({ novaChallenges: v })} label={b('Live NOVA Engine Challenges')} />
         </div>

@@ -692,11 +692,18 @@ export async function fetchWorldHeadlines(): Promise<WorldHeadline[]> {
   return headlines.slice(0, 40);
 }
 
-export async function refreshWorldHeadlines(): Promise<WorldHeadline[]> {
-  const items = await fetchWorldHeadlines();
-  lsSet('nova_world_news', items);
-  lsSet('nova_world_news_updated', new Date().toISOString());
-  return items;
+let worldHeadlinesInFlight: Promise<WorldHeadline[]> | null = null;
+export function refreshWorldHeadlines(): Promise<WorldHeadline[]> {
+  if (worldHeadlinesInFlight) return worldHeadlinesInFlight;
+  worldHeadlinesInFlight = (async () => {
+    const items = await fetchWorldHeadlines();
+    lsSet('nova_world_news', items);
+    lsSet('nova_world_news_updated', new Date().toISOString());
+    return items;
+  })().finally(() => {
+    worldHeadlinesInFlight = null;
+  });
+  return worldHeadlinesInFlight;
 }
 
 /** Refreshes the cached major-city weather snapshot and fails when no city could be updated. */
@@ -706,14 +713,21 @@ export async function refreshWorldWeather(): Promise<number> {
   return count;
 }
 
-async function fetchAndStorePopularWeather(): Promise<number> {
-  const outcomes = await Promise.allSettled(POPULAR_CITIES.map(c => currentWeather(c.lat, c.lon, c.id, c.city, c.country)));
-  const settled = outcomes.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
-  if (settled.length) {
-    const prior = lsGet<LiveWeather[]>('nova_world_weather', []);
-    lsSet('nova_world_weather', [...settled, ...prior.filter(w => w.isGps || w.id.startsWith('search-'))]);
-  }
-  return settled.length;
+let popularWeatherInFlight: Promise<number> | null = null;
+function fetchAndStorePopularWeather(): Promise<number> {
+  if (popularWeatherInFlight) return popularWeatherInFlight;
+  popularWeatherInFlight = (async () => {
+    const outcomes = await Promise.allSettled(POPULAR_CITIES.map(c => currentWeather(c.lat, c.lon, c.id, c.city, c.country)));
+    const settled = outcomes.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
+    if (settled.length) {
+      const prior = lsGet<LiveWeather[]>('nova_world_weather', []);
+      lsSet('nova_world_weather', [...settled, ...prior.filter(w => w.isGps || w.id.startsWith('search-'))]);
+    }
+    return settled.length;
+  })().finally(() => {
+    popularWeatherInFlight = null;
+  });
+  return popularWeatherInFlight;
 }
 
 async function readGpsOnce(): Promise<LiveWeather | null> {
