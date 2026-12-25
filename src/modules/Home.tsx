@@ -26,6 +26,8 @@ import {
   getSituationalAppIcon,
 } from '@/lib/dailyCurator';
 import { MascotMoodChip, MascotMoodTray, NovaMascot } from '@/components/NovaMascot';
+import { dismissCelebrationBanner, getActiveCelebration } from '@/lib/celebrations';
+import { sfx } from '@/lib/sfx';
 import { DotMatrixReveal, MorphIcon } from '@/components/SkillsUI';
 import { cn } from '@/utils/cn';
 import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
@@ -100,6 +102,8 @@ export default function Home({ onNavigate }: ModuleProps) {
   const [nudgePrefsTick, setNudgePrefsTick] = useState(0);
   const [showFlowSteps, setShowFlowSteps] = useState(false);
   const [userPlan] = useLocalState('nova_user_plan', null);
+  const [celebDismissed, setCelebDismissed] = useState(false);
+  const activeCelebration = settings.experimental?.celebrationBanner !== false && !celebDismissed ? getActiveCelebration() : null;
   useLocalState('nova_activity_signals', {});
   useLocalState('nova_exploration', {});
   useLocalState('nova_streak_guard', {});
@@ -235,7 +239,7 @@ export default function Home({ onNavigate }: ModuleProps) {
         .map(m => ({ id: m.id, label: m.name.replace(/ Gallery| Offline| Arena| Grandmaster/g, ''), icon: m.icon }))
       : mode === 'entertainment'
         ? [
-          { id: 'arcade', label: 'Arcade · 13', icon: Gamepad2 },
+          { id: 'arcade', label: 'Arcade · 17', icon: Gamepad2 },
           { id: 'chess', label: 'Chess', icon: Crown },
           { id: 'ludo', label: 'Ludo Star', icon: Dices },
           { id: 'arroxy', label: 'YT Download', icon: Download },
@@ -246,7 +250,7 @@ export default function Home({ onNavigate }: ModuleProps) {
         ]
         : mode === 'tools'
           ? [
-            { id: 'toolbox', label: 'Toolbox · 26', icon: Wrench },
+            { id: 'toolbox', label: 'Toolbox · 29', icon: Wrench },
             { id: 'network', label: 'Network & Wi-Fi', icon: Network },
             { id: 'pythonlab', label: 'Python Lab', icon: Code2 },
             { id: 'terminal', label: 'Terminal', icon: TerminalSquare },
@@ -299,6 +303,52 @@ export default function Home({ onNavigate }: ModuleProps) {
   return (
     <div className="anim-fade px-3 pb-6 pt-2">
       {showOnboarding && <OnboardingCard onDone={() => setShowOnboarding(false)} onNavigate={onNavigate} />}
+
+      {activeCelebration && (
+        <div
+          className="bento-hero anim-rise mb-3 p-3.5"
+          style={{
+            borderColor: `${activeCelebration.accentA}55`,
+            background: `linear-gradient(135deg, ${activeCelebration.accentA}22, ${activeCelebration.accentB}18, var(--surface))`,
+          }}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="micro flex items-center gap-1.5" style={{ color: activeCelebration.accentA }}>
+                <span>{activeCelebration.emoji}</span>
+                <span>{activeCelebration.badge}</span>
+              </p>
+              <p className="mt-0.5 text-[14px] font-bold leading-snug">{activeCelebration.greeting}</p>
+              <p className="mt-0.5 text-[10px] leading-relaxed text-[var(--muted)]">{activeCelebration.subline}</p>
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  sfx('celebrate', true);
+                  window.dispatchEvent(new CustomEvent('nova:confetti'));
+                  toast(`${activeCelebration.emoji} ${activeCelebration.title}`, { body: activeCelebration.greeting, mascot: activeCelebration.mascotEmotion });
+                }}
+                className="grad rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-white shadow"
+              >
+                Celebrate ✦
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const n = new Date();
+                  const stamp = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+                  dismissCelebrationBanner(stamp);
+                  setCelebDismissed(true);
+                }}
+                className="text-[9px] font-semibold text-[var(--muted)]"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Graphical Quick Dock — strictly visible/core items only */}
       <div className={`mb-3 grid gap-1.5 ${dockTiles.length >= 5 ? 'grid-cols-5' : 'grid-cols-4'}`} role="navigation" aria-label="Graphical quick controls">
@@ -357,7 +407,7 @@ export default function Home({ onNavigate }: ModuleProps) {
           })()}
           <div className="mt-3 grid grid-cols-3 gap-2">
             <button onClick={() => onNavigate('arcade')} className="bento bento-tile p-2 text-left">
-              <p className="text-[16px] font-bold tabular">13</p>
+              <p className="text-[16px] font-bold tabular">17</p>
               <p className="text-[8px] font-semibold uppercase tracking-[.1em] text-[var(--muted)]">arcade games</p>
             </button>
             <button onClick={() => onNavigate('chess', 'puzzles')} className="bento bento-tile p-2 text-left">

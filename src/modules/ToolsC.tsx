@@ -7,6 +7,8 @@ import { copyAppLink, novaLocations, openAppLink } from '@/lib/appLinks';
 import { detectAndroidCapabilities, getNativeBatteryInfo, getNativeDeviceInfo, getNativeNetworkStatus, nativeShareText, triggerNativeHaptic } from '@/lib/androidBridge';
 import { showWebOrSwNotification } from '@/lib/reminders';
 import { useBrand } from '@/lib/brand';
+import { sfx } from '@/lib/sfx';
+import { ToolGpsAndLevel, ToolMicMeter, ToolTorchAndLamp } from './tools/PermissionPowerTools';
 
 /* ================= Utility Toolbox ================= */
 function Out({ value, label }: { value: string; label?: string }) {
@@ -288,6 +290,9 @@ const TOOLS: { id: string; name: string; cat: string; el: () => ReactNode }[] = 
   { id: 'quadratic', name: 'Quadratic solver', cat: 'Calculate', el: () => <ToolQuadratic /> },
   { id: 'gcdlcm', name: 'HCF & LCM', cat: 'Calculate', el: () => <ToolGcdLcm /> },
   { id: 'marks', name: 'Marks aggregate', cat: 'Calculate', el: () => <ToolMarks /> },
+  { id: 'torch', name: 'Flashlight & Lamp', cat: 'Power', el: () => <ToolTorchAndLamp /> },
+  { id: 'micmeter', name: 'Mic dB Meter & Tuner', cat: 'Power', el: () => <ToolMicMeter /> },
+  { id: 'gpslevel', name: 'GPS Radar & Level', cat: 'Power', el: () => <ToolGpsAndLevel /> },
 ];
 
 type HubId = 'links' | 'device' | 'share' | 'notify' | 'haptic';
@@ -414,7 +419,7 @@ function SensorHaptics() {
     <div className="space-y-2">
       <div className="flex flex-wrap gap-1.5">
         {[12, 30, 60, 120].map(ms => (
-          <Btn key={ms} small onClick={() => { triggerNativeHaptic(ms); try { navigator.vibrate?.(ms); } catch { /* ignore */ } }}>{ms} ms</Btn>
+          <Btn key={ms} small onClick={() => { sfx('tap'); triggerNativeHaptic(ms); try { navigator.vibrate?.(ms); } catch { /* ignore */ } }}>{ms} ms</Btn>
         ))}
       </div>
       <Btn small onClick={() => { try { navigator.vibrate?.([30, 60, 30, 60, 120]); } catch { /* ignore */ } triggerNativeHaptic(80); }}>Pattern pulse</Btn>
@@ -480,7 +485,7 @@ export function Toolbox({ onBack, target }: ModuleProps) {
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search tools…" className="field pl-8" aria-label="Search tools" />
       </div>
       <div className="no-scrollbar mb-3 flex gap-1.5 overflow-x-auto">
-        {['All', 'Generate', 'Convert', 'Calculate', 'Text'].map(c => (
+        {['All', 'Power', 'Generate', 'Convert', 'Calculate', 'Text'].map(c => (
           <button key={c} onClick={() => setCat(c)} className={cn('min-h-9 shrink-0 rounded-lg border px-3 text-[10.5px] font-bold', cat === c ? 'grad border-transparent text-white' : 'border-white/10 text-[var(--muted)]')}>{c}</button>
         ))}
       </div>

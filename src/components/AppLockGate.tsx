@@ -1,5 +1,6 @@
 import { Delete, Eye, EyeOff, Fingerprint, HelpCircle, Lock, ShieldAlert, Unlock } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { sfx } from '@/lib/sfx';
 import {
   getAppLock,
   getLockoutRemainingMs,
@@ -90,8 +91,10 @@ export function PatternPad({
 
 export function AppLockGate({
   onUnlock,
+  skipAutoBiometric = false,
 }: {
   onUnlock: () => void;
+  skipAutoBiometric?: boolean;
 }) {
   const b = useBrand();
   const [cfg] = useState<AppLockConfig>(getAppLock);
@@ -102,6 +105,8 @@ export function AppLockGate({
   const [forgot, setForgot] = useState(false);
   const [answer, setAnswer] = useState('');
   const [lockSec, setLockSec] = useState(() => Math.ceil(getLockoutRemainingMs() / 1000));
+  const bioAutoTriggeredRef = useRef(false);
+  const keypadFeedback = cfg.lockKeypadSfx !== false;
 
   useEffect(() => {
     if (lockSec <= 0) return;
@@ -120,9 +125,11 @@ export function AppLockGate({
     try {
       const res = await verifyAppLockSecret(val);
       if (res.ok) {
+        if (keypadFeedback) sfx('unlock', true);
         setEntry('');
         onUnlock();
       } else {
+        if (keypadFeedback) sfx('error', true);
         if (res.lockedForSec) setLockSec(res.lockedForSec);
         setErr(res.error ?? 'Incorrect passcode.');
         if (cfg.kind === 'pin4' || cfg.kind === 'pin6') setEntry('');
@@ -145,12 +152,30 @@ export function AppLockGate({
     setBusy(true);
     try {
       const r = await unlockWithBiometric();
-      if (r.ok) onUnlock();
-      else setErr(r.error ?? 'Fingerprint prompt failed.');
+      if (r.ok) {
+        if (keypadFeedback) sfx('unlock', true);
+        onUnlock();
+      } else setErr(r.error ?? 'Fingerprint prompt failed.');
     } finally {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (
+      !skipAutoBiometric
+      && cfg.enabled
+      && cfg.biometricEnabled
+      && cfg.biometricFirst !== false
+      && !forgot
+      && lockSec <= 0
+      && !bioAutoTriggeredRef.current
+    ) {
+      bioAutoTriggeredRef.current = true;
+      void tryBio();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skipAutoBiometric, cfg.enabled, cfg.biometricEnabled, cfg.biometricFirst, forgot, lockSec]);
 
   const tryRecovery = async () => {
     if (busy || lockSec > 0) return;
@@ -211,6 +236,7 @@ export function AppLockGate({
                       type="button"
                       disabled={busy || lockSec > 0}
                       onClick={() => {
+                        if (keypadFeedback) sfx('tap', true);
                         setErr(null);
                         if (k === 'Clear') setEntry('');
                         else if (k === 'Del') setEntry(e => e.slice(0, -1));

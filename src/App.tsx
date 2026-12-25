@@ -73,6 +73,8 @@ const REGISTRY: Record<string, Lazy> = {
   network: L(() => import('@/modules/ToolsB'), 'NetworkTools'),
   pythonlab: L(() => import('@/modules/ToolsB'), 'PythonLab'),
   toolbox: L(() => import('@/modules/ToolsC'), 'Toolbox'),
+  msgvault: L(() => import('@/modules/MessageVault')),
+  pcconnect: L(() => import('@/modules/PcConnectHub')),
   media: L(() => import('@/modules/SystemA'), 'MediaPlayer'),
   browser: L(() => import('@/modules/Browser')),
   worlddesk: L(() => import('@/modules/WorldDesk')),
@@ -478,6 +480,7 @@ export default function App() {
 
   const [settingsState, setSettingsState] = useState(getSettings);
   const [locked, setLocked] = useState(() => getAppLock().enabled);
+  const [skipAutoBio, setSkipAutoBio] = useState(false);
   const [startupSplash, setStartupSplash] = useState<boolean>(() => {
     try {
       const hasDeepRoute = !!window.location.hash.replace(/^#/, '').trim() || !!window.location.search.replace(/^\?/, '').trim();
@@ -500,17 +503,29 @@ export default function App() {
   }, []);
   useEffect(() => {
     const sync = () => setSettingsState(getSettings());
-    const onLockNow = () => { if (getAppLock().enabled) setLocked(true); };
+    const onLockNow = () => { if (getAppLock().enabled) { setSkipAutoBio(true); setLocked(true); } };
+    let hiddenAt = 0;
     const handleBackground = () => {
+      hiddenAt = Date.now();
       void flushPendingIdbWrites();
       flushActivitySession();
       const cfg = getAppLock();
-      if (cfg.enabled && cfg.autoLockOnHide) setLocked(true);
+      if (cfg.enabled && cfg.autoLockOnHide && (cfg.lockGraceSec ?? 0) === 0) {
+        setSkipAutoBio(false);
+        setLocked(true);
+      }
     };
     const onVisLock = () => {
       if (document.visibilityState === 'hidden') {
         handleBackground();
       } else {
+        const cfg = getAppLock();
+        const graceMs = (cfg.lockGraceSec ?? 0) * 1000;
+        if (cfg.enabled && cfg.autoLockOnHide && graceMs > 0 && hiddenAt > 0 && Date.now() - hiddenAt >= graceMs) {
+          setSkipAutoBio(false);
+          setLocked(true);
+        }
+        hiddenAt = 0;
         sessionStartRef.current = Date.now();
         try { recordAppOpen('return'); } catch { /* activity learning optional */ }
       }
@@ -625,7 +640,7 @@ export default function App() {
   return (
     <ErrorBoundary label="app" onHome={() => setRoute({ id: 'home', nonce: uid(), dir: 'fade' })} onRecovery={() => setRoute({ id: 'settings', target: 'backup', nonce: uid(), dir: 'fade' })} onRetry={() => setRoute({ id: 'home', nonce: uid(), dir: 'fade' })}>
       {startupSplash && <NovaLoadingScreen mode="overlay" title={`${getStudioPrefs().appTitle || 'Nova'} ✦ Starting Up`} onClose={() => setStartupSplash(false)} />}
-      {locked && <AppLockGate onUnlock={() => setLocked(false)} />}
+      {locked && <AppLockGate skipAutoBiometric={skipAutoBio} onUnlock={() => { setSkipAutoBio(false); setLocked(false); }} />}
       <Shell current={route.id} onNavigate={navigate} onBack={back} slideClass={slideAnim} routeKey={route.nonce}>
         <ErrorBoundary key={route.id + route.nonce} label="module" onBack={back} onHome={() => navigate('home')} onRecovery={() => navigate('settings', 'backup')} onRetry={() => setRoute(r => ({ ...r, nonce: uid(), dir: 'fade' }))}>
           {routeAllowed ? (

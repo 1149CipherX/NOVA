@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { lsGet, lsRemove, lsSet } from './storage';
 import { brandText, getAppTitle } from './brand';
 import { uid, fmtClock, toast } from './utils';
+import { isRecentExternalNavIntent } from './androidBridge';
 import { dismissPostedNotifications } from './notifications';
 import {
   buildMediaFingerprint,
@@ -1125,7 +1126,7 @@ function dataUrlToMediaBlob(dataUrl: string, fallbackType = 'audio/mpeg'): Blob 
 export async function exportMediaForBackup(
   includeSmallClips = true,
   maxFileBytes = 3 * 1024 * 1024,
-  maxTotalBytes = 10 * 1024 * 1024,
+  maxTotalBytes = 24 * 1024 * 1024,
 ): Promise<MediaBackupExportResult> {
   if (typeof indexedDB === 'undefined') {
     return { clips: {}, thumbs: {}, skippedIds: [], totalBytes: 0 };
@@ -1145,22 +1146,41 @@ export async function exportMediaForBackup(
   const clips: Record<string, MediaBackupClip> = {};
   const skippedIds: string[] = [];
   let totalBytes = 0;
+  const tracksById = new Map(getTracks().map(t => [t.id, t] as const));
+  const likedSet = new Set(getLikedTrackIds());
   const rawFiles = await entries<string, Blob>(store).catch(() => []);
+  const priorityOf = (id: string, blob: Blob): number => {
+    const track = tracksById.get(id);
+    const liked = likedSet.has(id);
+    const isAudio = track ? track.kind === 'audio' : blob.type.startsWith('audio/');
+    if (liked && isAudio) return 0;
+    if (liked) return 1;
+    if (isAudio) return 2;
+    return 3;
+  };
+  const sortedFiles = [...rawFiles].sort(([idA, blobA], [idB, blobB]) => {
+    const pa = blobA instanceof Blob ? priorityOf(String(idA), blobA) : 9;
+    const pb = blobB instanceof Blob ? priorityOf(String(idB), blobB) : 9;
+    return pa - pb;
+  });
   const storedIds = new Set<string>();
   const storedById = new Map<string, Blob>();
-  for (const [id, blob] of rawFiles) {
+  for (const [rawId, blob] of sortedFiles) {
     if (!(blob instanceof Blob)) continue;
-    storedIds.add(String(id));
-    storedById.set(String(id), blob);
-    if (!includeSmallClips || blob.size > maxFileBytes || totalBytes + blob.size > maxTotalBytes) {
-      skippedIds.push(String(id));
+    const id = String(rawId);
+    storedIds.add(id);
+    storedById.set(id, blob);
+    const track = tracksById.get(id);
+    const isAudio = track ? track.kind === 'audio' : blob.type.startsWith('audio/');
+    const perTrackCap = isAudio ? Math.max(maxFileBytes, 8 * 1024 * 1024) : maxFileBytes;
+    if (!includeSmallClips || blob.size > perTrackCap || totalBytes + blob.size > maxTotalBytes) {
+      skippedIds.push(id);
       continue;
     }
     // Fingerprint the clips we can carry so a later restore proves identity by content.
-    const track = getTracks().find(t => t.id === String(id));
     if (track && !track.sha256) await hashTrackBlob(track, blob);
     const dataUrl = await mediaBlobToDataUrl(blob);
-    clips[String(id)] = { type: blob.type || 'audio/mpeg', dataUrl, size: blob.size };
+    clips[id] = { type: blob.type || (isAudio ? 'audio/mpeg' : 'video/mp4'), dataUrl, size: blob.size };
     totalBytes += blob.size;
   }
   await syncPlaceholdersForBackup(new Set(Object.keys(clips)), storedIds, storedById);
@@ -1274,7 +1294,7 @@ export async function wipeMedia() {
   emit();
 }
 
-interface LastPlayedTrack { id: string; time: number; duration: number; rate: number }
+interface LastPlayedTrack { id: string; time: number; duration: number; rate: number; wasPlaying?: boolean; activeQueue?: string; updatedAt?: number }
 function saveLastTrack(state: LastPlayedTrack | null): void {
   if (!state) { lsRemove('nova_media_last_track'); return; }
   lsSet('nova_media_last_track', state);
@@ -1584,11 +1604,23 @@ class MediaEngine {
       document.addEventListener('visibilitychange', () => {
         if (this.currentId && this.playing) {
           this.syncNotification(true);
+          if (document.hidden && this.el && this.el.paused && isRecentExternalNavIntent()) {
+            void this.el.play().catch(() => undefined);
+          }
         }
       });
-      // Closing/leaving the app must never leave a ghost media notification in the
-      // shade. Stop local audio and hand the shade back to the system.
+      // Save exact playback state & position before page unload; never kill active
+      // background playback simply because user opened an external link.
       const shutdown = () => {
+        const wasPlaying = this.playing && !this.error;
+        const currentSaved = lsGet<LastPlayedTrack | null>('nova_media_last_track', null);
+        // Only overwrite the stored session on unload if media was actively playing, or the
+        // stored track still matches the in-memory currentId (prevents stale paused instances
+        // from clobbering freshly restored/seeded state).
+        if (wasPlaying || (this.currentId && currentSaved?.id === this.currentId)) {
+          this.persistLastTrack(true, wasPlaying);
+        }
+        if (isRecentExternalNavIntent(15000)) return;
         try { this.el?.pause(); } catch { /* already gone */ }
         this.playing = false;
         try { clearMediaSessionControls(); } catch { /* bridge absent */ }
@@ -1596,7 +1628,7 @@ class MediaEngine {
       };
       window.addEventListener('pagehide', shutdown);
       window.addEventListener('beforeunload', shutdown);
-      // A previous session may have crashed mid-play: start with a clean shade.
+      // A previous session may have crashed mid-play: start with a clean shade unless auto-resuming.
       if (!this.playing) {
         try { (window as unknown as { Android?: { clearMediaNotification?: () => void } }).Android?.clearMediaNotification?.(); } catch { /* no bridge */ }
       }
@@ -1627,28 +1659,48 @@ class MediaEngine {
     this.syncNotification(true);
   }
 
-  /** Restores the previously active track metadata into paused floating controls across reloads. */
+  /** Restores the previously active track metadata & position across reloads, auto-resuming if it was playing. */
   restoreLastTrack() {
     const saved = lsGet<LastPlayedTrack | null>('nova_media_last_track', null);
     if (!saved?.id) return;
     const track = getTracks().find(t => t.id === saved.id);
     if (!track) { saveLastTrack(null); return; }
-    const keepResume = resolveTrackCategory(track) === 'other';
     this.currentId = saved.id;
-    this.time = keepResume ? (Number.isFinite(saved.time) ? Math.max(0, saved.time) : getSavedPosition(saved.id)) : 0;
+    this.activeQueue = saved.activeQueue || '__all__';
+    const restoredTime = Number.isFinite(saved.time) && saved.time > 0 ? saved.time : getSavedPosition(saved.id);
+    this.time = Math.max(0, restoredTime);
     this.duration = Number.isFinite(saved.duration) ? Math.max(0, saved.duration) : 0;
     this.rate = RATES.includes(saved.rate) ? saved.rate : 1;
     this.playing = false;
+    const autoResumeOn = lsGet<Record<string, { autoResumeMedia?: boolean }>>('nova_settings', {})?.experimental?.autoResumeMedia !== false;
+    const ytSaved = lsGet<{ wasPlaying?: boolean; updatedAt?: number } | null>('nova_yt_last_session', null);
+    const localNewer = !ytSaved?.wasPlaying || (saved.updatedAt ?? 0) >= (ytSaved.updatedAt ?? 0);
+    if (saved.wasPlaying && autoResumeOn && localNewer && typeof window !== 'undefined') {
+      savePosition(saved.id, this.time, this.duration);
+      const kick = () => {
+        if (this.playing || this.currentId !== saved.id) return;
+        void this.play(saved.id);
+      };
+      window.setTimeout(kick, 250);
+      window.addEventListener('pointerdown', kick, { once: true });
+      window.addEventListener('keydown', kick, { once: true });
+    }
   }
 
-  private persistLastTrack(force = false) {
+  private persistLastTrack(force = false, wasPlayingOverride?: boolean) {
     if (!this.currentId) return;
     const now = Date.now();
     if (!force && now - this.lastPosPersist < 2500) return;
     this.lastPosPersist = now;
-    const track = getTracks().find(t => t.id === this.currentId);
-    const keepResume = resolveTrackCategory(track) === 'other';
-    saveLastTrack({ id: this.currentId, time: keepResume ? this.time : 0, duration: this.duration, rate: this.rate });
+    saveLastTrack({
+      id: this.currentId,
+      time: Math.max(0, this.time),
+      duration: this.duration,
+      rate: this.rate,
+      wasPlaying: wasPlayingOverride ?? (this.playing && !this.error),
+      activeQueue: this.activeQueue,
+      updatedAt: now,
+    });
   }
 
   private syncNotification(force = false) {
@@ -1798,10 +1850,15 @@ class MediaEngine {
     });
     el.addEventListener('pause', () => {
       if (this.el !== el) return;
+      if (document.hidden && isRecentExternalNavIntent()) {
+        // Browser briefly blurred for external link — immediately preserve audio focus
+        void el.play().catch(() => undefined);
+        return;
+      }
       this.playing = false;
       if (this.statPending > 0) { recordMediaListening(id, this.statPending); this.statPending = 0; }
       savePosition(id, el.currentTime, el.duration || 0);
-      this.persistLastTrack(true);
+      this.persistLastTrack(true, false);
       this.syncNotification(true);
       emit();
     });
@@ -1822,7 +1879,7 @@ class MediaEngine {
         updateTrackFields(id, { duration: Math.round(this.duration) });
       }
       const savedPos = getSavedPosition(id);
-      if (savedPos > 3 && savedPos < this.duration - 4) {
+      if (savedPos > 1 && savedPos < this.duration - 2) {
         el.currentTime = savedPos;
         this.time = savedPos;
       }

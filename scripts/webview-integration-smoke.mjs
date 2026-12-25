@@ -412,7 +412,7 @@ try {
   await page.evaluate(() => { location.hash = 'toolbox'; });
   await page.getByText(/Utility Toolbox/i).first().waitFor({ timeout: 5000 });
   const toolboxText = await page.evaluate(() => document.body.innerText);
-  assert.ok(/26 tools · all offline/i.test(toolboxText), `Toolbox expected 26 tools after cleanup:\n${toolboxText.slice(0, 300)}`);
+  assert.ok(/29 tools · all offline/i.test(toolboxText), `Toolbox expected 29 tools:\n${toolboxText.slice(0, 300)}`);
 
   await page.evaluate(() => { location.hash = 'system/activity'; });
   await page.getByText(/WHERE YOU SPEND MOST TIME/i).first().waitFor({ timeout: 5000 });

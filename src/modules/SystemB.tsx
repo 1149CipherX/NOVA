@@ -607,6 +607,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
               <div className="flex items-center justify-between py-2"><span className="text-[11.5px] font-medium">High contrast</span><Toggle checked={settings.contrast === 'high'} onChange={v => update({ contrast: v ? 'high' : 'normal' })} label="High contrast" /></div>
               <div className="flex items-center justify-between py-2"><span className="text-[11.5px] font-medium">Reduce motion</span><Toggle checked={settings.motion === 'reduced'} onChange={v => update({ motion: v ? 'reduced' : 'full' })} label="Reduce motion" /></div>
               <div className="flex items-center justify-between py-2"><span className="text-[11.5px] font-medium">Haptic feedback</span><Toggle checked={settings.haptics} onChange={v => update({ haptics: v })} label="Haptics" /></div>
+              <div className="flex items-center justify-between py-2"><span className="text-[11.5px] font-medium">App-wide tactile sounds</span><Toggle checked={exp.soundAcrossApp !== false} onChange={v => updateExp({ soundAcrossApp: v })} label="Sound effects across app" /></div>
               <div className="flex items-center justify-between gap-2 py-2">
                 <div>
                   <span className="block text-[11.5px] font-semibold">Show player controls in Study mode</span>
@@ -832,10 +833,41 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                 </Btn>
               </div>
               {lockCfg.enabled && (
-                <div className="flex items-center justify-between py-2">
-                  <span className="text-[11px]">Auto-lock when hiding / switching apps</span>
-                  <Toggle checked={lockCfg.autoLockOnHide} onChange={v => setLockCfg(updateAppLockOptions({ autoLockOnHide: v }))} label="Auto-lock on hide" />
-                </div>
+                <>
+                  <div className="flex items-center justify-between py-2">
+                    <span className="text-[11px]">Auto-lock when hiding / switching apps</span>
+                    <Toggle checked={lockCfg.autoLockOnHide} onChange={v => setLockCfg(updateAppLockOptions({ autoLockOnHide: v }))} label="Auto-lock on hide" />
+                  </div>
+                  {lockCfg.biometricEnabled && (
+                    <div className="flex items-center justify-between gap-2 py-2">
+                      <div>
+                        <span className="block text-[11px] font-semibold">Pop up Biometric first</span>
+                        <span className="text-[9px] text-[var(--muted)]">Automatically prompt fingerprint/face immediately on lock screen</span>
+                      </div>
+                      <Toggle checked={lockCfg.biometricFirst !== false} onChange={v => setLockCfg(updateAppLockOptions({ biometricFirst: v }))} label="Pop up biometric first" />
+                    </div>
+                  )}
+                  {lockCfg.autoLockOnHide && (
+                    <div className="flex items-center justify-between gap-2 py-2">
+                      <span className="text-[11px]">Auto-lock delay</span>
+                      <select
+                        aria-label="App Lock auto-lock delay"
+                        value={lockCfg.lockGraceSec ?? 0}
+                        onChange={e => setLockCfg(updateAppLockOptions({ lockGraceSec: Number(e.target.value) }))}
+                        className="field py-1 text-[10.5px]"
+                      >
+                        <option value={0}>Immediate (0s)</option>
+                        <option value={30}>After 30s away</option>
+                        <option value={60}>After 1 min away</option>
+                        <option value={300}>After 5 min away</option>
+                      </select>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between py-2">
+                    <span className="text-[11px]">Lock keypad sound &amp; vibration</span>
+                    <Toggle checked={lockCfg.lockKeypadSfx !== false} onChange={v => setLockCfg(updateAppLockOptions({ lockKeypadSfx: v }))} label="Lock keypad feedback" />
+                  </div>
+                </>
               )}
             </div>
             {lockMsg && <p className="mb-2 text-[10.5px] font-semibold text-[var(--warn)]">{lockMsg}</p>}
@@ -844,7 +876,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                 variant="grad"
                 className="flex-1"
                 onClick={async () => {
-                  const r = await saveAppLock({ kind: lockKind, secret: lockSecret, question: lockQ, answer: lockA, biometricEnabled: lockCfg.biometricEnabled, biometricCredId: lockCfg.biometricCredId, biometricMethod: lockCfg.biometricMethod, autoLockOnHide: lockCfg.autoLockOnHide });
+                  const r = await saveAppLock({ kind: lockKind, secret: lockSecret, question: lockQ, answer: lockA, biometricEnabled: lockCfg.biometricEnabled, biometricFirst: lockCfg.biometricFirst, biometricCredId: lockCfg.biometricCredId, biometricMethod: lockCfg.biometricMethod, autoLockOnHide: lockCfg.autoLockOnHide, lockGraceSec: lockCfg.lockGraceSec, lockKeypadSfx: lockCfg.lockKeypadSfx });
                   if (!r.ok) { setLockMsg(r.error ?? 'Could not enable App Lock'); return; }
                   setLockSecret(''); setLockA(''); setLockMsg('App Lock saved cleanly on device.');
                   setLockCfg(getAppLock());
@@ -954,6 +986,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
               defaultOpen={category === 'about' || Boolean(qLc)}
             >
               <ul className="space-y-1.5 text-[11px] leading-relaxed">
+                <li>• <b>{b('App-Wide SFX/Haptics, Biometric-First App Lock, Day Celebrations, Morphisms, Playlist Arroxy, Apex Studio, MessageVault & PC Connect Hub (11.50.1025):')}</b> {b('adds biometric-first auto-prompt & lock delay preferences, seasonal day celebrations (Christmas, Quaid-e-Azam Day, Independence Day, Eid & more), liked audio music priority backups, background playback persistence across external links + auto-resume where you left off, Arroxy whole-playlist batch downloading + TikTok/Instagram/Facebook/X/Torrent support, 6 new Morphism themes + upgraded Customization Studio blur/glow/surface controls, Ludo profile dice pods with roll vibration & capture thud sound, 4 new Arcade games (Flappy Nova, Neon Breaker, Color Flood, Math Blitz), permission-powered Flashlight/Mic Meter/GPS Radar tools, dedicated Message Vault & PC Connect Hub sections, a cmd app-travel Terminal, and the Apex Power Studio with quick boosters & hacks.')}</li>
                 <li>• <b>{b('N-Star Brand Icon #18, Liquid Glass Themes, Open Cinema & Torrents, Online 114-Surah Quran & PC Connect Wi-Fi Sync (11.50.1024):')}</b> {b('adds the full opaque Neon Crystal N Star Emblem as rotating emblem & launcher icon #18 (MainActivityNStar), introduces translucent Liquid Glass Dark and Liquid Glass Light themes, retires Typing Tutor to welcome Open Cinema (Archive.org public-domain & CC films with in-app playback, MP4 download, .torrent files, magnet links, and a magnet/.torrent inspector), integrates a full 114-surah online Quran Reader with English & Urdu RTL translations and Tilawat audio in Faith, adds Weak-Topic Drills + live pace timer in Exam Hall, and adds PC Connect ↔ NOVA Wi-Fi LAN backup push/pull sync in Settings.')}</li>
                 <li>• <b>{b('Reliable Saved-Media Playback, Streak Guidance & App-Owned YouTube Controls (11.50.1023):')}</b> {b('normalises generic/empty media MIME types before storing or replaying IndexedDB blobs and re-types audio/video slices, guards every play() with sequence tokens and forced element unload so rapid track switches ignore stale pause/error/time events, syncs MediaSession/notification state on errors and retries errored tracks, makes Arroxy history Play resolve the saved track, redesigns Home startup with a prominent Keep Your Streak Alive header plus event-specific streak/countdown/freeze/repair/reminder guidance, and overlays app-owned NOVA YouTube player controls (seek, shuffle, prev/play-pause/next, repeat, mute/volume, stop) while disabling YouTube iframe pointer/keyboard interception.')}</li>
                 <li>• <b>{b('On-Device Adaptive MP4 Muxing & Hardened YouTube Gating (11.50.1022):')}</b> {b('pairs H.264/AVC video-only + M4A/AAC audio adaptive streams and muxes them into one MP4 directly on-device (no re-encoding, 256 MB per-stream / 320 MB combined caps, saved to Downloads/NOVA or NOVA Player), with explicit fallbacks for WebM/VP9/Opus and AV1; adds self-refreshing official YouTube InnerTube client discovery (24-hour cache, only direct-URL probes adopted) and offers YouTube’s official embedded player with no-bypass guidance when streams are gated or signature-protected.')}</li>
@@ -998,7 +1031,7 @@ export function SettingsModule({ onBack, target }: ModuleProps) {
                   </span>
                 </div>
                 <p><b className="text-[var(--ink)]">{b('NOVA ✦')}</b> — Everything you need. Nothing you don’t. <span className="font-semibold text-[var(--accent-2)]">· {b('NOVA Team')} · Built by Sami</span></p>
-                <p>v11.50.1024 (pkg {(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')}) · Maintained by the {b('NOVA Team')} (Built by Sami · @1149CipherX) · Schema v{NOVA_SCHEMA_VERSION} · {MODULES.length} modules · single-file build · no {b('NOVA')} account or cloud tracking, no cookies, no analytics, no ads. Optional online features route through our centralized client to disclosed third-party providers (GitHub Releases, Open-Meteo, Wikipedia, RSS2JSON, USGS, WhereTheISS, ipify, and Cloudflare DoH). Core study content and tools run locally.</p>
+                <p>v11.50.1025 (pkg {(typeof __NOVA_VERSION__ === 'string' ? __NOVA_VERSION__ : '11.50.0').replace(/\.0$/, '')}) · Maintained by the {b('NOVA Team')} (Built by Sami · @1149CipherX) · Schema v{NOVA_SCHEMA_VERSION} · {MODULES.length} modules · single-file build · no {b('NOVA')} account or cloud tracking, no cookies, no analytics, no ads. Optional online features route through our centralized client to disclosed third-party providers (GitHub Releases, Open-Meteo, Wikipedia, RSS2JSON, USGS, WhereTheISS, ipify, and Cloudflare DoH). Core study content and tools run locally.</p>
                 <p>Extending {b('NOVA')}? See <code className="text-[var(--accent-2)]">APP-ARCHITECTURE.md</code> and <code className="text-[var(--accent-2)]">AGENT.md</code> in the repo for the module registry, storage keys, and additive data-pack patterns.</p>
                 <p>Storage: {storageBlocked() ? <span className="text-[var(--warn)]">A localStorage write failed in this session. New changes may be held in memory; older saved data may still exist on this device, so export any available backup before clearing app data.</span> : 'localStorage (nova_*) + IndexedDB (datasets, media & profile picture), stored on this device. Online providers process requests according to their own policies.'}</p>
               </div>

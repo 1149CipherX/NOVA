@@ -67,6 +67,7 @@ export const ALL_LS_KEYS = [
   'nova_interest_wiki', 'nova_hourly_sync', 'nova_yt_search_hist', 'nova_yt_view_mode', 'nova_yt_privacy_embed', 'nova_yt_search_host', 'nova_yt_queue', 'nova_arroxy_prefill', 'nova_arroxy_history', 'nova_arroxy_yt_clients',
   // Open Cinema & Torrents, Online 114-Surah Quran Reader & PC Connect LAN sync
   'nova_cinema_saved', 'nova_quran_online_state', 'nova_pc_connect_cfg',
+  'nova_celebration_cfg', 'nova_yt_last_session', 'nova_msgvault_items', 'nova_msgvault_cfg', 'nova_power_cheats',
 ] as const;
 
 export type IdbLifecycleState = 'healthy' | 'degraded' | 'blocked' | 'quota-exceeded' | 'unavailable';
@@ -1566,12 +1567,12 @@ function validateMediaClips(rawClips: unknown): Record<string, MediaBackupClip> 
   for (const [id, entry] of Object.entries(rawClips)) {
     if (!id || id.length > 64 || !isPlainObj(entry)) return `Invalid offline media entry (${id}).`;
     const url = typeof entry.dataUrl === 'string' ? entry.dataUrl : '';
-    if (!MEDIA_CLIP_DATAURL_RE.test(url) || url.length > 4.5 * 1024 * 1024) {
-      return `Offline media item "${id}" exceeds the bounded 3 MB per-track limit.`;
+    if (!MEDIA_CLIP_DATAURL_RE.test(url) || url.length > 12 * 1024 * 1024) {
+      return `Offline media item "${id}" exceeds the bounded 8 MB per-track limit.`;
     }
     totalChars += url.length;
-    if (totalChars > 15 * 1024 * 1024) {
-      return 'Offline media clips exceed the bounded 10 MB total media limit.';
+    if (totalChars > 36 * 1024 * 1024) {
+      return 'Offline media clips exceed the bounded 24 MB total media limit.';
     }
     clean[id] = {
       type: typeof entry.type === 'string' ? entry.type : 'audio/mpeg',
@@ -2120,7 +2121,7 @@ export async function importSecureBackup(json: string, passphrase?: string): Pro
 
 export type ContentMode = 'all' | 'study' | 'tools' | 'entertainment';
 export type ExamSeasonMode = 'off' | 'exams-near' | 'grinding' | 'during-exams' | 'done-results';
-export type DedicatedPurposeId = 'studies' | 'entertainment' | 'research' | 'online' | 'tools' | 'mind';
+export type DedicatedPurposeId = 'studies' | 'entertainment' | 'research' | 'online' | 'tools' | 'mind' | 'power';
 export interface PurposeStash {
   lastOpen?: unknown[];
   freq?: Record<string, number>;
@@ -2175,6 +2176,12 @@ export interface ExperimentalPrefs {
   novaMascot?: boolean;           // NOVA mascot face companion (mood engine + daily check-in)
   streakRescue?: boolean;         // proactive Repair Token rescue for missed streak days
   discoveryMissions?: boolean;    // daily "explore every part of NOVA" discovery missions
+  soundAcrossApp?: boolean;
+  autoResumeMedia?: boolean;
+  celebrationBanner?: boolean;
+  morphismDepth?: boolean;
+  powerDeveloperTools?: boolean;
+  arroxyBatchQueue?: boolean;
 }
 
 export const DEFAULT_EXPERIMENTAL: ExperimentalPrefs = {
@@ -2225,6 +2232,12 @@ export const DEFAULT_EXPERIMENTAL: ExperimentalPrefs = {
   novaMascot: true,
   streakRescue: true,
   discoveryMissions: true,
+  soundAcrossApp: true,
+  autoResumeMedia: true,
+  celebrationBanner: true,
+  morphismDepth: true,
+  powerDeveloperTools: true,
+  arroxyBatchQueue: true,
 };
 
 export interface NovaSettings {
@@ -2260,6 +2273,8 @@ export function effectiveContentMode(s: Partial<NovaSettings>): ContentMode {
   return s.focusMode ? 'study' : 'all';
 }
 
+export type StudioSurfaceStyle = 'default' | 'glass' | 'neumorph' | 'clay' | 'minimal';
+
 export interface StudioPrefs {
   accent: string;
   accent2: string;
@@ -2268,6 +2283,9 @@ export interface StudioPrefs {
   density: 'comfortable' | 'compact';
   radius: number;
   appTitle: string;
+  surfaceStyle?: StudioSurfaceStyle;
+  glassBlur?: number;
+  glowStrength?: number;
 }
 
 export const APP_TITLE_MAX_LEN = 5;
@@ -2280,6 +2298,9 @@ export const DEFAULT_STUDIO_PREFS: StudioPrefs = {
   density: 'comfortable',
   radius: 18,
   appTitle: 'Nova',
+  surfaceStyle: 'default',
+  glassBlur: 18,
+  glowStrength: 65,
 };
 
 const safeStudioHex = (v: unknown, fb: string): string =>
@@ -2303,6 +2324,9 @@ export function sanitizeStudioPrefs(raw: Partial<StudioPrefs> | null | undefined
   const title = typeof p.appTitle === 'string'
     ? p.appTitle.replace(/<[^>]*>/g, '').trim().slice(0, APP_TITLE_MAX_LEN).trim()
     : '';
+  const surfaceStyle: StudioSurfaceStyle = p.surfaceStyle === 'glass' || p.surfaceStyle === 'neumorph' || p.surfaceStyle === 'clay' || p.surfaceStyle === 'minimal' ? p.surfaceStyle : 'default';
+  const glassBlur = typeof p.glassBlur === 'number' && Number.isFinite(p.glassBlur) ? Math.min(32, Math.max(0, Math.round(p.glassBlur))) : 18;
+  const glowStrength = typeof p.glowStrength === 'number' && Number.isFinite(p.glowStrength) ? Math.min(100, Math.max(0, Math.round(p.glowStrength))) : 65;
   return {
     accent: safeStudioHex(p.accent, DEFAULT_STUDIO_PREFS.accent),
     accent2: safeStudioHex(p.accent2, DEFAULT_STUDIO_PREFS.accent2),
@@ -2311,6 +2335,9 @@ export function sanitizeStudioPrefs(raw: Partial<StudioPrefs> | null | undefined
     density: p.density === 'compact' ? 'compact' : 'comfortable',
     radius,
     appTitle: title || DEFAULT_STUDIO_PREFS.appTitle,
+    surfaceStyle,
+    glassBlur,
+    glowStrength,
   };
 }
 
@@ -2341,11 +2368,15 @@ export function applyStudioPrefs(prefs: StudioPrefs, themeId?: string): void {
   d.style.setProperty('--bg', effectiveBg);
   d.style.setProperty('--surface', effectiveSurface);
   d.style.setProperty('--radius', `${clean.radius}px`);
+  d.style.setProperty('--glass-blur', `${clean.glassBlur ?? 18}px`);
+  d.style.setProperty('--glow-alpha', String(((clean.glowStrength ?? 65) / 100).toFixed(2)));
   d.setAttribute('data-density', clean.density);
+  d.setAttribute('data-surface-style', clean.surfaceStyle ?? 'default');
   const mode = isLightHex(effectiveBg) ? 'light' : 'dark';
   d.setAttribute('data-mode', mode);
   if (d.dataset) {
     d.dataset.density = clean.density;
+    d.dataset.surfaceStyle = clean.surfaceStyle ?? 'default';
     d.dataset.mode = mode;
   }
   try {
@@ -2526,6 +2557,10 @@ export const THEMES: ThemePreset[] = [
   // Dark themes (10)
   { id: 'nebula', name: 'Nebula', mode: 'dark', a: '#8b5cf6', b: '#22d3ee', bg: '#07090e', surface: '#111722' },
   { id: 'liquid-dark', name: 'Liquid Glass · Dark', mode: 'dark', a: '#38bdf8', b: '#c084fc', bg: '#040814', surface: '#0c162e' },
+  { id: 'neumorph-dark', name: 'Neumorph · Dark', mode: 'dark', a: '#60a5fa', b: '#34d399', bg: '#161922', surface: '#1c202c' },
+  { id: 'aurora-mesh', name: 'Aurora Morph · Prism', mode: 'dark', a: '#2dd4bf', b: '#f472b6', bg: '#060a14', surface: '#0f1629' },
+  { id: 'frosted-velvet', name: 'Glassmorph · Velvet', mode: 'dark', a: '#e879f9', b: '#fb7185', bg: '#0d0614', surface: '#1a0e26' },
+  { id: 'cyber-holo', name: 'Holo Morph · Cyber', mode: 'dark', a: '#00f5d4', b: '#f72585', bg: '#050812', surface: '#0c1428' },
   { id: 'jungle', name: 'Jungle', mode: 'dark', a: '#22c55e', b: '#a3e635', bg: '#060d09', surface: '#0f1a14' },
   { id: 'solar', name: 'Solar', mode: 'dark', a: '#f59e0b', b: '#fb7185', bg: '#0e0807', surface: '#1a1110' },
   { id: 'glacier', name: 'Glacier', mode: 'dark', a: '#38bdf8', b: '#818cf8', bg: '#060a10', surface: '#0f1726' },
@@ -2540,6 +2575,8 @@ export const THEMES: ThemePreset[] = [
   { id: 'emerald-luxe', name: 'Emerald Luxe', mode: 'dark', a: '#10b981', b: '#f5c451', bg: '#040a08', surface: '#0a1814' },
   // Light themes (7)
   { id: 'liquid-light', name: 'Liquid Glass · Light', mode: 'light', a: '#0284c7', b: '#7c3aed', bg: '#dcebff', surface: '#f4f9ff' },
+  { id: 'neumorph-light', name: 'Neumorph · Soft', mode: 'light', a: '#4f46e5', b: '#0ea5e9', bg: '#e6ebf4', surface: '#ecf1f9' },
+  { id: 'clay-pastel', name: 'Claymorph · Cloud', mode: 'light', a: '#ec4899', b: '#8b5cf6', bg: '#fdf2f8', surface: '#ffffff' },
   { id: 'daylight', name: 'Daylight', mode: 'light', a: '#6366f1', b: '#0ea5e9', bg: '#f5f7fb', surface: '#ffffff' },
   { id: 'paper', name: 'Warm Paper', mode: 'light', a: '#d97706', b: '#ea580c', bg: '#fbf8f1', surface: '#fffdf7' },
   { id: 'mint', name: 'Mint Leaf', mode: 'light', a: '#059669', b: '#0d9488', bg: '#f1faf6', surface: '#ffffff' },

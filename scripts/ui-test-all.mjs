@@ -91,7 +91,7 @@ try {
     /Study Vault/i.test(studyVaultMore) &&
     /FBISE Timed Mock Paper/i.test(studyVaultMore) &&
     /7 ICS Subjects/i.test(studyVaultMore) &&
-    !/13 offline games/i.test(studyVaultMore) &&
+    !/17 offline games/i.test(studyVaultMore) &&
     !/Arroxy/i.test(studyVaultMore) &&
     !/Health & Fitness/i.test(studyVaultMore),
     'Study mode did not replace More with Study Vault or leaked non-study modules',
@@ -99,11 +99,11 @@ try {
   await page.getByRole('button', { name: /^Entertainment$/i }).click();
   await page.waitForTimeout(200);
   const entHomeOrGate = await page.evaluate(() => document.body.innerText);
-  assert.ok(/Entertainment Hub|Games, music & leisure|13 offline games/i.test(entHomeOrGate), 'Entertainment mode did not switch More/Home view cleanly');
+  assert.ok(/Entertainment Hub|Games, music & leisure|17 offline games/i.test(entHomeOrGate), 'Entertainment mode did not switch More/Home view cleanly');
   await page.getByRole('button', { name: 'Fun Hub' }).click();
   await page.waitForTimeout(200);
   const entMore = await page.evaluate(() => document.body.innerText);
-  assert.ok(/Entertainment Hub/i.test(entMore) && /13 offline games/i.test(entMore) && /Arroxy/i.test(entMore) && !/7 ICS Subjects/i.test(entMore), 'Entertainment mode did not replace More with Entertainment Hub or missing Arroxy');
+  assert.ok(/Entertainment Hub/i.test(entMore) && /17 offline games/i.test(entMore) && /Arroxy/i.test(entMore) && !/7 ICS Subjects/i.test(entMore), 'Entertainment mode did not replace More with Entertainment Hub or missing Arroxy');
   await page.getByRole('button', { name: /^Tools$/i }).click();
   await page.waitForTimeout(200);
   await page.getByRole('button', { name: 'Tools Hub' }).click();
@@ -306,7 +306,7 @@ try {
   await page.evaluate(() => { location.hash = 'more'; });
   await page.waitForTimeout(250);
   const focusMoreBody = await page.evaluate(() => document.body.innerText);
-  assert.ok(/Study Vault/i.test(focusMoreBody) && !/13 offline games/i.test(focusMoreBody), 'Academic Focus Mode did not switch More to Study Vault');
+  assert.ok(/Study Vault/i.test(focusMoreBody) && !/17 offline games/i.test(focusMoreBody), 'Academic Focus Mode did not switch More to Study Vault');
   await page.getByRole('button', { name: 'Show all' }).click();
   await page.waitForTimeout(150);
 

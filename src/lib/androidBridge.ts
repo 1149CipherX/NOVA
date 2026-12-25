@@ -475,9 +475,29 @@ export function triggerNativeHaptic(ms = 12): void {
   } catch { /* desktop / restricted no-op */ }
 }
 
+let lastExternalNavAt = 0;
+
+/** Marks an intentional user-initiated external link launch so background media stays alive. */
+export function markExternalNavIntent(): void {
+  lastExternalNavAt = Date.now();
+  if (typeof window !== 'undefined') {
+    (window as unknown as { __novaExternalNavAt?: number }).__novaExternalNavAt = lastExternalNavAt;
+  }
+}
+
+/** True when an external link (Chrome Custom Tab / external app) was opened recently. */
+export function isRecentExternalNavIntent(withinMs = 60000): boolean {
+  const fromWin = typeof window !== 'undefined'
+    ? ((window as unknown as { __novaExternalNavAt?: number }).__novaExternalNavAt ?? 0)
+    : 0;
+  const latest = Math.max(lastExternalNavAt, fromWin);
+  return latest > 0 && Date.now() - latest < withinMs;
+}
+
 /** Opens an external URL inside Android Chrome Custom Tabs (Capacitor Browser) when available, else window.open. */
 export async function openExternalUrl(url: string, toolbarColor?: string): Promise<void> {
   if (typeof window === 'undefined' || !/^https?:\/\//i.test(url)) return;
+  markExternalNavIntent();
   const w = window as BridgeWindow;
   try {
     if (w.Capacitor?.Plugins?.Browser?.open) {

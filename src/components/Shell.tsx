@@ -21,6 +21,7 @@ import { removeAvatar, saveAvatarFromFile, useAvatarUrl } from '@/lib/profile';
 import { getBatterySaverStatus } from '@/lib/reminders';
 import { getStreak, levelOf, levelProgress, xpToNext } from '@/lib/xp';
 import { dayKey, daysUntil, haptic, isBrownNoisePlaying, playChime, toast, toggleBrownNoise, uid } from '@/lib/utils';
+import { sfx } from '@/lib/sfx';
 import { MiniPlayer, useMediaState } from '@/lib/mediaPlayer';
 import { getMascotEmotionMeta, getMascotMood, isMascotEmotion } from '@/lib/mascotEngine';
 import { NovaMascot, useLiveMascotEvent } from './NovaMascot';
@@ -499,7 +500,7 @@ export function Shell({
                 ? Sparkles
                 : (TAB_ICONS[id] ?? Grid3X3);
             return (
-              <button key={id} onClick={() => { haptic(6); onNavigate(id); }} aria-label={label}
+              <button key={id} onClick={() => { sfx('nav', true); onNavigate(id); }} aria-label={label}
                 aria-current={current === id ? 'page' : undefined}
                 className={cn('flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[8.5px] font-semibold uppercase tracking-wider', current === id ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}>
                 <Icon size={18} strokeWidth={current === id ? 2.4 : 1.8} />

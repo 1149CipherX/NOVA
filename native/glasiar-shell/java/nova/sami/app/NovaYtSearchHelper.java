@@ -3,6 +3,8 @@ package nova.sami.app;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
+import android.hardware.camera2.CameraManager;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
@@ -69,6 +71,7 @@ public final class NovaYtSearchHelper {
     public static String searchYouTube(String query, String mode) {
         if ("arroxy_resolve".equalsIgnoreCase(mode)) return arroxyResolveMedia(query);
         if ("arroxy_http".equalsIgnoreCase(mode)) return arroxyHttpProxy(query);
+        if ("device_torch".equalsIgnoreCase(mode)) return toggleTorchNative(query);
         JSONObject out = new JSONObject();
         JSONArray items = new JSONArray();
         Set<String> seen = new HashSet<String>();
@@ -980,6 +983,43 @@ public final class NovaYtSearchHelper {
             sb.append(c);
         }
         return sb.toString().trim();
+    }
+
+    private static String toggleTorchNative(String stateQuery) {
+        JSONObject res = new JSONObject();
+        try {
+            boolean turnOn = "on".equalsIgnoreCase(stateQuery) || "true".equalsIgnoreCase(stateQuery) || "1".equals(stateQuery);
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Object appObj = at.getMethod("currentApplication").invoke(null);
+            Context ctx = (Context) appObj;
+            if (ctx == null) {
+                res.put("ok", false);
+                res.put("error", "No application context");
+                return res.toString();
+            }
+            CameraManager cm = (CameraManager) ctx.getSystemService(Context.CAMERA_SERVICE);
+            if (cm == null) {
+                res.put("ok", false);
+                res.put("error", "CameraManager unavailable");
+                return res.toString();
+            }
+            String[] ids = cm.getCameraIdList();
+            if (ids == null || ids.length == 0) {
+                res.put("ok", false);
+                res.put("error", "No back camera torch available");
+                return res.toString();
+            }
+            cm.setTorchMode(ids[0], turnOn);
+            res.put("ok", true);
+            res.put("torchOn", turnOn);
+            return res.toString();
+        } catch (Throwable err) {
+            try {
+                res.put("ok", false);
+                res.put("error", err.getMessage() != null ? err.getMessage() : "Torch unavailable");
+            } catch (Throwable ignored) {}
+            return res.toString();
+        }
     }
 
     private static String arroxyHttpProxy(String jsonPayload) {

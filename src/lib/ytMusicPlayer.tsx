@@ -10,7 +10,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import { Pause, Play, Radio, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { registerNativeLifecycleBridge } from './androidBridge';
+import { isRecentExternalNavIntent, registerNativeLifecycleBridge } from './androidBridge';
 import { isOnlineNow, netJson } from './netClient';
 import { clearMediaSessionControls, engine as localMediaEngine, getDefaultPngArtworkUrl, syncMediaSessionControls } from './mediaPlayer';
 import { lsGet, lsSet } from './storage';
@@ -175,6 +175,17 @@ export async function lookupYtPlaylistMeta(playlistId: string, kind: 'playlist' 
   return { title: res.data.title, author: res.data.author_name };
 }
 
+interface YtLastSession {
+  playlist: YtPlaylistItem;
+  currentVideoId: string;
+  currentTime: number;
+  viewMode: 'audio' | 'video';
+  shuffle: boolean;
+  repeat: 'all' | 'one';
+  wasPlaying: boolean;
+  updatedAt: number;
+}
+
 export interface YtPlayerState {
   playlist: YtPlaylistItem | null;
   playing: boolean;
@@ -268,10 +279,50 @@ class YtAudioController {
       });
       const onLifecycle = () => this.onLifecycleTransition();
       document.addEventListener('visibilitychange', onLifecycle);
-      window.addEventListener('pagehide', onLifecycle);
-      window.addEventListener('blur', onLifecycle);
+      window.addEventListener('pagehide', () => this.persistSession());
+      window.addEventListener('beforeunload', () => this.persistSession());
       window.addEventListener('focus', onLifecycle);
       registerNativeLifecycleBridge(onLifecycle, onLifecycle);
+      this.restoreLastSession();
+    }
+  }
+
+  private persistSession(forcePlaying?: boolean) {
+    if (!this.playlist) return;
+    const snap: YtLastSession = {
+      playlist: this.playlist,
+      currentVideoId: this.currentVideoId,
+      currentTime: Math.max(0, Math.floor(this.currentTime)),
+      viewMode: this.viewMode,
+      shuffle: this.shuffle,
+      repeat: this.repeat,
+      wasPlaying: forcePlaying ?? (this.wantPlaying && !this.userPaused),
+      updatedAt: Date.now(),
+    };
+    lsSet('nova_yt_last_session', snap);
+  }
+
+  private restoreLastSession() {
+    const saved = lsGet<YtLastSession | null>('nova_yt_last_session', null);
+    if (!saved?.playlist?.id) return;
+    const autoResumeOn = lsGet<Record<string, { autoResumeMedia?: boolean }>>('nova_settings', {})?.experimental?.autoResumeMedia !== false;
+    const localSaved = lsGet<{ wasPlaying?: boolean; updatedAt?: number } | null>('nova_media_last_track', null);
+    if (localSaved?.wasPlaying && (localSaved.updatedAt ?? 0) > (saved.updatedAt ?? 0)) return;
+    this.playlist = saved.playlist;
+    this.embedListId = saved.playlist.id;
+    this.embedKind = saved.playlist.kind === 'video' ? 'video' : 'playlist';
+    this.currentVideoId = saved.currentVideoId || '';
+    this.currentTime = Number.isFinite(saved.currentTime) ? Math.max(0, saved.currentTime) : 0;
+    this.trackTitle = saved.playlist.title;
+    this.trackAuthor = saved.playlist.author || 'YouTube Audio Stream';
+    this.shuffle = !!saved.shuffle;
+    this.repeat = saved.repeat === 'one' ? 'one' : 'all';
+    if (saved.wasPlaying && autoResumeOn && isOnlineNow()) {
+      this.prewarmed = true;
+      this.wantPlaying = true;
+      this.userPaused = false;
+      this.loadNonce += 1;
+      this.emit();
     }
   }
 
@@ -460,9 +511,9 @@ class YtAudioController {
     if (!this.wantPlaying || this.userPaused || !this.playlist || !this.online) return;
     this.startBgAudio();
     this.syncMediaSession();
-    // Nudge playback cleanly when app minimizes or foregrounds so WebView/Chrome cannot leave the embed paused.
-    if (document.hidden || this.lastYtState !== 1) {
-      this.scheduleBgResume(document.hidden);
+    // Nudge playback cleanly when app minimizes, opens an external link, or foregrounds so WebView/Chrome cannot leave the embed paused.
+    if (document.hidden || this.lastYtState !== 1 || isRecentExternalNavIntent()) {
+      this.scheduleBgResume(document.hidden || isRecentExternalNavIntent());
     }
   }
 
@@ -479,6 +530,9 @@ class YtAudioController {
   private flushReadySettings() {
     this.postCmd('setVolume', [this.volume]);
     if (this.shuffle) this.postCmd('setShuffle', [true]);
+    if (this.currentTime > 3 && this.playlist) {
+      this.postCmd('seekTo', [Math.floor(this.currentTime), true]);
+    }
     if (this.playlist && (this.playing || (this.wantPlaying && !this.userPaused))) {
       this.postCmd('playVideo');
     }
@@ -745,6 +799,7 @@ class YtAudioController {
     this.playing = true;
     this.startBgAudio();
     this.startKeepAlive();
+    this.persistSession(true);
 
     if (sameLoaded) {
       // Same item already cued/ready inside iframe -> trigger synchronously within click gesture
@@ -825,6 +880,7 @@ class YtAudioController {
     this.playing = true;
     this.startBgAudio();
     this.startKeepAlive();
+    this.persistSession(true);
     this.postCmd('playVideo');
     this.emit();
   }
@@ -837,6 +893,7 @@ class YtAudioController {
     this.clearKeepAlive();
     this.stopBgAudio();
     this.postCmd('pauseVideo');
+    this.persistSession(false);
     this.emit();
   }
 
@@ -860,6 +917,7 @@ class YtAudioController {
     this.playing = true;
     this.startBgAudio();
     this.startKeepAlive();
+    this.persistSession(true);
     this.postCmd('nextVideo');
     this.emit();
   }
@@ -884,6 +942,7 @@ class YtAudioController {
     this.playing = true;
     this.startBgAudio();
     this.startKeepAlive();
+    this.persistSession(true);
     this.postCmd('previousVideo');
     this.emit();
   }

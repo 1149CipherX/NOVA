@@ -370,9 +370,15 @@ export async function copyText(text: string): Promise<boolean> {
   return ok;
 }
 
-export function haptic(ms = 12) {
+export function haptic(ms: number | number[] = 12) {
   try {
-    if (getSettings().haptics) triggerNativeHaptic(ms);
+    if (!getSettings().haptics) return;
+    if (Array.isArray(ms)) {
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(ms);
+      else triggerNativeHaptic(ms.find(n => n > 0) ?? 18);
+      return;
+    }
+    triggerNativeHaptic(ms);
   } catch { /* desktop no-op */ }
 }
 

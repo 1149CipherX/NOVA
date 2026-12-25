@@ -2,9 +2,11 @@ import { Combine, Copy, Download, ExternalLink, Film, FolderOpen, Image as Image
 import { useEffect, useRef, useState } from 'react';
 import { getNovaNativeBridge } from '@/lib/androidBridge';
 import {
-  isDirectExtensionUrl, parseYouTubeVideoId, pickMuxPair, resolveMediaInApp, resolveOpenWebMedia,
-  type ArroxyHistoryEntry, type ArroxyMuxPair, type ResolvedMediaStream,
+  detectArroxyPlatform, extractPlaylistCandidates, isDirectExtensionUrl, parseYouTubeVideoId, pickMuxPair,
+  resolveMediaInApp, resolveMultiPlatformMedia,
+  type ArroxyHistoryEntry, type ArroxyMuxPair, type PlaylistTrackCandidate, type ResolvedMediaStream,
 } from '@/lib/arroxyResolve';
+import { sfx } from '@/lib/sfx';
 import { addMediaBlobToLibrary, engine, getTracks } from '@/lib/mediaPlayer';
 import { MAX_MEDIA_DOWNLOAD_BYTES, netDownloadBlob, netJson, netRequest, useOnlineStatus } from '@/lib/netClient';
 import { lsGet, lsRemove } from '@/lib/storage';
@@ -214,22 +216,142 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
   const [officialEmbedUrl, setOfficialEmbedUrl] = useState<string | null>(null);
   const [dlPrompt, setDlPrompt] = useState<DownloadPromptState | null>(null);
   const abortDlRef = useRef<AbortController | null>(null);
+  const [playlistItems, setPlaylistItems] = useState<PlaylistTrackCandidate[]>([]);
+  const [playlistTitle, setPlaylistTitle] = useState('');
+  const [playlistSelected, setPlaylistSelected] = useState<Record<string, boolean>>({});
+  const [batchBusy, setBatchBusy] = useState<{ done: number; total: number; current: string } | null>(null);
+  const batchCancelRef = useRef(false);
 
   const firstUrl = url.split(/\r?\n/).map(s => s.trim()).find(Boolean) ?? '';
+  const detectedSource = detectArroxyPlatform(firstUrl);
   const savedSearchHost = getYtSearchHost();
   const bestMuxPair = resolvedStreams.length > 0 ? pickMuxPair(resolvedStreams, fmt) : null;
+
+  const loadPlaylistTracks = async () => {
+    setDlError(null);
+    if (!url.trim()) { toast('Paste a YouTube playlist URL, Archive.org item, or multi-line links'); return; }
+    setBusyMsg('Extracting playlist tracks…');
+    const res = await extractPlaylistCandidates(url);
+    setBusyMsg(null);
+    if (!res.ok || res.tracks.length === 0) {
+      setDlError(res.error || 'No playlist tracks found.');
+      return;
+    }
+    setPlaylistTitle(res.title);
+    setPlaylistItems(res.tracks);
+    const sel: Record<string, boolean> = {};
+    res.tracks.forEach(t => { sel[t.id] = true; });
+    setPlaylistSelected(sel);
+    sfx('success', true);
+    toast(`Loaded ${res.tracks.length} playlist tracks`, { body: res.title });
+  };
+
+  const downloadWholePlaylist = async (dest: 'player' | 'downloads') => {
+    const chosen = playlistItems.filter(t => playlistSelected[t.id]);
+    if (!chosen.length) { toast('Select at least 1 playlist track'); return; }
+    if (!online) { setDlError('Connect to Wi-Fi or mobile data to download playlists.'); return; }
+    batchCancelRef.current = false;
+    setDlError(null);
+    let okCount = 0;
+    let failCount = 0;
+    const wantAudio = fmt === 'mp3' || fmt === 'm4a' || fmt === 'flac';
+    const nativeBridge = getNovaNativeBridge();
+
+    const waitNativeFinish = () => new Promise<{ ok: boolean; localUrl?: string; filename?: string; size?: number; message?: string }>(resolve => {
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (!settled) { settled = true; window.removeEventListener('nova:arroxy-download', handler); resolve({ ok: false, message: 'Timed out' }); }
+      }, 90000);
+      const handler = (ev: Event) => {
+        const d = (ev as CustomEvent<{ stage?: string; localUrl?: string; filename?: string; receivedBytes?: number; totalBytes?: number; message?: string }>).detail;
+        if (!d) return;
+        if ((d.stage === 'done' || d.stage === 'error') && !settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          window.removeEventListener('nova:arroxy-download', handler);
+          resolve({ ok: d.stage === 'done', localUrl: d.localUrl, filename: d.filename, size: d.receivedBytes || d.totalBytes, message: d.message });
+        }
+      };
+      window.addEventListener('nova:arroxy-download', handler);
+    });
+
+    for (let i = 0; i < chosen.length; i++) {
+      if (batchCancelRef.current) break;
+      const item = chosen[i];
+      setBatchBusy({ done: i, total: chosen.length, current: item.title });
+      try {
+        const res = await resolveMultiPlatformMedia(item.url, extractorUrl, fmt);
+        const picked = res.ok ? (pickAutoDownloadStream(res.streams, wantAudio) ?? res.streams[0]) : null;
+        if (!picked) { failCount++; continue; }
+        const ext = picked.ext || (wantAudio ? 'm4a' : 'mp4');
+        const cleanTitle = (res.title || item.title || `track-${i + 1}`).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 72);
+        const outName = cleanTitle.toLowerCase().endsWith(`.${ext}`) ? cleanTitle : `${cleanTitle}.${ext}`;
+
+        if (nativeBridge?.downloadMediaToDeviceNative) {
+          const waitP = waitNativeFinish();
+          const dlMode = dest === 'player' ? 'player-cache' : (picked.kind === 'audio' ? 'audio' : 'video');
+          const nr = JSON.parse(nativeBridge.downloadMediaToDeviceNative(picked.url, outName, dlMode) || '{}') as { ok?: boolean };
+          if (nr?.ok) {
+            const done = await waitP;
+            if (done.ok && dest === 'player' && done.localUrl) {
+              const bRes = await netDownloadBlob({ providerId: 'arroxy-api', url: done.localUrl, maxBytes: MAX_MEDIA_DOWNLOAD_BYTES, allowOfflineProbe: true });
+              if (bRes.ok) {
+                const typed = bRes.data.type && bRes.data.type !== 'application/octet-stream' ? bRes.data : bRes.data.slice(0, bRes.data.size, mimeFromExtension(outName, picked.kind));
+                const saved = await addMediaBlobToLibrary(typed, outName, picked.kind);
+                pushHistory({ filename: saved.name, sourceUrl: item.url, fmt, size: saved.size, dest: 'player', trackId: saved.id });
+                okCount++;
+                continue;
+              }
+            } else if (done.ok) {
+              pushHistory({ filename: done.filename || outName, sourceUrl: item.url, fmt, size: done.size || 0, dest: 'downloads' });
+              okCount++;
+              continue;
+            }
+          }
+        }
+
+        const dl = await fetchBlobWithProgress(picked.url, new AbortController().signal);
+        if (dl.blob && dl.blob.size > 0) {
+          if (dest === 'player') {
+            const saved = await addMediaBlobToLibrary(dl.blob, outName, picked.kind);
+            pushHistory({ filename: saved.name, sourceUrl: item.url, fmt, size: saved.size, dest: 'player', trackId: saved.id });
+          } else {
+            download(outName, dl.blob, dl.blob.type || 'application/octet-stream', { direct: true });
+            pushHistory({ filename: outName, sourceUrl: item.url, fmt, size: dl.blob.size, dest: 'downloads' });
+          }
+          okCount++;
+        } else {
+          failCount++;
+        }
+      } catch {
+        failCount++;
+      }
+    }
+    setBatchBusy(null);
+    setBusyMsg(null);
+    setDlProgress(null);
+    sfx(okCount > 0 ? 'success' : 'error', true);
+    toast(`Playlist batch finished: ${okCount} saved`, {
+      body: failCount > 0 ? `${failCount} item(s) could not be fetched directly — queue failed links in yt-dlp Script if gated.` : `${playlistTitle}`,
+    });
+  };
 
   const inspectLinkAndStreams = async () => {
     setDlError(null);
     setResolvedStreams([]);
     setOfficialEmbedUrl(null);
-    if (!firstUrl) { toast('Paste a YouTube, webpage, or direct media link first'); return; }
+    if (!firstUrl) { toast('Paste a YouTube, TikTok, Instagram, Facebook, X, or media link first'); return; }
+    if (detectedSource.isMagnet) {
+      toast('Magnet URI detected', { body: 'Opening Magnet / .torrent Inspector in Open Cinema.' });
+      onNavigate('cinema');
+      return;
+    }
     let parsedUrl: URL;
     try {
       parsedUrl = new URL(firstUrl);
       if (!['http:', 'https:'].includes(parsedUrl.protocol)) throw new Error('bad');
     } catch {
-      setDlError('Enter a valid http(s) YouTube link, video webpage URL, or direct .mp4 / .mp3 link.');
+      setDlError('Enter a valid http(s) URL (YouTube, TikTok, Instagram, Facebook, X, Archive, or .mp4/.mp3) or magnet: link.');
       return;
     }
 
@@ -273,9 +395,9 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
       return;
     }
 
-    // Direct media link or arbitrary video webpage (og:video / HTML5 <video>)
-    setBusyMsg('Probing video link / page streams…');
-    const resolved = await resolveOpenWebMedia(firstUrl);
+    // Multi-platform resolver: TikTok, Instagram, Facebook, X/Twitter, Archive.org, Direct Media, or OpenWeb
+    setBusyMsg(`Probing ${detectedSource.label} streams…`);
+    const resolved = await resolveMultiPlatformMedia(firstUrl, extractorUrl, fmt);
     setBusyMsg(null);
     const fallbackTitle = parsedUrl.pathname.split('/').filter(Boolean).pop()?.split('?')[0] || parsedUrl.hostname;
     setPreview({
@@ -383,8 +505,8 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
     try {
       let targetStreamUrl = overrideStreamUrl || (isDirectExtensionUrl(firstUrl) ? firstUrl : '');
       if (!targetStreamUrl) {
-        setBusyMsg('Resolving downloadable video/audio stream…');
-        const resolved = await resolveMediaInApp(firstUrl, extractorUrl, fmt);
+        setBusyMsg(`Resolving ${detectedSource.label} stream…`);
+        const resolved = await resolveMultiPlatformMedia(firstUrl, extractorUrl, fmt);
         setOfficialEmbedUrl(resolved.officialEmbedUrl ?? null);
         if (ctrl.signal.aborted) {
           toast('Download cancelled');
@@ -680,16 +802,35 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
       {modeTab === 'inapp' ? (
         <div className="space-y-3">
           <div className="bento space-y-2 p-3.5">
-            <div className="flex items-center justify-between">
-              <span className="micro">YouTube, Video Page, or Direct Media URL</span>
-              <Chip tone={online ? 'ok' : 'warn'}>{online ? 'Online' : 'Offline'}</Chip>
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="micro">{firstUrl ? `${detectedSource.label} URL` : 'Multi-Platform Video, Playlist & Media URL'}</span>
+              <div className="flex items-center gap-1">
+                {detectedSource.isPlaylist && <Chip tone="accent">Playlist Ready</Chip>}
+                <Chip tone={online ? 'ok' : 'warn'}>{online ? 'Online' : 'Offline'}</Chip>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {['YouTube', 'YT Music', 'TikTok', 'Instagram', 'Facebook', 'X / Twitter', 'Torrents / Archive'].map(plat => (
+                <button
+                  key={plat}
+                  type="button"
+                  onClick={() => {
+                    if (plat === 'Torrents / Archive') onNavigate('cinema');
+                    else toast(`${plat} ready`, { body: `Paste any ${plat} post, reel, video, or playlist link below and tap Preview.` });
+                  }}
+                  className="rounded-md border border-white/10 bg-white/[.04] px-2 py-0.5 text-[8.5px] font-bold text-[var(--muted)] hover:text-[var(--ink)]"
+                >
+                  {plat}
+                </button>
+              ))}
             </div>
             <div className="flex gap-1.5">
               <div className="relative min-w-0 flex-1">
-                <input
+                <textarea
+                  rows={url.includes('\n') ? 3 : 1}
                   value={url}
                   onChange={e => setUrl(e.target.value)}
-                  placeholder="https://youtube.com/watch?v=…, webpage, or .mp4 / .mp3"
+                  placeholder="Paste YouTube, YT Playlist, TikTok, Instagram, Facebook, X, or multi-line URLs…"
                   aria-label="YouTube or media link"
                   inputMode="url"
                   className={cn('field w-full font-mono text-[11px]', url && 'pr-8')}
@@ -697,16 +838,27 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
                 {url && (
                   <button
                     type="button"
-                    onClick={() => { setUrl(''); setPreview(null); setResolvedStreams([]); setDlError(null); setResolvedDirectUrl(null); }}
+                    onClick={() => { setUrl(''); setPreview(null); setResolvedStreams([]); setDlError(null); setResolvedDirectUrl(null); setPlaylistItems([]); }}
                     aria-label="Clear URL"
-                    className="absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md text-[var(--muted)] hover:text-[var(--ink)]"
+                    className="absolute right-1.5 top-2 grid h-7 w-7 place-items-center rounded-md text-[var(--muted)] hover:text-[var(--ink)]"
                   >
                     <X size={13} />
                   </button>
                 )}
               </div>
-              <Btn small onClick={() => void inspectLinkAndStreams()}>Preview</Btn>
+              <div className="flex shrink-0 flex-col gap-1">
+                <Btn small onClick={() => void inspectLinkAndStreams()}>Preview</Btn>
+                {(detectedSource.isPlaylist || url.includes('\n') || url.includes('archive.org/details/')) && (
+                  <Btn small variant="soft" onClick={() => void loadPlaylistTracks()} disabled={!!busyMsg || !!batchBusy}>Playlist</Btn>
+                )}
+              </div>
             </div>
+            {detectedSource.isMagnet && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--accent-2)]/40 bg-[var(--accent-2)]/10 px-2.5 py-2 text-[10px]">
+                <span>Magnet / Torrent link detected — open in Open Cinema Inspector</span>
+                <Btn small variant="grad" onClick={() => onNavigate('cinema')}>Open Cinema →</Btn>
+              </div>
+            )}
             <div className="flex flex-col gap-1.5 sm:grid sm:grid-cols-2">
               <select value={fmt} onChange={e => setFmt(e.target.value)} className="field w-full" aria-label="In-app format">
                 <option value="best">Video · Best MP4</option>
@@ -741,6 +893,59 @@ export function Arroxy({ onBack, onNavigate }: ModuleProps) {
               </div>
             )}
           </div>
+
+          {playlistItems.length > 0 && (
+            <div className="bento space-y-2 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12px] font-bold">{playlistTitle || 'Playlist Batch Queue'}</p>
+                  <p className="text-[9.5px] text-[var(--muted)]">
+                    {Object.values(playlistSelected).filter(Boolean).length} / {playlistItems.length} selected
+                  </p>
+                </div>
+                <div className="flex gap-1">
+                  <Btn small onClick={() => {
+                    const allOn = playlistItems.every(x => playlistSelected[x.id]);
+                    const next: Record<string, boolean> = {};
+                    playlistItems.forEach(x => { next[x.id] = !allOn; });
+                    setPlaylistSelected(next);
+                  }}>Toggle All</Btn>
+                  <Btn small onClick={() => setPlaylistItems([])}>Clear</Btn>
+                </div>
+              </div>
+              {batchBusy && (
+                <div className="rounded-lg border border-[var(--accent-2)]/40 bg-white/[.04] p-2">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="truncate font-bold text-[var(--accent-2)]">Downloading {batchBusy.done + 1}/{batchBusy.total}: {batchBusy.current}</span>
+                    <button type="button" onClick={() => { batchCancelRef.current = true; }} className="font-bold text-[var(--bad)]">Stop</button>
+                  </div>
+                  <Progress value={(batchBusy.done + 0.3) / Math.max(1, batchBusy.total)} className="mt-1.5" />
+                </div>
+              )}
+              <div className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
+                {playlistItems.map((track, idx) => (
+                  <label key={track.id} className="flex cursor-pointer items-center gap-2 rounded-lg bg-white/[.03] px-2.5 py-1.5 text-[10.5px]">
+                    <input
+                      type="checkbox"
+                      checked={!!playlistSelected[track.id]}
+                      onChange={e => setPlaylistSelected(s => ({ ...s, [track.id]: e.target.checked }))}
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
+                    <span className="shrink-0 font-mono text-[9px] text-[var(--muted)]">{idx + 1}.</span>
+                    <span className="min-w-0 flex-1 truncate">{track.title}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <Btn small variant="grad" className="flex-1" disabled={!!batchBusy} onClick={() => void downloadWholePlaylist('player')}>
+                  <Music size={12} /> Batch → NOVA Player
+                </Btn>
+                <Btn small variant="soft" className="flex-1" disabled={!!batchBusy} onClick={() => void downloadWholePlaylist('downloads')}>
+                  <Download size={12} /> Batch → Downloads
+                </Btn>
+              </div>
+            </div>
+          )}
 
           {lastSavedTrackName && (
             <div className="bento flex items-center justify-between gap-2 border-[var(--ok)]/40 bg-[color-mix(in_srgb,var(--ok)_9%,transparent)] p-3">

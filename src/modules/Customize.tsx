@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import { BookOpen, Plus, Search, Trash2, Download, Upload, RotateCcw, Save, Pencil, Sparkles } from 'lucide-react';
 import { ModuleShell, Section, Btn, useLocalState, type ModuleProps } from '@/components/ui';
+import { CELEBRATION_DAYS, getActiveCelebration, getCelebrationConfig, setCelebrationOverride } from '@/lib/celebrations';
+import { sfx } from '@/lib/sfx';
 import { download } from '@/lib/utils';
 import { useBrand } from '@/lib/brand';
-import { computeBackupTag, DEFAULT_SETTINGS, getSettings, getStudioPrefs, lsSet, NOVA_SCHEMA_VERSION, resetStudioPrefs, sanitizeStudioPrefs, saveSettings, saveStudioPrefs, THEMES, type NovaSettings, type StudioPrefs } from '@/lib/storage';
+import { computeBackupTag, DEFAULT_SETTINGS, getSettings, getStudioPrefs, lsSet, NOVA_SCHEMA_VERSION, resetStudioPrefs, sanitizeStudioPrefs, saveSettings, saveStudioPrefs, THEMES, type NovaSettings, type StudioPrefs, type StudioSurfaceStyle } from '@/lib/storage';
 
 type Material = { id: string; subject: string; chapter: string; kind: string; title: string; definition: string; explanation: string; examples: string; questions: string; updatedAt: string };
 const MATERIAL_KEY = 'nova_custom_material';
@@ -20,6 +22,9 @@ export function Customize({ onBack }: ModuleProps) {
   const [query, setQuery] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('All');
   const [notice, setNotice] = useState('');
+  const [, setCelebTick] = useState(0);
+  const celebCfg = getCelebrationConfig();
+  const activeCeleb = getActiveCelebration();
 
   const updatePrefs = (patch: Partial<StudioPrefs>) => {
     const next = saveStudioPrefs({ ...prefs, ...patch });
@@ -107,18 +112,34 @@ export function Customize({ onBack }: ModuleProps) {
         <label className="micro">APP NAME (1–5 CHARS)</label><input className="field mt-1 w-full" maxLength={5} value={prefs.appTitle} onChange={e => updatePrefs({ appTitle: e.target.value })} placeholder="Nova" />
         <div className="mt-3 grid grid-cols-2 gap-3">{([['Primary accent', 'accent'], ['Secondary accent', 'accent2'], ['Page background', 'background'], ['Card surface', 'surface']] as const).map(([label, key]) => <label key={key} className="text-[10px] text-[var(--muted)]">{label}<div className="mt-1 flex items-center gap-2"><input aria-label={label} type="color" value={prefs[key]} onChange={e => updatePrefs({ [key]: e.target.value })} className="h-9 w-12 rounded-lg border-0 bg-transparent" /><span className="text-[10px]">{prefs[key]}</span></div></label>)}</div>
         <div className="mt-3"><div className="mb-1 flex justify-between text-[10px]"><span>Corner roundness</span><b>{prefs.radius}px</b></div><input type="range" min="8" max="30" value={prefs.radius} onChange={e => updatePrefs({ radius: Number(e.target.value) })} className="w-full" /></div>
-        <div className="mt-3"><p className="micro mb-1">LAYOUT DENSITY</p><div className="grid grid-cols-2 gap-2"><button onClick={() => updatePrefs({ density: 'comfortable' })} className={`bento p-2 text-[11px] ${prefs.density === 'comfortable' ? 'border-[var(--accent)]' : ''}`}>Comfortable</button><button onClick={() => updatePrefs({ density: 'compact' })} className={`bento p-2 text-[11px] ${prefs.density === 'compact' ? 'border-[var(--accent)]' : ''}`}>Compact</button></div></div>
-        <div className="mt-3 rounded-xl border border-white/10 p-3" style={{ background: prefs.surface, borderRadius: prefs.radius }}><div className="mb-2 flex items-center gap-2"><div className="h-7 w-7 rounded-lg" style={{ background: `linear-gradient(135deg,${prefs.accent},${prefs.accent2})` }} /><b className="text-sm">{prefs.appTitle || 'Nova'} preview</b></div><p className="text-[10px] text-[var(--muted)]">Your selected colors, light/dark surface and radius are previewed here.</p><button className="mt-2 min-h-10 rounded-lg px-3.5 py-2 text-[10.5px] font-bold text-white" style={{ background: `linear-gradient(135deg,${prefs.accent},${prefs.accent2})` }}>Sample button</button></div>
+        <div className="mt-3"><div className="mb-1 flex justify-between text-[10px]"><span>Backdrop glass blur</span><b>{prefs.glassBlur ?? 18}px</b></div><input type="range" min="0" max="32" step="2" value={prefs.glassBlur ?? 18} onChange={e => updatePrefs({ glassBlur: Number(e.target.value) })} className="w-full" /></div>
+        <div className="mt-3"><div className="mb-1 flex justify-between text-[10px]"><span>Ambient glow intensity</span><b>{prefs.glowStrength ?? 65}%</b></div><input type="range" min="0" max="100" step="5" value={prefs.glowStrength ?? 65} onChange={e => updatePrefs({ glowStrength: Number(e.target.value) })} className="w-full" /></div>
+        <div className="mt-3"><p className="micro mb-1">CARD MORPHISM STYLE</p><div className="grid grid-cols-5 gap-1">{([['default', 'Auto'], ['glass', 'Glass'], ['neumorph', 'Neumorph'], ['clay', 'Clay'], ['minimal', 'Flat']] as [StudioSurfaceStyle, string][]).map(([id, lbl]) => <button key={id} type="button" onClick={() => { sfx('toggle', true); updatePrefs({ surfaceStyle: id }); }} className={`bento px-1.5 py-2 text-[9.5px] font-bold ${(prefs.surfaceStyle ?? 'default') === id ? 'border-[var(--accent)] text-[var(--accent-2)]' : 'text-[var(--muted)]'}`}>{lbl}</button>)}</div></div>
+        <div className="mt-3"><p className="micro mb-1">LAYOUT DENSITY</p><div className="grid grid-cols-2 gap-2"><button onClick={() => { sfx('toggle', true); updatePrefs({ density: 'comfortable' }); }} className={`bento p-2 text-[11px] ${prefs.density === 'comfortable' ? 'border-[var(--accent)]' : ''}`}>Comfortable</button><button onClick={() => { sfx('toggle', true); updatePrefs({ density: 'compact' }); }} className={`bento p-2 text-[11px] ${prefs.density === 'compact' ? 'border-[var(--accent)]' : ''}`}>Compact</button></div></div>
+        <div className="mt-3 rounded-xl border border-white/10 p-3" style={{ background: prefs.surface, borderRadius: prefs.radius }}><div className="mb-2 flex items-center justify-between gap-2"><div className="flex items-center gap-2"><div className="h-7 w-7 rounded-lg" style={{ background: `linear-gradient(135deg,${prefs.accent},${prefs.accent2})` }} /><b className="text-sm">{prefs.appTitle || 'Nova'} preview</b></div><span className="rounded-full border border-white/15 px-2 py-0.5 text-[9px] font-bold" style={{ color: prefs.accent2 }}>{prefs.surfaceStyle ?? 'default'}</span></div><p className="text-[10px] text-[var(--muted)]">Colors, morphism depth ({prefs.glassBlur ?? 18}px blur), radius ({prefs.radius}px) and elevation preview here.</p><div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10"><div className="h-full w-2/3 rounded-full" style={{ background: `linear-gradient(90deg,${prefs.accent},${prefs.accent2})` }} /></div><button type="button" onClick={() => { sfx('success', true); }} className="mt-2 min-h-10 rounded-lg px-3.5 py-2 text-[10.5px] font-bold text-white" style={{ background: `linear-gradient(135deg,${prefs.accent},${prefs.accent2})` }}>Sample button</button></div>
+      </div></Section>
+      <Section title="DAY CELEBRATIONS & SEASONAL MODE"><div className="bento space-y-2.5 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <div><p className="text-[11.5px] font-bold">{activeCeleb ? `${activeCeleb.emoji} ${activeCeleb.title}` : 'Automatic Calendar'}</p><p className="text-[9.5px] text-[var(--muted)]">Christmas, Quaid-e-Azam Day, 14 August, 23 March, Defence Day, Iqbal Day &amp; Eid</p></div>
+          <button type="button" onClick={() => { sfx('celebrate', true); window.dispatchEvent(new CustomEvent('nova:confetti')); }} className="grad rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-white">Celebrate ✦</button>
+        </div>
+        <select aria-label="Celebration day mode" className="field w-full text-[11px]" value={celebCfg.overrideId ?? 'auto'} onChange={e => { const v = e.target.value; setCelebrationOverride(v === 'auto' ? null : v); setCelebTick(t => t + 1); sfx('toggle', true); }}>
+          <option value="auto">Automatic (Today’s Calendar Day)</option>
+          <option value="off">Disabled (Hide Celebration Banner)</option>
+          {CELEBRATION_DAYS.map(c => <option key={c.id} value={c.id}>{c.emoji} {c.title}</option>)}
+        </select>
       </div></Section>
       <Section title="READABILITY & ACCESSIBILITY"><div className="bento space-y-3 p-3">
         <label className="block text-[10px]">Text size · {settings.fontScale}%<input type="range" min="80" max="130" step="5" value={settings.fontScale} onChange={e => updateSettings({ fontScale: Number(e.target.value) })} className="mt-1 w-full" /></label>
         <label className="flex items-center justify-between text-[11px]">High contrast<select className="field" value={settings.contrast} onChange={e => updateSettings({ contrast: e.target.value as NovaSettings['contrast'] })}><option value="normal">Normal</option><option value="high">High</option></select></label>
         <label className="flex items-center justify-between text-[11px]">Reduced motion<select className="field" value={settings.motion} onChange={e => updateSettings({ motion: e.target.value as NovaSettings['motion'] })}><option value="full">Off</option><option value="reduced">On</option></select></label>
+        <label className="flex items-center justify-between text-[11px]">Haptic vibration<input type="checkbox" checked={settings.haptics} onChange={e => { updateSettings({ haptics: e.target.checked }); sfx('toggle', e.target.checked); }} className="h-4 w-4" /></label>
+        <label className="flex items-center justify-between text-[11px]">App-wide UI sounds<input type="checkbox" checked={settings.experimental?.soundAcrossApp !== false} onChange={e => updateSettings({ experimental: { ...settings.experimental, soundAcrossApp: e.target.checked } })} className="h-4 w-4" /></label>
         <div>
-          <p className="micro mb-1.5">Dark presets ({THEMES.filter(t => t.mode === 'dark').length})</p>
-          <div className="mb-2.5 flex flex-wrap gap-1.5">{THEMES.filter(t => t.mode === 'dark').map(theme => <button key={theme.id} onClick={() => updateSettings({ theme: theme.id })} className={`rounded-lg border px-2.5 py-1.5 text-[10px] ${settings.theme === theme.id ? 'border-[var(--accent)] bg-[var(--accent)]/15' : ''}`}>{theme.name}</button>)}</div>
-          <p className="micro mb-1.5">Light presets ({THEMES.filter(t => t.mode === 'light').length})</p>
-          <div className="flex flex-wrap gap-1.5">{THEMES.filter(t => t.mode === 'light').map(theme => <button key={theme.id} onClick={() => updateSettings({ theme: theme.id })} className={`rounded-lg border px-2.5 py-1.5 text-[10px] ${settings.theme === theme.id ? 'border-[var(--accent)] bg-[var(--accent)]/15' : ''}`}>{theme.name}</button>)}</div>
+          <p className="micro mb-1.5">Dark &amp; Morphism presets ({THEMES.filter(t => t.mode === 'dark').length})</p>
+          <div className="mb-2.5 flex flex-wrap gap-1.5">{THEMES.filter(t => t.mode === 'dark').map(theme => <button key={theme.id} onClick={() => { sfx('tap', true); updateSettings({ theme: theme.id }); }} className={`rounded-lg border px-2.5 py-1.5 text-[10px] ${settings.theme === theme.id ? 'border-[var(--accent)] bg-[var(--accent)]/15' : ''}`}>{theme.name}</button>)}</div>
+          <p className="micro mb-1.5">Light &amp; Soft Morphism presets ({THEMES.filter(t => t.mode === 'light').length})</p>
+          <div className="flex flex-wrap gap-1.5">{THEMES.filter(t => t.mode === 'light').map(theme => <button key={theme.id} onClick={() => { sfx('tap', true); updateSettings({ theme: theme.id }); }} className={`rounded-lg border px-2.5 py-1.5 text-[10px] ${settings.theme === theme.id ? 'border-[var(--accent)] bg-[var(--accent)]/15' : ''}`}>{theme.name}</button>)}</div>
         </div>
       </div></Section>
       <Btn onClick={resetAppearance} variant="ghost"><RotateCcw size={14} /> Reset appearance</Btn>

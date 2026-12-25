@@ -8,6 +8,7 @@ import { GK_MCQS } from '@/data/knowledge/generalKnowledge';
 import { syncMissedQuestionsToSrs } from '@/lib/studyIntelligence';
 import { buildCalculatedDailyQuiz } from '@/lib/dailyCurator';
 import { addXp } from '@/lib/xp';
+import { sfx } from '@/lib/sfx';
 import { emitMascotEvent } from '@/lib/mascotEngine';
 import { cn, toast } from '@/lib/utils';
 
@@ -62,9 +63,11 @@ export function QuickQuiz({ onBack, target }: ModuleProps) {
     if (pick !== null) return;
     setPick(o);
     if (o === qs[i].a) {
+      sfx('xp', true);
       setScore(s => s + 1);
       emitMascotEvent('shy', 'Clean answer — keep that accuracy locked!', 'quickquiz', 3500);
     } else {
+      sfx('error', true);
       setMissed(m => [...m, qs[i]]);
       emitMascotEvent('embarrassed', 'Close slip! Check the concept note below and lock it in.', 'quickquiz', 4000);
     }

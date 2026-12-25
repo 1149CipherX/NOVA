@@ -6,6 +6,11 @@ import { nativeShareText, tryNativeQrScan } from '@/lib/androidBridge';
 import { runPython } from '@/lib/python';
 import { parseImage, type ImageMeta } from '@/lib/imageExif';
 import { copyText, download, fmtBytes, sha256Hex, timeAgo, toast, uid } from '@/lib/utils';
+import { MODULES } from './registry';
+import { getSettings, saveSettings, THEMES } from '@/lib/storage';
+import { engine as mediaEngine } from '@/lib/mediaPlayer';
+import { sfx } from '@/lib/sfx';
+import { getStreak, todayXp } from '@/lib/xp';
 import { Btn, Empty, ModuleShell, Section, Tabs, useLocalState, type ModuleProps } from '@/components/ui';
 import { cn } from '@/utils/cn';
 import { useBrand } from '@/lib/brand';
@@ -20,17 +25,28 @@ const DEFAULT_FS: Record<string, FsNode> = {
   '/home/student/readme.txt': { type: 'file', content: 'Welcome to NOVA terminal.\nThis filesystem lives in localStorage (nova_vfs).\nTry: help, ls, mkdir notes, write notes/todo.txt buy milk' },
   '/home/student/goals.txt': { type: 'file', content: '1. Boards 2027 — steady daily revision\n2. 30 min chess or arcade break\n3. Quran goal, every day' },
 };
-export function Terminal({ onBack }: ModuleProps) {
+export function Terminal({ onBack, onNavigate }: ModuleProps) {
   const b = useBrand();
   const defaultFs = { ...DEFAULT_FS, '/home/student/readme.txt': { type: 'file' as const, content: b(DEFAULT_FS['/home/student/readme.txt'].content || '') } };
   const [fs, setFs] = useLocalState<Record<string, FsNode>>('nova_vfs', defaultFs);
   const [cwd, setCwd] = useState('/home/student');
-  const [lines, setLines] = useState<string[]>(() => [b('NOVA terminal — offline virtual filesystem. Type help.')]);
+  const [lines, setLines] = useState<string[]>(() => [b('NOVA cmd-shell — virtual FS + full app travel. Type help or dir modules.')]);
+  const [navHints, setNavHints] = useState<{ id: string; name: string }[]>([]);
   const [input, setInput] = useState('');
   const [hist, setHist] = useState<string[]>([]);
   const [hi, setHi] = useState(-1);
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [lines]);
+
+  const resolveModuleTarget = (rawToken: string) => {
+    const clean = rawToken.trim().toLowerCase().replace(/^#/, '');
+    if (!clean || clean === '~') return null;
+    if (clean === '..' || clean === 'home') return { id: 'home', name: 'Home' };
+    const exact = MODULES.find(m => m.id.toLowerCase() === clean || m.name.toLowerCase() === clean);
+    if (exact) return { id: exact.id, name: exact.name };
+    const partial = MODULES.find(m => m.id.toLowerCase().includes(clean) || m.name.toLowerCase().includes(clean));
+    return partial ? { id: partial.id, name: partial.name } : null;
+  };
   const resolve = (p: string): string => {
     if (!p.startsWith('/')) p = (cwd === '/' ? '' : cwd) + '/' + p;
     const parts: string[] = [];
@@ -42,34 +58,139 @@ export function Terminal({ onBack }: ModuleProps) {
     return '/' + parts.join('/');
   };
   const exec = (raw: string) => {
-    const out: string[] = [`student@nova:${cwd}$ ${raw}`];
-    const [cmd, ...args] = raw.trim().split(/\s+/);
-    const rest = raw.trim().slice(cmd.length).trim();
+    const out: string[] = [`C:\\NOVA${cwd.replace(/\//g, '\\')}> ${raw}`];
+    const [rawCmd, ...args] = raw.trim().split(/\s+/);
+    const cmd = (rawCmd || '').toLowerCase();
+    const rest = raw.trim().slice(rawCmd.length).trim();
+    sfx('tick', true);
     switch (cmd) {
       case '': break;
-      case 'help': out.push('ls [dir] · cd <dir> · pwd · cat <file> · mkdir <dir> · touch <file>', 'write <file> <text…> · rm <path> · echo <text> · tree · clear', 'date · whoami · neofetch · py <python one-liner>'); break;
+      case 'help':
+      case '?':
+        out.push(
+          'FILES & VFS: ls · dir [modules] · cd <dir|module> · pwd · type/cat <f> · mkdir · touch · write <f> <txt> · rm · tree · cls/clear',
+          'APP TRAVEL:  open <module> [target] · goto <module> · cd <module> · find <query> · theme <id>',
+          'SYSTEM CMD:  play · pause · next · prev · celebrate · stats · ver · sysinfo/neofetch · calc <expr> · py <code>',
+        );
+        break;
       case 'pwd': out.push(cwd); break;
-      case 'whoami': out.push('student — the only user. As it should be.'); break;
-      case 'date': out.push(new Date().toString()); break;
-      case 'clear': setLines([]); return;
+      case 'whoami': out.push('student — admin@nova-offline (Developer cmd travel ready)'); break;
+      case 'date':
+      case 'time':
+        out.push(new Date().toString());
+        break;
+      case 'cls':
+      case 'clear':
+        setLines([]);
+        setNavHints([]);
+        return;
+      case 'ver':
+      case 'sysinfo':
+      case 'neofetch':
+        out.push(
+          `  ✦ ${b('NOVA OS v11.50.1025 (cmd-shell)')}`,
+          '  ──────────────────────────────',
+          `  modules: ${MODULES.length} routes loaded`,
+          `  streak: ${getStreak().count}d · today XP: ${todayXp()}`,
+          `  theme: ${getSettings().theme} · storage: LS + IDB`,
+        );
+        break;
+      case 'stats':
+      case 'xp':
+        out.push(`Streak: ${getStreak().count} day(s) · Today XP: ${todayXp()} · Modules: ${MODULES.length}`);
+        break;
       case 'echo': out.push(rest); break;
-      case 'neofetch': out.push(`  ✦ ${b('NOVA OS (browser)')}`, '  ─────────────────', `  user: student (single)`, `  storage: localStorage + IndexedDB`, `  terminal network: none`, `  shell: nova-sh 1.0`); break;
+      case 'play': mediaEngine.toggle(); out.push('Toggled local media playback.'); break;
+      case 'pause': if (mediaEngine.playing) mediaEngine.toggle(); out.push('Paused local media.'); break;
+      case 'next': mediaEngine.next(); out.push('Skipped to next track.'); break;
+      case 'prev': mediaEngine.prev(); out.push('Skipped to previous track.'); break;
+      case 'celebrate':
+        sfx('celebrate', true);
+        window.dispatchEvent(new CustomEvent('nova:confetti'));
+        out.push('✦ Confetti celebration launched!');
+        break;
+      case 'theme': {
+        const q = (args[0] || '').toLowerCase();
+        if (!q) {
+          out.push(`Themes: ${THEMES.map(t => t.id).join(', ')}`);
+          break;
+        }
+        const match = THEMES.find(t => t.id.toLowerCase() === q || t.name.toLowerCase().includes(q));
+        if (!match) { out.push(`theme: unknown "${q}". Run "theme" to list ids.`); break; }
+        saveSettings({ ...getSettings(), theme: match.id });
+        sfx('toggle', true);
+        out.push(`✓ Switched theme to ${match.name} (${match.id})`);
+        break;
+      }
+      case 'calc': {
+        if (!rest || !/^[0-9+\-*/().%\s]+$/.test(rest)) {
+          out.push('calc: arithmetic expression only (digits & + - * / % ( ))');
+          break;
+        }
+        try {
+          const val = Function(`"use strict"; return (${rest});`)();
+          out.push(`= ${String(val)}`);
+        } catch {
+          out.push('✗ Invalid arithmetic expression');
+        }
+        break;
+      }
+      case 'open':
+      case 'goto':
+      case 'start': {
+        const targetMod = args[0] ? resolveModuleTarget(args[0]) : null;
+        if (!targetMod) {
+          out.push(`${cmd}: specify a module (run "dir modules" to see all routes)`);
+          break;
+        }
+        out.push(`→ Jumping to ${targetMod.name} (#${targetMod.id}${args[1] ? `/${args[1]}` : ''})…`);
+        onNavigate(targetMod.id, args[1]);
+        break;
+      }
+      case 'find':
+      case 'where': {
+        const q = rest.toLowerCase();
+        if (!q) { out.push(`${cmd}: search keyword required`); break; }
+        const hits = MODULES.filter(m => `${m.id} ${m.name} ${m.desc} ${m.group}`.toLowerCase().includes(q)).slice(0, 10);
+        setNavHints(hits.map(h => ({ id: h.id, name: h.name })));
+        out.push(hits.length ? hits.map(h => `  #${h.id.padEnd(14)} ${h.name} — ${h.desc}`).join('\n') : 'No matching NOVA module.');
+        break;
+      }
+      case 'dir':
       case 'ls': {
+        if (args[0]?.toLowerCase() === 'modules' || args[0] === '/app') {
+          setNavHints(MODULES.filter(m => m.id !== 'more').slice(0, 12).map(m => ({ id: m.id, name: m.name })));
+          out.push(MODULES.map(m => `  #${m.id.padEnd(14)} [${m.group}] ${m.name}`).join('\n'));
+          break;
+        }
         const dir = args[0] ? resolve(args[0]) : cwd;
-        if (!fs[dir] || fs[dir].type !== 'dir') { out.push(`ls: ${dir}: not a directory`); break; }
+        if (!fs[dir] || fs[dir].type !== 'dir') { out.push(`${cmd}: ${dir}: not a directory`); break; }
         const prefix = dir === '/' ? '/' : dir + '/';
         const kids = Object.keys(fs).filter(k => k !== dir && k.startsWith(prefix) && !k.slice(prefix.length).includes('/'));
         out.push(kids.length ? kids.map(k => k.slice(prefix.length) + (fs[k].type === 'dir' ? '/' : '')).join('  ') : '(empty)');
         break;
       }
       case 'cd': {
-        const dir = args[0] ? resolve(args[0]) : '/home/student';
-        if (fs[dir]?.type === 'dir') setCwd(dir); else out.push(`cd: ${dir}: no such directory`);
+        const target = args[0];
+        if (!target) { setCwd('/home/student'); break; }
+        const dir = resolve(target);
+        if (fs[dir]?.type === 'dir') {
+          setCwd(dir);
+          break;
+        }
+        const mod = resolveModuleTarget(target);
+        if (mod) {
+          out.push(`→ Opening ${mod.name} (#${mod.id}${args[1] ? `/${args[1]}` : ''})…`);
+          onNavigate(mod.id, args[1]);
+          break;
+        }
+        out.push(`cd: ${target}: no such directory or app module (try "dir modules")`);
         break;
       }
+      case 'type':
       case 'cat': {
         const f = resolve(args[0] ?? '');
-        if (fs[f]?.type === 'file') out.push(...(fs[f].content ?? '').split('\n')); else out.push(`cat: ${args[0] ?? ''}: no such file`);
+        if (fs[f]?.type === 'file') out.push(...(fs[f].content ?? '').split('\n')); else out.push(`${cmd}: ${args[0] ?? ''}: no such file`);
         break;
       }
       case 'mkdir': {
@@ -139,14 +260,23 @@ export function Terminal({ onBack }: ModuleProps) {
     setHi(-1); setInput('');
   };
   return (
-    <ModuleShell title="Terminal" sub="nova-sh · virtual filesystem · python" onBack={onBack} icon={<TerminalSquare size={17} />}>
+    <ModuleShell title="Terminal · CMD" sub="nova-sh · cmd app travel · python" onBack={onBack} icon={<TerminalSquare size={17} />}>
       <div className="bento h-[38dvh] min-h-[210px] max-h-[400px] overflow-y-auto p-3 font-mono text-[11px] leading-relaxed" role="log" aria-label="Terminal output">
-        {lines.map((l, i) => <div key={i} className={cn('whitespace-pre-wrap break-words', l.startsWith('student@') ? 'mt-1 text-[var(--accent-2)]' : l.startsWith('✗') ? 'text-[var(--bad)]' : '')}>{l}</div>)}
+        {lines.map((l, i) => <div key={i} className={cn('whitespace-pre-wrap break-words', (l.startsWith('student@') || l.startsWith('C:\\NOVA')) ? 'mt-1 text-[var(--accent-2)]' : l.startsWith('✗') ? 'text-[var(--bad)]' : l.startsWith('→') ? 'text-[var(--ok)] font-bold' : '')}>{l}</div>)}
         <div ref={endRef} />
       </div>
+      {navHints.length > 0 && (
+        <div className="mt-1.5 flex gap-1 overflow-x-auto no-scrollbar">
+          {navHints.map(h => (
+            <button key={h.id} type="button" onClick={() => onNavigate(h.id)} className="grad shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-bold text-white">
+              → {h.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="mt-2 flex items-center justify-between gap-1.5">
         <div className="flex gap-1 overflow-x-auto no-scrollbar">
-          {['help', 'ls', 'python --version', 'date', 'clear'].map(q => (
+          {['dir modules', 'cd ludo', 'cd exam', 'theme liquid-dark', 'xp', 'cls'].map(q => (
             <button key={q} type="button" onClick={() => setInput(q)} className="shrink-0 rounded-lg border border-white/10 bg-white/[.04] px-2.5 py-1.5 font-mono text-[10px] text-[var(--muted)]">{q}</button>
           ))}
         </div>

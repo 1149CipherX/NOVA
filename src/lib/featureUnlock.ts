@@ -116,7 +116,11 @@ export function getSelectedFeatureIds(): string[] {
 
 export function isFeatureUnlocked(id: string, level = currentLevel()): boolean {
   const spec = featureById(id);
-  return !!spec && level >= spec.minLevel;
+  if (!spec) return false;
+  try {
+    if (getSettings().purposeLock === 'power') return true;
+  } catch { /* optional */ }
+  return level >= spec.minLevel;
 }
 
 /** Selected AND unlocked features. */

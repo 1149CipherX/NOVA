@@ -15,7 +15,7 @@ const STUDY_SECTIONS: { title: string; ids: string[] }[] = [
 ];
 
 const TOOLS_SECTIONS: { title: string; ids: string[] }[] = [
-  { title: 'Workbench, Code & Network', ids: ['toolbox', 'network', 'pythonlab', 'terminal', 'qr', 'image', 'mapvault'] },
+  { title: 'Workbench, Code & Network', ids: ['toolbox', 'pcconnect', 'msgvault', 'network', 'pythonlab', 'terminal', 'qr', 'image', 'mapvault'] },
   { title: 'Math, Docs, Cyber & System', ids: ['mathlab', 'physicslab', 'formulas', 'speedcalc', 'docs', 'notes', 'cyber', 'system', 'links', 'browser', 'customize'] },
 ];
 

@@ -405,6 +405,41 @@ export function SettingsExperimentsSection({
           </div>
           <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
             <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Volume2 size={12} className="text-[var(--accent-2)]" /> Sound Effects &amp; Micro-Chimes</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Synthesized tactile sounds across navigation, quizzes, Ludo dice/captures &amp; unlocks</span>
+            </div>
+            <Toggle checked={exp.soundAcrossApp !== false} onChange={v => updateExp({ soundAcrossApp: v })} label="Sound effects across app" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Music2 size={12} className="text-[var(--accent-2)]" /> Auto-Resume Media Where You Left Off</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Resumes active tracks on launch &amp; keeps playback alive when opening links</span>
+            </div>
+            <Toggle checked={exp.autoResumeMedia !== false} onChange={v => updateExp({ autoResumeMedia: v })} label="Auto resume media on launch" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Sparkles size={12} className="text-[var(--accent-2)]" /> Seasonal &amp; Day Celebrations</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Celebratory Home banner &amp; confetti on Christmas, Independence Day, Iqbal Day &amp; more</span>
+            </div>
+            <Toggle checked={exp.celebrationBanner !== false} onChange={v => updateExp({ celebrationBanner: v })} label="Seasonal celebration banners" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Layers size={12} className="text-[var(--accent-2)]" /> Enhanced Morphism Depth</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Enables liquid glass blur, neumorphic shadows &amp; claymorphism surfaces</span>
+            </div>
+            <Toggle checked={exp.morphismDepth !== false} onChange={v => updateExp({ morphismDepth: v })} label="Enhanced morphism depth" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
+              <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Terminal size={12} className="text-[var(--accent-2)]" /> Power Developer &amp; Permission Tools</span>
+              <span className="text-[9.5px] text-[var(--muted)]">Enables cmd app-travel terminal, device sensor lab &amp; power studio helpers</span>
+            </div>
+            <Toggle checked={exp.powerDeveloperTools !== false} onChange={v => updateExp({ powerDeveloperTools: v })} label="Power developer tools" />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-white/[.06] pt-2">
+            <div>
               <span className="flex items-center gap-1 text-[11.5px] font-semibold"><Smartphone size={12} className="text-[var(--accent-2)]" /> Sync Android Status Bar with Theme</span>
               <span className="text-[9.5px] text-[var(--muted)]">Matches APK system status bar color &amp; light/dark icon contrast to your palette</span>
             </div>

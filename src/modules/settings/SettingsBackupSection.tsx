@@ -138,7 +138,8 @@ export function SettingsBackupSection({
           const freqObj = lsGet<Record<string, number>>('nova_freq', {});
           const topUsedCount = Object.values(freqObj || {}).filter(v => Number(v) > 0).length;
           const historyCount = (lsGet<unknown[]>('nova_last_open', [])).length + (lsGet<unknown[]>('nova_search_recent', [])).length + (lsGet<unknown[]>('nova_wiki_history', [])).length;
-          const likedCount = (lsGet<unknown[]>('nova_favs', [])).length + (lsGet<unknown[]>('nova_formula_favourites', [])).length + (lsGet<unknown[]>('nova_inspire_saved', [])).length + (lsGet<unknown[]>('nova_links_pins', [])).length;
+          const likedSongs = lsGet<unknown[]>('nova_media_liked', []);
+          const likedCount = (lsGet<unknown[]>('nova_favs', [])).length + (lsGet<unknown[]>('nova_formula_favourites', [])).length + (lsGet<unknown[]>('nova_inspire_saved', [])).length + (lsGet<unknown[]>('nova_links_pins', [])).length + likedSongs.length;
           const mediaTracks = lsGet<unknown[]>('nova_media_meta', []);
           const mediaPlaylists = lsGet<unknown[]>('nova_media_playlists', []);
           const lifeOs = lsGet<{ notes?: unknown[]; goals?: unknown[]; routines?: unknown[] }>('nova_life_os_v1', {});
@@ -169,9 +170,9 @@ export function SettingsBackupSection({
                   <span className="truncate block text-[9px] text-[var(--muted)]">Weekly freeze pool, Repair Tokens, streak shield, selected feature packs &amp; level unlocks</span>
                 </div>
                 <div className="rounded-lg bg-white/[.04] px-2 py-1.5">
-                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Media (Capped) &amp; Notes</span>
-                  <b>{mediaTracks.length} local · {ytLists.length} YT lists</b>
-                  <span className="truncate block text-[9px] text-[var(--muted)]">{mediaPlaylists.length} pl · {stickies.length} notes · {remindersList.length} alerts · {lifeOs?.notes?.length ?? 0} Life OS · {Object.keys(vfsObj || {}).length} VFS · {customPuzzles.length} chess</span>
+                  <span className="block text-[8.5px] uppercase tracking-wider text-[var(--muted)]">Media &amp; Liked Audio</span>
+                  <b>{mediaTracks.length} local · {likedSongs.length} liked</b>
+                  <span className="truncate block text-[9px] text-[var(--muted)]">{ytLists.length} YT lists · {mediaPlaylists.length} pl · {stickies.length} notes · {remindersList.length} alerts · {lifeOs?.notes?.length ?? 0} Life OS · {Object.keys(vfsObj || {}).length} VFS · {customPuzzles.length} chess</span>
                 </div>
               </div>
               <p className="text-[9.5px] leading-relaxed text-[var(--muted)]">
@@ -191,10 +192,10 @@ export function SettingsBackupSection({
         <div className="min-w-0">
           <span className="flex items-center gap-1.5 text-[11px] font-semibold">
             <Music2 size={12} className="shrink-0 text-[var(--accent-2)]" />
-            Include bounded Media Player clips
+            Include liked audio &amp; bounded media clips
           </span>
           <p className="mt-0.5 text-[9px] text-[var(--muted)]">
-            Limited power: saves playlists, positions &amp; video thumbnails + offline tracks up to 3 MB/track (10 MB max total), skipping giant videos.
+            Prioritizes liked audio music &amp; offline audio/clips up to 8 MB/track (24 MB max total), plus playlists, positions &amp; video thumbnails, skipping giant videos.
           </p>
         </div>
         <input

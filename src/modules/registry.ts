@@ -17,7 +17,7 @@
 // Set `offlineReady: false` ONLY if the module truly needs network (be honest).
 // ═════════════════════════════════════════════════════════════════════════════
 import {
-  Home, Layers, BookOpen, Trophy, Timer, Languages, Cpu, Sigma, Atom, Zap, FunctionSquare, Palette, ShieldCheck, Scale, Link2, Crown, Dices, Gamepad2, Brain, Download, TerminalSquare, StickyNote, QrCode, ScanSearch, FileText, Network, Code2, Wrench, Quote, Music, GraduationCap, HeartPulse, Settings2, Globe, Globe2, BookOpenCheck, Settings, MoonStar, Grid3X3, CalendarDays, CalendarClock, Library, BookOpenText, Lightbulb, History, NotebookPen, TrendingUp, BarChart2, type LucideIcon, Compass, Film, Sparkles,
+  Home, Layers, BookOpen, Trophy, Timer, Languages, Cpu, Sigma, Atom, Zap, FunctionSquare, Palette, ShieldCheck, Scale, Link2, Crown, Dices, Gamepad2, Brain, Download, TerminalSquare, StickyNote, QrCode, ScanSearch, FileText, Network, Code2, Wrench, Quote, Music, GraduationCap, HeartPulse, Settings2, Globe, Globe2, BookOpenCheck, Settings, MoonStar, Grid3X3, CalendarDays, CalendarClock, Library, BookOpenText, Lightbulb, History, NotebookPen, TrendingUp, BarChart2, type LucideIcon, Compass, Film, Sparkles, Archive, Laptop,
 } from 'lucide-react';
 import { SUBJECTS } from '@/data/subjects/study';
 import { SKILL_TRACKS } from '@/data/knowledge/skillsData';
@@ -120,7 +120,7 @@ export const STUDY_MODULE_IDS = new Set([
 export const TOOLS_MODULE_IDS = new Set([
   'toolbox', 'network', 'pythonlab', 'terminal', 'docs', 'qr', 'image',
   'mapvault', 'mathlab', 'physicslab', 'formulas', 'speedcalc',
-  'notes', 'cyber', 'system', 'links', 'browser', 'customize',
+  'notes', 'cyber', 'system', 'links', 'browser', 'customize', 'msgvault', 'pcconnect',
 ]);
 
 /** Entertainment, games, media, browsing & leisure modules shown in "Entertainment" mode. */
@@ -207,9 +207,19 @@ export const PURPOSE_GROUPS: Record<DedicatedPurposeId, PurposeGroupSpec> = {
       'inspire', 'books', 'notes', 'achievements',
     ]),
   },
+  power: {
+    id: 'power',
+    name: 'Apex Power Studio',
+    shortName: 'Apex',
+    tagline: 'Unlocks all 62+ modules, every level-gated feature pack, cmd terminal, permissions & power studio tools.',
+    accent: '#eab308',
+    tabs: [['home', 'Home'], ['studyhub', 'Study'], ['pcconnect', 'PC Sync'], ['msgvault', 'Vault'], ['more', 'Apex']],
+    moduleIds: new Set<string>(),
+  },
 };
 
 export const PURPOSE_GROUP_LIST: PurposeGroupSpec[] = [
+  PURPOSE_GROUPS.power,
   PURPOSE_GROUPS.studies,
   PURPOSE_GROUPS.entertainment,
   PURPOSE_GROUPS.research,
@@ -297,7 +307,7 @@ export const MODULES: ModuleMeta[] = [
   { id: 'links', name: 'Useful & Verified Links', group: 'Learning & Cyber', desc: 'Useful + verified official links · pin · search (needs network)', icon: Link2, offlineReady: false },
   { id: 'chess', name: 'Chess Grandmaster', group: 'Games & Brain', desc: `Full engine · adaptive AI · ${PUZZLE_COUNT} puzzles`, icon: Crown },
   { id: 'ludo', name: 'Ludo Star Arena', group: 'Games & Brain', desc: 'Classic · Quick · Master · 2v2 · skins & offline 💎', icon: Dices },
-  { id: 'arcade', name: 'Arcade', group: 'Games & Brain', desc: '13 offline games · Block Smash · 3D Runner · Minesweeper · Sudoku · Wordle', icon: Gamepad2 },
+  { id: 'arcade', name: 'Arcade', group: 'Games & Brain', desc: '17 offline games · Block Smash · Flappy Nova · Neon Breaker · Color Flood · Math Blitz', icon: Gamepad2 },
   { id: 'psych', name: 'Psychology Lab', group: 'Study', desc: `${PSYCH.length} cognitive biases, memory & focus effects`, icon: Brain },
   { id: 'arroxy', name: 'Arroxy', group: 'Tools', desc: 'yt-dlp script generator for Termux', icon: Download },
   { id: 'terminal', name: 'Terminal', group: 'Tools', desc: 'Virtual filesystem + Python', icon: TerminalSquare },
@@ -318,8 +328,16 @@ export const MODULES: ModuleMeta[] = [
   { id: 'settings', name: 'Settings', group: 'System', desc: 'Themes · backup · reminders · experimental', icon: Settings },
   { id: 'quran', name: 'Quran & Islamic Studies', group: 'Faith', desc: 'Verses · hadith · duas · prayer · goal', icon: MoonStar },
   { id: 'mapvault', name: 'MapVault', group: 'Tools', desc: 'GPS · compass · saved places · distance', icon: Globe2 },
+  { id: 'msgvault', name: 'Message Vault', group: 'Tools', desc: 'PIN-locked local message & notification archive · CSV/JSON import', icon: Archive },
+  { id: 'pcconnect', name: 'PC Connect Hub', group: 'Tools', desc: 'Wi-Fi PC pairing · shared files · direct backup push/restore', icon: Laptop, offlineReady: false },
   { id: 'more', name: 'More', group: 'System', desc: 'Browse all NOVA modules', icon: Grid3X3 },
 ];
+
+for (const m of MODULES) {
+  if (m.id !== 'home' && m.id !== 'more' && m.id !== 'settings') {
+    PURPOSE_GROUPS.power.moduleIds.add(m.id);
+  }
+}
 
 export const moduleById = (id: string) => MODULES.find(m => m.id === id);
 

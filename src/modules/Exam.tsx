@@ -11,6 +11,7 @@ import { Btn, Chip, Empty, ModuleShell, Progress, Section, useLocalState, type M
 import { MathText } from '@/components/MathText';
 import type { Mcq } from '@/data/subjects/study';
 import { lsGet } from '@/lib/storage';
+import { sfx } from '@/lib/sfx';
 
 // Result rows keep their section maxima so old history stays truthful even
 // after you grow or shrink a question bank in src/data/study.ts.
@@ -223,7 +224,7 @@ export default function Exam({ onBack, target }: ModuleProps) {
           <p className="mb-3 text-[13.5px] font-semibold leading-snug"><MathText text={q.q} /></p>
           <div className="space-y-1.5">
             {q.o.map((o, i) => (
-              <button key={i} onClick={() => setAnswers(a => a.map((x, j) => j === idx ? i : x))}
+              <button key={i} onClick={() => { sfx('tap', true); setAnswers(a => a.map((x, j) => j === idx ? i : x)); }}
                 className={`flex min-h-10 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-[12px] transition ${answers[idx] === i ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_15%,transparent)]' : 'border-white/10 bg-white/[.03]'}`}>
                 <span className="micro w-4">{String.fromCharCode(65 + i)}</span><span><MathText text={o} /></span>
               </button>

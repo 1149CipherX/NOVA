@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, CheckCircle2, Compass, Gamepad2, Globe2, HeartPulse, LockOpen, RotateCcw, Save, Search, Sparkles, Wrench } from 'lucide-react';
-import { DEFAULT_STUDIO_PREFS, getSettings, getStudioPrefs, saveStudioPrefs, type DedicatedPurposeId, type StudioPrefs } from '@/lib/storage';
+import { BookOpen, CheckCircle2, Compass, Crown, Gamepad2, Globe2, HeartPulse, LockOpen, RotateCcw, Save, Search, Sparkles, Wrench, Zap } from 'lucide-react';
+import { DEFAULT_STUDIO_PREFS, getSettings, getStudioPrefs, lsGet, lsSet, saveSettings, saveStudioPrefs, type DedicatedPurposeId, type StudioPrefs } from '@/lib/storage';
 import { activatePurposeLock, PURPOSE_TRIGGER_CODE } from '@/lib/purposeVault';
+import { FEATURE_IDS, FEATURES_CHANGED_EVENT } from '@/lib/featureUnlock';
 import { PURPOSE_GROUP_LIST } from '@/modules/registry';
+import { sfx } from '@/lib/sfx';
+import { addXp } from '@/lib/xp';
 import { playChime, toast } from '@/lib/utils';
 import { Btn, Chip, Modal, useLocalState } from '@/components/ui';
 import { brandText } from '@/lib/brand';
 import { cn } from '@/utils/cn';
 
 const GROUP_ICONS: Record<DedicatedPurposeId, typeof BookOpen> = {
+  power: Crown,
   studies: BookOpen,
   entertainment: Gamepad2,
   research: Compass,
@@ -32,6 +36,7 @@ export function PurposeVaultModal({
   const currentAppName = studioPrefs.appTitle?.trim() || DEFAULT_STUDIO_PREFS.appTitle;
   const [studioSearch, setStudioSearch] = useState('');
   const [nameUnlocked, setNameUnlocked] = useState(false);
+  const [hacksOpen, setHacksOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [nameNotice, setNameNotice] = useState('');
 
@@ -39,10 +44,50 @@ export function PurposeVaultModal({
     if (!open) {
       setStudioSearch('');
       setNameUnlocked(false);
+      setHacksOpen(false);
       setNameDraft(getStudioPrefs().appTitle || DEFAULT_STUDIO_PREFS.appTitle);
       setNameNotice('');
     }
   }, [open]);
+
+  const empowerAllPower = () => {
+    activatePurposeLock('power');
+    const cur = getSettings();
+    saveSettings({
+      ...cur,
+      features: [...FEATURE_IDS],
+      experimental: {
+        ...cur.experimental,
+        soundAcrossApp: true,
+        autoResumeMedia: true,
+        celebrationBanner: true,
+        morphismDepth: true,
+        powerDeveloperTools: true,
+        arroxyBatchQueue: true,
+        bigStorageMode: true,
+      },
+    });
+    window.dispatchEvent(new CustomEvent(FEATURES_CHANGED_EVENT));
+    sfx('celebrate', true);
+    window.dispatchEvent(new CustomEvent('nova:confetti'));
+    onClose();
+    onAfterChange();
+    toast('Apex Power Studio Enabled', { body: 'All modules, level-gated feature packs, cmd navigation & power tools empowered!' });
+  };
+
+  const grantLudoGemsAndSkins = () => {
+    const raw = lsGet<Record<string, unknown>>('nova_ludo_profile', {});
+    const curGems = typeof raw.gems === 'number' ? raw.gems : 500;
+    lsSet('nova_ludo_profile', {
+      ...raw,
+      gems: curGems + 2000,
+      unlockedBoards: ['royal', 'classic', 'emerald', 'midnight'],
+      unlockedDice: ['ivory', 'gold', 'cyber', 'ruby'],
+      unlockedPawns: ['classic', 'crown', 'star', 'shield'],
+    });
+    sfx('xp', true);
+    toast('+2,000 Ludo Gems & All Arena Skins Unlocked');
+  };
 
   const onStudioSearchChange = (value: string) => {
     if (value.trim() === PURPOSE_TRIGGER_CODE) {
@@ -210,6 +255,48 @@ export function PurposeVaultModal({
           })}
           {visibleGroups.length === 0 && (
             <p className="bento p-3 text-center text-[10px] text-[var(--muted)]">No studio groups match “{studioSearch.trim()}”.</p>
+          )}
+        </div>
+
+        <div className="bento space-y-2 border-amber-400/35 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="micro flex items-center gap-1 text-amber-300"><Zap size={11} /> Apex Power &amp; Hacks Toolkit</p>
+              <p className="text-[9.5px] text-[var(--muted)]">Empower all premium packs, Arcade boosters &amp; cmd shortcuts</p>
+            </div>
+            <Btn small variant="soft" onClick={() => setHacksOpen(v => !v)}>{hacksOpen ? 'Hide' : 'Open Hacks'}</Btn>
+          </div>
+          <Btn variant="grad" className="w-full" onClick={empowerAllPower}>
+            <Crown size={14} /> Empower Everything (All Power Features)
+          </Btn>
+          {hacksOpen && (
+            <div className="space-y-2 border-t border-white/10 pt-2">
+              <div className="grid grid-cols-2 gap-1.5">
+                <Btn small variant="soft" onClick={() => { addXp(250, 'Power Studio Boost'); sfx('xp', true); toast('+250 XP added!'); }}>
+                  +250 Study XP
+                </Btn>
+                <Btn small variant="soft" onClick={grantLudoGemsAndSkins}>
+                  +2,000 💎 &amp; Ludo Skins
+                </Btn>
+                <Btn small variant="soft" onClick={() => {
+                  const s = getSettings();
+                  saveSettings({ ...s, features: [...FEATURE_IDS] });
+                  window.dispatchEvent(new CustomEvent(FEATURES_CHANGED_EVENT));
+                  sfx('success', true);
+                  toast('All Feature Packs unlocked');
+                }}>
+                  Unlock All Feature Packs
+                </Btn>
+                <Btn small variant="soft" onClick={() => { sfx('celebrate', true); window.dispatchEvent(new CustomEvent('nova:confetti')); }}>
+                  Trigger Celebration ✦
+                </Btn>
+              </div>
+              <div className="rounded-lg bg-white/[.04] p-2 text-[9.5px] leading-relaxed text-[var(--muted)]">
+                <p className="font-bold text-[var(--accent-2)]">Cheats &amp; Quick Commands:</p>
+                <p>• Terminal CMD: <code>dir modules</code>, <code>cd ludo</code>, <code>cd msgvault</code>, <code>cd pcconnect</code>, <code>theme cyber-holo</code>, <code>calc 2**10</code></p>
+                <p>• Search Bar: type <code>icon_change</code> (19 launcher icons) or <code>name YourApp</code> (custom 1–5 char branding)</p>
+              </div>
+            </div>
           )}
         </div>
 

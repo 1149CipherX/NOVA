@@ -111,12 +111,22 @@ function playLudoSfx(kind: 'roll' | 'hop' | 'capture' | 'home' | 'win', enabled:
       osc.start(now); osc.stop(now + 0.11);
     } else if (kind === 'capture') {
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(480, now);
-      osc.frequency.exponentialRampToValueAtTime(140, now + 0.18);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(120, now + 0.2);
+      gain.gain.setValueAtTime(0.085, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
       osc.connect(gain); gain.connect(ctx.destination);
-      osc.start(now); osc.stop(now + 0.21);
+      osc.start(now); osc.stop(now + 0.23);
+      // Punchy impact thud on capture
+      const thud = ctx.createOscillator();
+      const tGain = ctx.createGain();
+      thud.type = 'triangle';
+      thud.frequency.setValueAtTime(190, now);
+      thud.frequency.exponentialRampToValueAtTime(75, now + 0.14);
+      tGain.gain.setValueAtTime(0.075, now);
+      tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      thud.connect(tGain); tGain.connect(ctx.destination);
+      thud.start(now); thud.stop(now + 0.17);
     } else {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(720, now);
@@ -230,9 +240,11 @@ export function Ludo({ onBack }: ModuleProps) {
           const moved = applyTokenMove(game, mv);
           setGame(moved);
           if (moved.lastEvent === 'capture') {
+            haptic([35, 25, 45]);
             playLudoSfx('capture', profile.soundOn);
             popBubble(cur.color, 'Gotcha! 😂');
           } else if (moved.lastEvent === 'home') {
+            haptic([16, 20, 24]);
             playLudoSfx('home', profile.soundOn);
             popBubble(cur.color, 'Home sweet home 👑');
           } else {
@@ -263,10 +275,23 @@ export function Ludo({ onBack }: ModuleProps) {
     if (!g || g.phase === 'over' || g.players[g.turn].isBot || turnSec > 0) return;
     setTurnSec(TURN_SECONDS);
     if (g.phase === 'roll') {
+      haptic([18, 24, 15]);
+      playLudoSfx('roll', profile.soundOn);
       setGame(cur => (cur && cur.phase === 'roll' ? rollDice(cur) : cur));
     } else {
       const mv = pickBotMove(g, 'normal');
-      if (mv >= 0) setGame(cur => (cur ? applyTokenMove(cur, mv) : cur));
+      if (mv >= 0) {
+        const moved = applyTokenMove(g, mv);
+        if (moved.lastEvent === 'capture') {
+          haptic([35, 25, 45]);
+          playLudoSfx('capture', profile.soundOn);
+        } else if (moved.lastEvent === 'home') {
+          playLudoSfx('home', profile.soundOn);
+        } else {
+          playLudoSfx('hop', profile.soundOn);
+        }
+        setGame(moved);
+      }
     }
   }, [turnSec]);
 
@@ -306,7 +331,7 @@ export function Ludo({ onBack }: ModuleProps) {
   const handleHumanRoll = () => {
     if (!game || game.phase !== 'roll' || game.players[game.turn].isBot || rolling) return;
     setRolling(true);
-    haptic(10);
+    haptic([18, 24, 15]);
     playLudoSfx('roll', profile.soundOn);
     window.setTimeout(() => {
       setRolling(false);
@@ -337,9 +362,11 @@ export function Ludo({ onBack }: ModuleProps) {
     const next = applyTokenMove(game, t);
     setGame(next);
     if (next.lastEvent === 'capture') {
+      haptic([35, 25, 45]);
       playLudoSfx('capture', profile.soundOn);
       popBubble(game.players[game.turn].color, 'Gotcha! 🔥');
     } else if (next.lastEvent === 'home') {
+      haptic([16, 20, 24]);
       playLudoSfx('home', profile.soundOn);
       popBubble(game.players[game.turn].color, 'Home! 👑');
     } else {
@@ -685,11 +712,16 @@ export function Ludo({ onBack }: ModuleProps) {
             </div>
           )}
         </div>
-        {/* Small inline Dice indicator beside active bot/rival pods (just like Ludo Star!) */}
-        {isTurn && pl.isBot && (
-          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/25 bg-white/10 text-[12px] font-bold text-white shadow">
-            {game.dice ?? '🎲'}
-          </div>
+        {/* Interactive Dice placed right next to the active player's profile pod */}
+        {isTurn && (
+          <DiceFace
+            value={game.dice}
+            rolling={!pl.isBot && rolling}
+            skinId={profile.diceSkin}
+            active={game.phase === 'roll' && !pl.isBot}
+            disabled={game.phase !== 'roll' || pl.isBot}
+            onClick={!pl.isBot ? handleHumanRoll : undefined}
+          />
         )}
       </div>
     );
@@ -904,14 +936,6 @@ export function Ludo({ onBack }: ModuleProps) {
       <div className="mt-2.5 px-3">
         <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/15 bg-black/35 p-2.5 shadow-lg">
           <div className="flex items-center gap-2">
-            <DiceFace
-              value={game.dice}
-              rolling={rolling}
-              skinId={profile.diceSkin}
-              active={game.phase === 'roll' && !cur.isBot}
-              disabled={game.phase !== 'roll' || cur.isBot}
-              onClick={handleHumanRoll}
-            />
             {game.phase === 'move' && !cur.isBot && (
               <button
                 type="button"

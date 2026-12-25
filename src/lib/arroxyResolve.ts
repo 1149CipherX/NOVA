@@ -1189,3 +1189,245 @@ export async function resolveMediaInApp(
       : `Could not resolve a downloadable video/audio stream from ${epHost}.`,
   );
 }
+
+export type ArroxySourcePlatform =
+  | 'youtube'
+  | 'tiktok'
+  | 'instagram'
+  | 'facebook'
+  | 'twitter'
+  | 'archive'
+  | 'torrent'
+  | 'direct'
+  | 'web';
+
+export function detectArroxyPlatform(raw: string): { platform: ArroxySourcePlatform; label: string; isPlaylist: boolean; isMagnet: boolean } {
+  const s = raw.trim();
+  if (/^magnet:\?/i.test(s) || /\.torrent(?:[?#]|$)/i.test(s)) {
+    return { platform: 'torrent', label: 'Torrent / Magnet', isPlaylist: false, isMagnet: /^magnet:/i.test(s) };
+  }
+  try {
+    const u = new URL(s);
+    const h = u.hostname.replace(/^www\./, '').toLowerCase();
+    if (h.includes('youtube.com') || h === 'youtu.be' || h.includes('music.youtube.com')) {
+      const hasList = Boolean(parseYouTubePlaylistId(s));
+      return { platform: 'youtube', label: h.includes('music.') ? 'YouTube Music' : 'YouTube', isPlaylist: hasList, isMagnet: false };
+    }
+    if (h.includes('tiktok.com')) return { platform: 'tiktok', label: 'TikTok', isPlaylist: false, isMagnet: false };
+    if (h.includes('instagram.com')) return { platform: 'instagram', label: 'Instagram', isPlaylist: false, isMagnet: false };
+    if (h.includes('facebook.com') || h === 'fb.watch') return { platform: 'facebook', label: 'Facebook', isPlaylist: false, isMagnet: false };
+    if (h === 'x.com' || h === 'twitter.com' || h.endsWith('.twitter.com')) return { platform: 'twitter', label: 'X / Twitter', isPlaylist: false, isMagnet: false };
+    if (h.includes('archive.org')) return { platform: 'archive', label: 'Archive.org', isPlaylist: s.includes('/details/'), isMagnet: false };
+    if (isDirectExtensionUrl(s)) return { platform: 'direct', label: 'Direct Media', isPlaylist: false, isMagnet: false };
+  } catch { /* ignore */ }
+  return { platform: 'web', label: 'Web / Open Link', isPlaylist: false, isMagnet: false };
+}
+
+export function parseYouTubePlaylistId(raw: string): string | null {
+  try {
+    const u = new URL(raw.trim());
+    const list = u.searchParams.get('list')?.trim();
+    if (list && /^[A-Za-z0-9_-]{8,80}$/.test(list)) return list;
+    const browse = /\/browse\/VL([A-Za-z0-9_-]{8,80})/i.exec(u.pathname);
+    if (browse?.[1]) return browse[1];
+  } catch { /* ignore */ }
+  return null;
+}
+
+export interface PlaylistTrackCandidate {
+  id: string;
+  url: string;
+  title: string;
+  author: string;
+  thumb?: string;
+}
+
+/** Extracts tracks from YouTube/YT Music playlists, Archive.org collections, or multi-URL text lists. */
+export async function extractPlaylistCandidates(rawInput: string): Promise<{ ok: boolean; title: string; tracks: PlaylistTrackCandidate[]; error?: string }> {
+  const lines = rawInput.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if (lines.length > 1) {
+    const multi: PlaylistTrackCandidate[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!/^https?:\/\//i.test(line)) continue;
+      const vid = parseYouTubeVideoId(line);
+      multi.push({
+        id: vid || `line-${i}`,
+        url: line,
+        title: vid ? `YouTube ${vid}` : (line.split('/').filter(Boolean).pop()?.split('?')[0] || `Track ${i + 1}`),
+        author: (() => { try { return new URL(line).hostname.replace(/^www\./, ''); } catch { return 'Link'; } })(),
+        thumb: vid ? `https://i.ytimg.com/vi/${vid}/mqdefault.jpg` : undefined,
+      });
+    }
+    return multi.length
+      ? { ok: true, title: `Custom List (${multi.length} links)`, tracks: multi }
+      : { ok: false, title: 'Custom List', tracks: [], error: 'No valid http(s) links found across lines.' };
+  }
+
+  const single = lines[0] ?? '';
+  const listId = parseYouTubePlaylistId(single);
+  if (listId) {
+    const tracks: PlaylistTrackCandidate[] = [];
+    const seen = new Set<string>();
+    let plTitle = `Playlist ${listId}`;
+
+    // 1. Try playlist HTML scrape via CORS-free native proxy (captures 30–100 items)
+    const htmlRes = await arroxyHttp(`https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`, { timeoutMs: 12000 });
+    if (htmlRes.ok && htmlRes.body) {
+      const titleMatch = /<title>([^<]+)<\/title>/i.exec(htmlRes.body);
+      if (titleMatch?.[1]) plTitle = titleMatch[1].replace(/\s*-\s*YouTube$/i, '').trim() || plTitle;
+      const itemRe = /"playlistVideoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})"[\s\S]{0,600}?"title":\{"runs":\[\{"text":"([^"\\]*(?:\\.[^"\\]*)*)"/g;
+      let m: RegExpExecArray | null;
+      while ((m = itemRe.exec(htmlRes.body)) !== null && tracks.length < 100) {
+        const vid = m[1];
+        if (seen.has(vid)) continue;
+        seen.add(vid);
+        tracks.push({
+          id: vid,
+          url: `https://www.youtube.com/watch?v=${vid}`,
+          title: m[2].replace(/\\"/g, '"').replace(/\\u0026/g, '&'),
+          author: 'YouTube Playlist',
+          thumb: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+        });
+      }
+    }
+
+    // 2. Fallback to YouTube Atom RSS feed (latest 15 videos in playlist)
+    if (tracks.length === 0) {
+      const rssRes = await arroxyHttp(`https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(listId)}`, { timeoutMs: 9000 });
+      if (rssRes.ok && rssRes.body) {
+        const feedTitle = /<feed[\s\S]*?<title>([^<]+)<\/title>/i.exec(rssRes.body);
+        if (feedTitle?.[1]) plTitle = feedTitle[1];
+        const entryRe = /<entry>[\s\S]*?<yt:videoId>([A-Za-z0-9_-]{11})<\/yt:videoId>[\s\S]*?<title>([^<]+)<\/title>[\s\S]*?<\/entry>/g;
+        let em: RegExpExecArray | null;
+        while ((em = entryRe.exec(rssRes.body)) !== null) {
+          const vid = em[1];
+          if (seen.has(vid)) continue;
+          seen.add(vid);
+          tracks.push({
+            id: vid,
+            url: `https://www.youtube.com/watch?v=${vid}`,
+            title: em[2],
+            author: plTitle,
+            thumb: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+          });
+        }
+      }
+    }
+
+    return tracks.length > 0
+      ? { ok: true, title: plTitle, tracks }
+      : { ok: false, title: plTitle, tracks: [], error: 'Could not extract playlist items (playlist may be private, Mix radio, or region-restricted). Try yt-dlp Batch Script.' };
+  }
+
+  // Archive.org item collection -> extract MP4 / MP3 files
+  try {
+    const u = new URL(single);
+    if (u.hostname.includes('archive.org') && u.pathname.includes('/details/')) {
+      const id = u.pathname.split('/details/')[1]?.split('/')[0];
+      if (id) {
+        const meta = await arroxyHttp(`https://archive.org/metadata/${encodeURIComponent(id)}`, { timeoutMs: 10000 });
+        if (meta.ok && meta.body) {
+          const parsed = JSON.parse(meta.body) as { metadata?: { title?: string }; files?: Array<{ name?: string; format?: string }> };
+          const files = (parsed.files ?? []).filter(f => /\.(mp4|m4v|webm|mp3|m4a|ogg)$/i.test(f.name || ''));
+          const tracks: PlaylistTrackCandidate[] = files.slice(0, 60).map((f, idx) => ({
+            id: `${id}-${idx}`,
+            url: `https://archive.org/download/${encodeURIComponent(id)}/${encodeURIComponent(f.name!)}`,
+            title: f.name!,
+            author: 'Archive.org',
+          }));
+          if (tracks.length > 0) {
+            return { ok: true, title: parsed.metadata?.title || id, tracks };
+          }
+        }
+      }
+    }
+  } catch { /* ignore */ }
+
+  return { ok: false, title: 'Playlist', tracks: [], error: 'Paste a YouTube playlist URL (?list=...), an Archive.org item URL, or multiple media URLs (one per line).' };
+}
+
+/** Platform-aware media resolver: handles X/Twitter JSON, TikTok open API/oEmbed, Instagram/Facebook Cobalt/OpenGraph cleanly. */
+export async function resolveMultiPlatformMedia(
+  targetUrl: string,
+  extractorUrl: string,
+  fmt: string,
+): Promise<ArroxyResolutionResult> {
+  const { platform } = detectArroxyPlatform(targetUrl);
+
+  // X / Twitter public media JSON via fxtwitter / vxtwitter API
+  if (platform === 'twitter') {
+    try {
+      const u = new URL(targetUrl);
+      const apiPath = u.pathname.replace(/^\/+/, '');
+      const fx = await arroxyHttp(`https://api.fxtwitter.com/${apiPath}`, { timeoutMs: 9000 });
+      if (fx.ok && fx.body) {
+        const parsed = JSON.parse(fx.body) as {
+          tweet?: {
+            text?: string;
+            author?: { name?: string; screen_name?: string };
+            media?: { videos?: Array<{ url?: string; thumbnail_url?: string; format?: string; duration?: number }> };
+          };
+        };
+        const videos = parsed.tweet?.media?.videos ?? [];
+        const streams: ResolvedMediaStream[] = videos
+          .filter(v => v?.url && /^https?:\/\//i.test(v.url))
+          .map((v, i) => ({
+            url: v.url!,
+            label: `X / Twitter Video ${i + 1} · MP4`,
+            kind: 'video',
+            ext: 'mp4',
+            quality: 'HD',
+            mime: 'video/mp4',
+            muxFamily: 'mp4-avc',
+          }));
+        if (streams.length > 0) {
+          return {
+            ok: true,
+            sourceKind: 'webpage',
+            title: (parsed.tweet?.text || 'X / Twitter Video').slice(0, 90),
+            author: parsed.tweet?.author?.name || parsed.tweet?.author?.screen_name || 'X',
+            thumb: videos[0]?.thumbnail_url,
+            streams,
+          };
+        }
+      }
+    } catch { /* fallback to generic resolver below */ }
+  }
+
+  // TikTok public resolver fallback via TikWM JSON (no watermark / HD when available) before Cobalt
+  if (platform === 'tiktok') {
+    try {
+      const tw = await arroxyHttp(`https://www.tikwm.com/api/?url=${encodeURIComponent(targetUrl)}&hd=1`, { timeoutMs: 9500 });
+      if (tw.ok && tw.body) {
+        const parsed = JSON.parse(tw.body) as {
+          code?: number;
+          data?: { title?: string; author?: { nickname?: string }; cover?: string; play?: string; hdplay?: string; music?: string };
+        };
+        const d = parsed.data;
+        const streams: ResolvedMediaStream[] = [];
+        if (d?.hdplay && /^https?:\/\//i.test(d.hdplay)) {
+          streams.push({ url: d.hdplay, label: 'TikTok HD MP4', kind: 'video', ext: 'mp4', quality: 'HD', mime: 'video/mp4', muxFamily: 'mp4-avc' });
+        }
+        if (d?.play && /^https?:\/\//i.test(d.play) && d.play !== d.hdplay) {
+          streams.push({ url: d.play, label: 'TikTok Standard MP4', kind: 'video', ext: 'mp4', quality: 'SD', mime: 'video/mp4', muxFamily: 'mp4-avc' });
+        }
+        if (d?.music && /^https?:\/\//i.test(d.music)) {
+          streams.push({ url: d.music, label: 'TikTok Sound Audio · MP3', kind: 'audio', ext: 'mp3', mime: 'audio/mpeg' });
+        }
+        if (streams.length > 0) {
+          return {
+            ok: true,
+            sourceKind: 'webpage',
+            title: (d?.title || 'TikTok Video').slice(0, 90),
+            author: d?.author?.nickname || 'TikTok',
+            thumb: d?.cover,
+            streams,
+          };
+        }
+      }
+    } catch { /* fallback to Cobalt/OpenWeb */ }
+  }
+
+  return resolveMediaInApp(targetUrl, extractorUrl, fmt);
+}

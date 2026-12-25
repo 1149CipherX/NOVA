@@ -24,9 +24,12 @@ export interface AppLockConfig {
   question: string;
   answerHash: string;
   biometricEnabled: boolean;
+  biometricFirst?: boolean;
   biometricCredId?: string;
   biometricMethod?: 'webauthn' | 'native';
   autoLockOnHide: boolean;
+  lockGraceSec?: number;
+  lockKeypadSfx?: boolean;
   failedAttempts?: number;
   lockoutUntil?: number;
   updatedAt: string;
@@ -41,7 +44,10 @@ const DEFAULT_LOCK: AppLockConfig = {
   question: '',
   answerHash: '',
   biometricEnabled: false,
+  biometricFirst: true,
   autoLockOnHide: false,
+  lockGraceSec: 0,
+  lockKeypadSfx: true,
   failedAttempts: 0,
   lockoutUntil: 0,
   updatedAt: '',
@@ -273,9 +279,12 @@ export async function saveAppLock(params: {
   question: string;
   answer: string;
   biometricEnabled?: boolean;
+  biometricFirst?: boolean;
   biometricCredId?: string;
   biometricMethod?: 'webauthn' | 'native';
   autoLockOnHide?: boolean;
+  lockGraceSec?: number;
+  lockKeypadSfx?: boolean;
 }): Promise<{ ok: boolean; error?: string; config?: AppLockConfig }> {
   const err = validateSecretFormat(params.kind, params.secret);
   if (err) return { ok: false, error: err };
@@ -301,9 +310,12 @@ export async function saveAppLock(params: {
     question: q,
     answerHash: await derivePbkdf2Hash(salt, 'recovery', normalizeRecoveryInput(q, rawA)),
     biometricEnabled: !!params.biometricEnabled,
+    biometricFirst: params.biometricFirst !== false,
     biometricCredId: params.biometricCredId,
     biometricMethod: params.biometricMethod,
     autoLockOnHide: !!params.autoLockOnHide,
+    lockGraceSec: typeof params.lockGraceSec === 'number' ? Math.max(0, Math.min(3600, params.lockGraceSec)) : 0,
+    lockKeypadSfx: params.lockKeypadSfx !== false,
     failedAttempts: 0,
     lockoutUntil: 0,
     updatedAt: new Date().toISOString(),
@@ -376,7 +388,7 @@ export function disableAppLock(): void {
 }
 
 export function updateAppLockOptions(
-  patch: Partial<Pick<AppLockConfig, 'autoLockOnHide' | 'biometricEnabled' | 'biometricCredId' | 'biometricMethod'>>,
+  patch: Partial<Pick<AppLockConfig, 'autoLockOnHide' | 'biometricEnabled' | 'biometricFirst' | 'biometricCredId' | 'biometricMethod' | 'lockGraceSec' | 'lockKeypadSfx'>>,
 ): AppLockConfig {
   const next = { ...getAppLock(), ...patch, updatedAt: new Date().toISOString() };
   lsSet('nova_app_lock', next);

@@ -8,7 +8,9 @@ import { anyMoveLeft, BS_SIZE, drawSmartTray, emptyBlockGrid, getClearPreview, p
 import { getSettings } from '@/lib/storage';
 import { WORDLE_WORDS } from '@/data/knowledge/toolsData';
 import { addXp } from '@/lib/xp';
+import { sfx } from '@/lib/sfx';
 import { emitMascotEvent } from '@/lib/mascotEngine';
+import { ColorFloodGame, FlappyNovaGame, MathBlitzGame, NeonBreakerGame } from './ArcadeExtras';
 import { useBrand } from '@/lib/brand';
 import { dayKey, hashStr, haptic, playChime, toast } from '@/lib/utils';
 import { Btn, Chip, ModuleShell, Section, useLocalState, type ModuleProps } from '@/components/ui';
@@ -41,12 +43,13 @@ function ChoiceRow<T extends string>({ label, value, options, onChange }: { labe
 export { Ludo } from './Ludo';
 
 /* ==================== ARCADE ==================== */
-type ArcadeGame = 'menu' | 'blocksmash' | 'ttt' | 'reflex' | 'wordle' | 'snake' | 'tetris' | 'runner' | 'memory' | '2048' | 'mines' | 'connect4' | 'sudoku' | 'simon';
+type ArcadeGame = 'menu' | 'blocksmash' | 'ttt' | 'reflex' | 'wordle' | 'snake' | 'tetris' | 'runner' | 'memory' | '2048' | 'mines' | 'connect4' | 'sudoku' | 'simon' | 'flappy' | 'breakout' | 'flood' | 'mathblitz';
 interface Bests {
   snake: number; tetris: number; blockSmash?: number; reflex: number; runner: number; wordleWins: number; tttWins: number; best2048: number;
   minesBest?: number; c4Wins?: number; sudokuWins?: number; simonBest?: number;
+  flappyBest?: number; breakoutBest?: number; floodBest?: number; mathBlitzBest?: number;
 }
-const ARCADE_GAMES: ArcadeGame[] = ['blocksmash', 'ttt', 'reflex', 'wordle', 'snake', 'tetris', 'runner', 'memory', '2048', 'mines', 'connect4', 'sudoku', 'simon'];
+const ARCADE_GAMES: ArcadeGame[] = ['blocksmash', 'ttt', 'reflex', 'wordle', 'snake', 'tetris', 'runner', 'memory', '2048', 'mines', 'connect4', 'sudoku', 'simon', 'flappy', 'breakout', 'flood', 'mathblitz'];
 
 type ArcadeCategory = 'All' | 'Action' | 'Puzzle' | 'Strategy' | 'Word & Memory';
 
@@ -65,7 +68,7 @@ export function Arcade({ onBack, target }: ModuleProps) {
   const [game, setGame] = useState<ArcadeGame>(target && ARCADE_GAMES.includes(target as ArcadeGame) ? target as ArcadeGame : 'menu');
   const [cat, setCat] = useState<ArcadeCategory>('All');
   const [query, setQuery] = useState('');
-  const [bests, setBests] = useLocalState<Bests>('nova_arcade_best', { snake: 0, tetris: 0, blockSmash: 0, reflex: 0, runner: 0, wordleWins: 0, tttWins: 0, best2048: 0, minesBest: 0, c4Wins: 0, sudokuWins: 0, simonBest: 0 });
+  const [bests, setBests] = useLocalState<Bests>('nova_arcade_best', { snake: 0, tetris: 0, blockSmash: 0, reflex: 0, runner: 0, wordleWins: 0, tttWins: 0, best2048: 0, minesBest: 0, c4Wins: 0, sudokuWins: 0, simonBest: 0, flappyBest: 0, breakoutBest: 0, floodBest: 0, mathBlitzBest: 0 });
   const save = useCallback((k: keyof Bests, v: number, mode: 'max' | 'min' | 'inc') => {
     setBests(b => {
       const cur = b[k] ?? 0;
@@ -82,10 +85,15 @@ export function Arcade({ onBack, target }: ModuleProps) {
     menu: 'Arcade Studio', blocksmash: 'Block Smash', ttt: 'Tic Tac Toe', reflex: 'Reflex Test', wordle: 'Wordle', snake: 'Snake',
     tetris: 'Tetris Neon', runner: 'Cyber Runner 2D/3D', memory: 'Memory Match', '2048': '2048',
     mines: 'Minesweeper', connect4: 'Connect 4', sudoku: 'Sudoku', simon: 'Simon Echo',
+    flappy: 'Flappy Nova', breakout: 'Neon Breaker', flood: 'Color Flood', mathblitz: 'Math Blitz',
   };
 
   const catalog: ArcadeMeta[] = useMemo(() => [
     { id: 'blocksmash', name: 'Block Smash', cat: 'Puzzle', glyph: '❖', gradient: 'from-violet-500 to-fuchsia-500', tag: 'Rotate + 8×8', note: (bests.blockSmash ?? 0) > 0 ? `Best ${bests.blockSmash}` : 'Combos, rotate & line smash', hasBest: (bests.blockSmash ?? 0) > 0 },
+    { id: 'flappy', name: 'Flappy Nova', cat: 'Action', glyph: '🚀', gradient: 'from-sky-500 to-indigo-600', tag: '60fps Flight', note: (bests.flappyBest ?? 0) > 0 ? `Best ${bests.flappyBest}` : 'Tap & dodge neon gates', hasBest: (bests.flappyBest ?? 0) > 0 },
+    { id: 'breakout', name: 'Neon Breaker', cat: 'Action', glyph: '🧱', gradient: 'from-rose-500 to-amber-500', tag: 'Paddle Physics', note: (bests.breakoutBest ?? 0) > 0 ? `Best ${bests.breakoutBest}` : 'Smash glowing brick waves', hasBest: (bests.breakoutBest ?? 0) > 0 },
+    { id: 'flood', name: 'Color Flood', cat: 'Strategy', glyph: '◈', gradient: 'from-emerald-500 to-cyan-500', tag: '10×10 Par 20', note: (bests.floodBest ?? 0) > 0 ? `Best ${bests.floodBest} moves` : 'Unify board colors fast', hasBest: (bests.floodBest ?? 0) > 0 },
+    { id: 'mathblitz', name: 'Math Blitz', cat: 'Action', glyph: '∑', gradient: 'from-amber-400 to-rose-500', tag: '45s Streak', note: (bests.mathBlitzBest ?? 0) > 0 ? `Best ${bests.mathBlitzBest}` : 'Rapid arithmetic combos', hasBest: (bests.mathBlitzBest ?? 0) > 0 },
     { id: 'runner', name: 'Cyber Runner', cat: 'Action', glyph: '▶', gradient: 'from-cyan-500 to-blue-600', tag: '2D / 3D', note: bests.runner > 0 ? `Best ${bests.runner} m` : 'Double-jump, slide & shield', hasBest: bests.runner > 0 },
     { id: 'tetris', name: 'Tetris Neon', cat: 'Action', glyph: '▦', gradient: 'from-fuchsia-500 to-purple-600', tag: 'Hold + 3 Next', note: bests.tetris > 0 ? `Best ${bests.tetris}` : 'Hold slot, ghost & swipe', hasBest: bests.tetris > 0 },
     { id: 'sudoku', name: 'Sudoku', cat: 'Puzzle', glyph: '9', gradient: 'from-emerald-500 to-teal-600', tag: '6×6 / 9×9', note: (bests.sudokuWins ?? 0) > 0 ? `${bests.sudokuWins} solved` : 'Pure logic grid', hasBest: (bests.sudokuWins ?? 0) > 0 },
@@ -119,7 +127,7 @@ export function Arcade({ onBack, target }: ModuleProps) {
   };
 
   return (
-    <ModuleShell title={titles[game]} sub={game === 'menu' ? '13 offline brain breaks & 3D runner' : 'Offline · local · zero ads'} onBack={() => game === 'menu' ? onBack() : setGame('menu')} icon={<Gamepad2 size={17} />}>
+    <ModuleShell title={titles[game]} sub={game === 'menu' ? '17 offline brain breaks & 3D runner' : 'Offline · local · zero ads'} onBack={() => game === 'menu' ? onBack() : setGame('menu')} icon={<Gamepad2 size={17} />}>
       {game === 'menu' && (
         <div className="space-y-3">
           {/* Spotlight Hero + Stats */}
@@ -136,7 +144,7 @@ export function Arcade({ onBack, target }: ModuleProps) {
             </div>
             <div className="mt-3 grid grid-cols-3 gap-1.5">
               <div className="rounded-xl border border-white/10 bg-white/[.04] px-2.5 py-1.5">
-                <p className="text-[13px] font-bold tabular">{gamesWithScore}/12</p>
+                <p className="text-[13px] font-bold tabular">{gamesWithScore}/{catalog.length}</p>
                 <p className="text-[8px] uppercase tracking-wider text-[var(--muted)]">Tracked</p>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/[.04] px-2.5 py-1.5">
@@ -219,7 +227,7 @@ export function Arcade({ onBack, target }: ModuleProps) {
       {game !== 'menu' && (
         <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[.03] px-2.5 py-1.5">
           <button type="button" onClick={() => setGame('menu')} className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--accent-2)]">
-            <ArrowLeft size={12} /> All 13 Games
+            <ArrowLeft size={12} /> All {catalog.length} Games
           </button>
           <span className="text-[9.5px] font-semibold text-[var(--muted)]">
             {catalog.find(c => c.id === game)?.cat} · {catalog.find(c => c.id === game)?.note}
@@ -239,6 +247,10 @@ export function Arcade({ onBack, target }: ModuleProps) {
       {game === 'connect4' && <Connect4Game onWin={() => save('c4Wins', 1, 'inc')} />}
       {game === 'sudoku' && <SudokuGame onWin={() => save('sudokuWins', 1, 'inc')} />}
       {game === 'simon' && <SimonEchoGame onBest={n => save('simonBest', n, 'max')} best={bests.simonBest ?? 0} />}
+      {game === 'flappy' && <FlappyNovaGame onBest={s => save('flappyBest', s, 'max')} best={bests.flappyBest ?? 0} />}
+      {game === 'breakout' && <NeonBreakerGame onBest={s => save('breakoutBest', s, 'max')} best={bests.breakoutBest ?? 0} />}
+      {game === 'flood' && <ColorFloodGame onBest={m => save('floodBest', m, 'min')} best={bests.floodBest ?? 0} />}
+      {game === 'mathblitz' && <MathBlitzGame onBest={s => save('mathBlitzBest', s, 'max')} best={bests.mathBlitzBest ?? 0} />}
     </ModuleShell>
   );
 }
@@ -686,12 +698,19 @@ function Snake({ onScore, best }: { onScore: (s: number) => void; best: number }
     return () => clearInterval(t);
   }, [running, s.dead, s.score, roundPrefs.speed]);
   useEffect(() => {
-    if (s.dead && s.score > 0) { onScore(s.score); addXp(Math.min(15, Math.floor(s.score / 20) + 2), 'Snake'); setRunning(false); }
+    if (s.dead && s.score > 0) { sfx('error', true); onScore(s.score); addXp(Math.min(15, Math.floor(s.score / 20) + 2), 'Snake'); setRunning(false); }
+    else if (s.dead) { sfx('error', true); setRunning(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.dead]);
-  const dir = useCallback((d: number) => { setS(prev => { const n = { ...prev }; setSnakeDir(n, d); return n; }); setRunning(true); }, []);
+  const dir = useCallback((d: number) => {
+    if (s.dead) return;
+    setS(prev => { const n = { ...prev }; setSnakeDir(n, d); return n; });
+    sfx('tick', true);
+    setRunning(true);
+  }, [s.dead]);
   useEffect(() => {
     const fn = (e: KeyboardEvent) => {
+      if (isTypingTarget(e)) return;
       const map: Record<string, number> = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3, w: 0, d: 1, s: 2, a: 3 };
       if (map[e.key] !== undefined) { e.preventDefault(); dir(map[e.key]); }
     };
@@ -1302,9 +1321,12 @@ function MinesweeperGame({ onWin, best }: { onWin: (sec: number) => void; best: 
   useEffect(() => {
     if (board.status === 'won' && !wonReported.current) {
       wonReported.current = true;
+      sfx('success', true);
       onWin(Math.max(1, sec));
       addXp(25, 'Minesweeper win');
       window.dispatchEvent(new CustomEvent('nova:confetti'));
+    } else if (board.status === 'lost') {
+      sfx('error', true);
     }
   }, [board.status, sec, onWin]);
 
@@ -1378,11 +1400,13 @@ function Connect4Game({ onWin }: { onWin: () => void }) {
     setBoard(mv.next);
     const huWin = findC4Winner(mv.next);
     if (huWin?.winner === 1) {
+      sfx('success', true);
       onWin();
       addXp(25, 'Connect 4 win');
       window.dispatchEvent(new CustomEvent('nova:confetti'));
       return;
     }
+    sfx('tap', true);
     if (mv.next[0].every(c => c !== 0)) return;
     setBusy(true);
     if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current);
