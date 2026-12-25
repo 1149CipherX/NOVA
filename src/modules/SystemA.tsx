@@ -517,8 +517,11 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
                   <div
                     ref={ytVideoStageRef}
                     data-testid="yt-video-stage"
-                    className="mb-2.5 aspect-video w-full overflow-hidden rounded-xl border border-white/15 bg-black"
-                  />
+                    className="mb-2.5 w-full overflow-hidden rounded-xl border border-white/15 bg-black"
+                  >
+                    <div className="aspect-video w-full" />
+                    <div className="h-[88px] w-full" />
+                  </div>
                 )}
                 <div className="flex items-center gap-2.5">
                   <div className="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-[#080d1e]">
@@ -581,7 +584,7 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
                     </button>
                   </div>
                 )}
-                {yt.duration > 0 && yt.duration <= 36000 && (
+                {yt.viewMode !== 'video' && yt.duration > 0 && yt.duration <= 36000 && (
                   <div className="mt-2">
                     <input
                       type="range"
@@ -598,56 +601,86 @@ export function MediaPlayer({ onBack, onNavigate, target }: ModuleProps) {
                     </div>
                   </div>
                 )}
-                <p className="mt-2 flex items-center justify-between gap-2 text-[9px] text-[var(--muted)]" data-testid="yt-app-controls-priority">
-                  <span className="font-bold uppercase tracking-wide text-[var(--accent-2)]">NOVA controls active</span>
-                  <span>Override YouTube&apos;s iframe buttons</span>
-                </p>
-                <div className="mt-1.5 flex items-center justify-center gap-2" data-testid="yt-app-panel-controls">
-                  <button type="button" onClick={() => ytMusic.toggleShuffle()} aria-label="Shuffle YouTube playlist" className={cn('grid h-9 w-9 place-items-center rounded-lg', yt.shuffle ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}><Shuffle size={15} /></button>
-                  <button type="button" onClick={() => ytMusic.prev()} aria-label="Previous YouTube track" className="grid h-10 w-10 place-items-center rounded-lg bg-white/[.05]"><SkipBack size={17} /></button>
-                  <button type="button" onClick={() => ytMusic.toggle()} aria-label={yt.playing ? 'Pause YouTube audio' : 'Play YouTube audio'} className="grad grid h-12 w-12 place-items-center rounded-full text-white shadow-lg">
-                    {yt.playing ? <Pause size={20} /> : <Play size={20} className="ml-0.5" />}
-                  </button>
-                  <button type="button" onClick={() => ytMusic.next()} aria-label="Next YouTube track" className="grid h-10 w-10 place-items-center rounded-lg bg-white/[.05]"><SkipForward size={17} /></button>
-                  <button type="button" onClick={() => ytMusic.cycleRepeat()} aria-label={`Repeat mode: ${yt.repeat}`} className={cn('grid h-9 w-9 place-items-center rounded-lg', yt.repeat === 'one' ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}>
-                    {yt.repeat === 'one' ? <Repeat1 size={15} /> : <Repeat size={15} />}
-                  </button>
-                  <button type="button" onClick={() => ytMusic.stop()} aria-label="Stop YouTube audio" className="grid h-9 w-9 place-items-center rounded-lg text-[var(--muted)]"><Trash2 size={14} /></button>
-                </div>
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-[140px] flex-1 items-center gap-2">
-                    <Volume2 size={13} className="shrink-0 text-[var(--muted)]" />
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={yt.volume}
-                      aria-label="YouTube audio volume"
-                      onChange={e => ytMusic.setVolume(Number(e.target.value))}
-                      className="w-full"
-                    />
-                    <span className="w-8 text-right text-[9.5px] font-bold tabular text-[var(--muted)]">{yt.volume}%</span>
+                {yt.viewMode === 'video' ? (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2 pr-12">
+                    <p className="flex items-center gap-1.5 text-[9px] text-[var(--muted)]" data-testid="yt-app-controls-priority">
+                      <span className="font-bold uppercase tracking-wide text-[var(--accent-2)]">NOVA controls active</span>
+                      <span>· Auto-BG on minimize</span>
+                    </p>
+                    <div className="flex items-center gap-1.5" data-testid="yt-app-panel-controls">
+                      <Moon size={12} className="text-[var(--muted)]" />
+                      <select
+                        value={ytSleepMin}
+                        aria-label="YouTube sleep timer"
+                        className="field h-8 w-28 py-0 text-[10px]"
+                        onChange={e => {
+                          const v = Number(e.target.value);
+                          setYtSleepMin(v);
+                          ytMusic.setSleep(v || null);
+                          if (v) toast(`YouTube sleep timer: ${v} min`);
+                        }}
+                      >
+                        <option value={0}>Sleep off</option>
+                        <option value={15}>15 min</option>
+                        <option value={30}>30 min</option>
+                        <option value={60}>60 min</option>
+                      </select>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <Moon size={12} className="text-[var(--muted)]" />
-                    <select
-                      value={ytSleepMin}
-                      aria-label="YouTube sleep timer"
-                      className="field h-8 w-28 py-0 text-[10px]"
-                      onChange={e => {
-                        const v = Number(e.target.value);
-                        setYtSleepMin(v);
-                        ytMusic.setSleep(v || null);
-                        if (v) toast(`YouTube sleep timer: ${v} min`);
-                      }}
-                    >
-                      <option value={0}>Sleep off</option>
-                      <option value={15}>15 min</option>
-                      <option value={30}>30 min</option>
-                      <option value={60}>60 min</option>
-                    </select>
-                  </div>
-                </div>
+                ) : (
+                  <>
+                    <p className="mt-2 flex items-center justify-between gap-2 text-[9px] text-[var(--muted)]" data-testid="yt-app-controls-priority">
+                      <span className="font-bold uppercase tracking-wide text-[var(--accent-2)]">NOVA controls active</span>
+                      <span>Override YouTube&apos;s iframe buttons</span>
+                    </p>
+                    <div className="mt-1.5 flex items-center justify-center gap-2" data-testid="yt-app-panel-controls">
+                      <button type="button" onClick={() => ytMusic.toggleShuffle()} aria-label="Shuffle YouTube playlist" className={cn('grid h-9 w-9 place-items-center rounded-lg', yt.shuffle ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}><Shuffle size={15} /></button>
+                      <button type="button" onClick={() => ytMusic.prev()} aria-label="Previous YouTube track" className="grid h-10 w-10 place-items-center rounded-lg bg-white/[.05]"><SkipBack size={17} /></button>
+                      <button type="button" onClick={() => ytMusic.toggle()} aria-label={yt.playing ? 'Pause YouTube audio' : 'Play YouTube audio'} className="grad grid h-12 w-12 place-items-center rounded-full text-white shadow-lg">
+                        {yt.playing ? <Pause size={20} /> : <Play size={20} className="ml-0.5" />}
+                      </button>
+                      <button type="button" onClick={() => ytMusic.next()} aria-label="Next YouTube track" className="grid h-10 w-10 place-items-center rounded-lg bg-white/[.05]"><SkipForward size={17} /></button>
+                      <button type="button" onClick={() => ytMusic.cycleRepeat()} aria-label={`Repeat mode: ${yt.repeat}`} className={cn('grid h-9 w-9 place-items-center rounded-lg', yt.repeat === 'one' ? 'text-[var(--accent-2)]' : 'text-[var(--muted)]')}>
+                        {yt.repeat === 'one' ? <Repeat1 size={15} /> : <Repeat size={15} />}
+                      </button>
+                      <button type="button" onClick={() => ytMusic.stop()} aria-label="Stop YouTube audio" className="grid h-9 w-9 place-items-center rounded-lg text-[var(--muted)]"><Trash2 size={14} /></button>
+                    </div>
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pr-12">
+                      <div className="flex min-w-[140px] flex-1 items-center gap-2">
+                        <Volume2 size={13} className="shrink-0 text-[var(--muted)]" />
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={yt.volume}
+                          aria-label="YouTube audio volume"
+                          onChange={e => ytMusic.setVolume(Number(e.target.value))}
+                          className="w-full"
+                        />
+                        <span className="w-8 text-right text-[9.5px] font-bold tabular text-[var(--muted)]">{yt.volume}%</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Moon size={12} className="text-[var(--muted)]" />
+                        <select
+                          value={ytSleepMin}
+                          aria-label="YouTube sleep timer"
+                          className="field h-8 w-28 py-0 text-[10px]"
+                          onChange={e => {
+                            const v = Number(e.target.value);
+                            setYtSleepMin(v);
+                            ytMusic.setSleep(v || null);
+                            if (v) toast(`YouTube sleep timer: ${v} min`);
+                          }}
+                        >
+                          <option value={0}>Sleep off</option>
+                          <option value={15}>15 min</option>
+                          <option value={30}>30 min</option>
+                          <option value={60}>60 min</option>
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           )}

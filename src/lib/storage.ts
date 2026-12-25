@@ -2257,6 +2257,8 @@ export interface NovaSettings {
   purposeStash?: PurposeStash | null;      // preserved history from stopped modules when dedicated mode is active
   experimental?: Partial<ExperimentalPrefs>;
   examDate: string;       // ISO date of board exam
+  birthday?: string;      // YYYY-MM-DD personal birthday for celebration mode
+  celebrationAuraAuto?: boolean; // auto-tint accent colors on special days
   examSeasonMode?: ExamSeasonMode; // lifecycle phase around exams & results
   examResultQuery?: string; // customizable web search query for result date lookup
   bio: string;
@@ -2265,7 +2267,7 @@ export interface NovaSettings {
 export const DEFAULT_SETTINGS: NovaSettings = {
   name: 'Student', theme: 'nebula', fontScale: 100, contrast: 'normal',
   motion: 'full', haptics: true, focusMode: false, contentMode: 'all', showPlayerInStudy: true,
-  experimental: DEFAULT_EXPERIMENTAL, examDate: '2027-05-15', examSeasonMode: 'off', bio: 'HSSC-II · FBISE ICS',
+  experimental: DEFAULT_EXPERIMENTAL, examDate: '2027-05-15', birthday: '', celebrationAuraAuto: true, examSeasonMode: 'off', bio: 'HSSC-II · FBISE ICS',
 };
 
 export function effectiveContentMode(s: Partial<NovaSettings>): ContentMode {

@@ -161,3 +161,31 @@ export function pulseHaptic(kind: NovaSfxKind = 'tap'): void {
       break;
   }
 }
+
+/** Plays a musical celebratory melody via Web Audio API (offline chime fallback for special days & birthdays). */
+export function playCelebrationMelody(kind: 'birthday' | 'festive' | 'anthem' = 'festive'): void {
+  pulseHaptic('celebrate');
+  if (!readSfxEnabled()) return;
+  try {
+    const ctx = getSfxAudioCtx();
+    if (!ctx) return;
+    const birthday: [number, number, number][] = [
+      [392, 0.18, 0.00], [392, 0.14, 0.20], [440, 0.30, 0.36], [392, 0.30, 0.68], [523.25, 0.30, 1.00], [493.88, 0.50, 1.32],
+      [392, 0.18, 1.92], [392, 0.14, 2.12], [440, 0.30, 2.28], [392, 0.30, 2.60], [587.33, 0.30, 2.92], [523.25, 0.55, 3.24],
+    ];
+    const anthem: [number, number, number][] = [
+      [440, 0.22, 0.00], [493.88, 0.22, 0.24], [554.37, 0.32, 0.48], [659.25, 0.35, 0.82],
+      [587.33, 0.24, 1.20], [659.25, 0.24, 1.46], [880, 0.55, 1.72],
+    ];
+    const festive: [number, number, number][] = [
+      [659.25, 0.18, 0.00], [659.25, 0.18, 0.20], [659.25, 0.34, 0.40],
+      [659.25, 0.18, 0.80], [659.25, 0.18, 1.00], [659.25, 0.34, 1.20],
+      [659.25, 0.18, 1.60], [783.99, 0.18, 1.80], [523.25, 0.22, 2.00], [587.33, 0.16, 2.24], [659.25, 0.55, 2.42],
+    ];
+    const seq = kind === 'birthday' ? birthday : kind === 'anthem' ? anthem : festive;
+    for (const [freq, dur, delay] of seq) {
+      scheduleTone(ctx, freq, freq, dur, delay, 'triangle', 0.052);
+      scheduleTone(ctx, freq * 2, freq * 2, dur * 0.7, delay, 'sine', 0.015);
+    }
+  } catch { /* audio optional */ }
+}

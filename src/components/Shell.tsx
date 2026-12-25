@@ -847,6 +847,7 @@ function ProfileModal({ open, onClose, settings }: { open: boolean; onClose: () 
   const [name, setName] = useState(settings.name);
   const [bio, setBio] = useState(settings.bio);
   const [examDate, setExamDate] = useState(settings.examDate);
+  const [birthday, setBirthday] = useState(settings.birthday ?? '');
   const avatarUrl = useAvatarUrl();
   useEffect(() => { setName(settings.name); setBio(settings.bio); setExamDate(settings.examDate); }, [settings, open]);
   const pickPicture = async (f: File | undefined) => {
@@ -890,8 +891,10 @@ function ProfileModal({ open, onClose, settings }: { open: boolean; onClose: () 
       <label className="micro mb-1 block">Subtitle</label>
       <input value={bio} onChange={e => setBio(e.target.value)} className="field mb-3" aria-label="Profile subtitle" maxLength={48} />
       <label className="micro mb-1 block">Board exam date</label>
-      <input type="date" value={examDate} onChange={e => setExamDate(e.target.value)} className="field mb-4" aria-label="Exam date" />
-      <Btn variant="grad" className="w-full" onClick={() => { saveSettings({ ...settings, name: name.trim() || 'Student', bio, examDate }); onClose(); }}>Save profile</Btn>
+      <input type="date" value={examDate} onChange={e => setExamDate(e.target.value)} className="field mb-3" aria-label="Exam date" />
+      <label className="micro mb-1 block">Birthday (triggers personal Birthday Celebration)</label>
+      <input type="date" value={birthday} onChange={e => setBirthday(e.target.value)} className="field mb-4" aria-label="Birthday" />
+      <Btn variant="grad" className="w-full" onClick={() => { saveSettings({ ...settings, name: name.trim() || 'Student', bio, examDate, birthday }); onClose(); }}>Save profile</Btn>
       <p className="mt-3 text-center text-[9.5px] text-[var(--muted)]">Picture is cropped to 256×256 and kept in IndexedDB. No account, no cloud — it never leaves your device.</p>
       <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-[8.5px] font-semibold tracking-wider text-[var(--muted)]">
         <img src={emblemUrl} alt="" className="h-3.5 w-3.5 object-contain" draggable={false} />
@@ -945,11 +948,14 @@ function Toasts({ onNavigate }: { onNavigate: (id: string, t?: string) => void }
 function Confetti() {
   const [pieces, setPieces] = useState<{ id: number; x: number; delay: number; color: string; size: number }[]>([]);
   useEffect(() => {
-    const fn = () => {
+    const fn = (ev: Event) => {
       if (document.documentElement.getAttribute('data-motion') === 'reduced') return;
-      const colors = ['#8b5cf6', '#22d3ee', '#f59e0b', '#34d399', '#f472b6', '#facc15'];
-      setPieces([...Array(28)].map((_, i) => ({ id: Date.now() + i, x: Math.random() * 100, delay: Math.random() * 0.4, color: colors[i % colors.length], size: 5 + Math.random() * 6 })));
-      setTimeout(() => setPieces([]), 2400);
+      const custom = (ev as CustomEvent<{ colors?: string[] }>)?.detail?.colors;
+      const colors = Array.isArray(custom) && custom.length > 0
+        ? custom
+        : ['#8b5cf6', '#22d3ee', '#f59e0b', '#34d399', '#f472b6', '#facc15'];
+      setPieces([...Array(36)].map((_, i) => ({ id: Date.now() + i, x: Math.random() * 100, delay: Math.random() * 0.45, color: colors[i % colors.length], size: 5 + Math.random() * 6 })));
+      setTimeout(() => setPieces([]), 2500);
     };
     window.addEventListener('nova:confetti', fn);
     return () => window.removeEventListener('nova:confetti', fn);

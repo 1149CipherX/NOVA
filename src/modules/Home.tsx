@@ -1,7 +1,7 @@
 import { useDailyLogo } from '@/lib/dailyLogo';
 import { Trophy, Brain, ArrowRight, BarChart2, BookOpen, BookOpenCheck, Crown, Download, Flame, Globe, Layers, Lightbulb, MoonStar, Network, QrCode, ScanSearch, Sparkles, TerminalSquare, Timer, Wrench, Settings2, CalendarClock, ShieldCheck, FunctionSquare, Compass, Zap, Globe2, Link2, Target, AlertTriangle, Gamepad2, Dices, Music, Sigma, Atom, Code2, BookOpenText, Palette, Lock, Sliders, BarChart3, TrendingUp, Shuffle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { getSettings, lsGet, saveSettings, storageQuotaStatus, type ExamSeasonMode } from '@/lib/storage';
+import { applySettings, getSettings, lsGet, saveSettings, storageQuotaStatus, type ExamSeasonMode } from '@/lib/storage';
 import { useBrand } from '@/lib/brand';
 import { SUBJECTS } from '@/data/subjects/study';
 import { PUZZLE_COUNT } from '@/lib/chess';
@@ -26,8 +26,18 @@ import {
   getSituationalAppIcon,
 } from '@/lib/dailyCurator';
 import { MascotMoodChip, MascotMoodTray, NovaMascot } from '@/components/NovaMascot';
-import { dismissCelebrationBanner, getActiveCelebration } from '@/lib/celebrations';
-import { sfx } from '@/lib/sfx';
+import {
+  applyCelebrationColors,
+  dismissCelebrationBanner,
+  fetchCelebrationOnlineData,
+  getActiveCelebration,
+  type CelebrationOnlineData,
+} from '@/lib/celebrations';
+import { playCelebrationMelody, sfx } from '@/lib/sfx';
+import { openExternalUrl } from '@/lib/androidBridge';
+import { isOnlineNow } from '@/lib/netClient';
+import { searchYouTubeCatalog } from '@/lib/ytSearch';
+import { ytMusic } from '@/lib/ytMusicPlayer';
 import { DotMatrixReveal, MorphIcon } from '@/components/SkillsUI';
 import { cn } from '@/utils/cn';
 import { FACTS, QUOTES, SAVED_KEY } from '@/data/knowledge/dailyInspire';
@@ -103,7 +113,39 @@ export default function Home({ onNavigate }: ModuleProps) {
   const [showFlowSteps, setShowFlowSteps] = useState(false);
   const [userPlan] = useLocalState('nova_user_plan', null);
   const [celebDismissed, setCelebDismissed] = useState(false);
+  const [celebExpanded, setCelebExpanded] = useState(false);
+  const [celebOnline, setCelebOnline] = useState<CelebrationOnlineData | null>(null);
+  const [celebLoading, setCelebLoading] = useState(false);
+  const [celebPlayingUrl, setCelebPlayingUrl] = useState('');
   const activeCelebration = settings.experimental?.celebrationBanner !== false && !celebDismissed ? getActiveCelebration() : null;
+  const activeCelebrationId = activeCelebration?.id ?? '';
+
+  useEffect(() => {
+    if (activeCelebration && settings.celebrationAuraAuto !== false) {
+      applyCelebrationColors(activeCelebration);
+    } else {
+      applyCelebrationColors(null);
+      applySettings(getSettings());
+    }
+    return () => {
+      applyCelebrationColors(null);
+      applySettings(getSettings());
+    };
+  }, [activeCelebrationId, settings.celebrationAuraAuto]);
+
+  useEffect(() => {
+    if (!celebExpanded || !activeCelebration || celebOnline || celebLoading || !isOnlineNow()) return;
+    let alive = true;
+    setCelebLoading(true);
+    void fetchCelebrationOnlineData(activeCelebration).then(data => {
+      if (!alive) return;
+      setCelebOnline(data);
+      setCelebLoading(false);
+    }).catch(() => {
+      if (alive) setCelebLoading(false);
+    });
+    return () => { alive = false; };
+  }, [celebExpanded, activeCelebrationId]);
   useLocalState('nova_activity_signals', {});
   useLocalState('nova_exploration', {});
   useLocalState('nova_streak_guard', {});
@@ -306,30 +348,88 @@ export default function Home({ onNavigate }: ModuleProps) {
 
       {activeCelebration && (
         <div
-          className="bento-hero anim-rise mb-3 p-3.5"
+          className="bento-hero anim-rise relative mb-3 overflow-hidden p-3.5"
           style={{
-            borderColor: `${activeCelebration.accentA}55`,
-            background: `linear-gradient(135deg, ${activeCelebration.accentA}22, ${activeCelebration.accentB}18, var(--surface))`,
+            borderColor: `${activeCelebration.accentA}80`,
+            boxShadow: `0 16px 36px -18px ${activeCelebration.accentA}90`,
+            background: `linear-gradient(135deg, ${activeCelebration.accentA}2e, ${activeCelebration.accentB}22 52%, ${activeCelebration.accentC}1a, var(--surface))`,
           }}
         >
-          <div className="flex items-start justify-between gap-2">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full opacity-40 blur-2xl"
+            style={{ background: activeCelebration.accentA }}
+          />
+          <div className="relative flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
-              <p className="micro flex items-center gap-1.5" style={{ color: activeCelebration.accentA }}>
+              <p className="micro flex items-center gap-1.5 font-bold" style={{ color: activeCelebration.accentA }}>
                 <span>{activeCelebration.emoji}</span>
                 <span>{activeCelebration.badge}</span>
               </p>
               <p className="mt-0.5 text-[14px] font-bold leading-snug">{activeCelebration.greeting}</p>
               <p className="mt-0.5 text-[10px] leading-relaxed text-[var(--muted)]">{activeCelebration.subline}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/25 px-2 py-0.5 text-[8.5px] font-semibold">
+                  <span className="h-2 w-2 rounded-full" style={{ background: activeCelebration.accentA }} />
+                  <span className="h-2 w-2 rounded-full" style={{ background: activeCelebration.accentB }} />
+                  <span className="h-2 w-2 rounded-full" style={{ background: activeCelebration.accentC }} />
+                  Event Colors
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextAura = settings.celebrationAuraAuto === false;
+                    const updated = { ...settings, celebrationAuraAuto: nextAura };
+                    saveSettings(updated);
+                    setSettings(updated);
+                    sfx('toggle', true);
+                    toast(nextAura ? 'Event colors applied across NOVA' : 'Restored default theme colors');
+                  }}
+                  className="rounded-full border border-white/15 bg-black/25 px-2 py-0.5 text-[8.5px] font-bold text-[var(--ink)] hover:border-white/30"
+                >
+                  {settings.celebrationAuraAuto !== false ? '🎨 Aura On' : 'Apply Day Colors'}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setCelebExpanded(true);
+                    playCelebrationMelody(activeCelebration.melodyKind);
+                    if (!isOnlineNow()) {
+                      toast('Played festive chime', { body: 'Go online to stream live celebration music.' });
+                      return;
+                    }
+                    const res = await searchYouTubeCatalog(activeCelebration.onlineMusicQuery, 'music').catch(() => ({ results: [] }));
+                    const items = res.results ?? [];
+                    const top = items.find(i => i.kind === 'video') || items[0];
+                    if (top) {
+                      ytMusic.playPlaylist({
+                        id: top.id,
+                        kind: top.kind === 'playlist' ? 'playlist' : 'video',
+                        title: top.title,
+                        author: top.author || activeCelebration.title,
+                        vibe: `${activeCelebration.emoji} ${activeCelebration.title}`,
+                        url: top.url,
+                      });
+                      toast(`${activeCelebration.emoji} Playing online music`, { body: top.title });
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/25 px-2 py-0.5 text-[8.5px] font-bold text-[var(--ink)] hover:border-white/30"
+                >
+                  <Music size={10} /> Play Celebration Music
+                </button>
+              </div>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
               <button
                 type="button"
                 onClick={() => {
-                  sfx('celebrate', true);
-                  window.dispatchEvent(new CustomEvent('nova:confetti'));
+                  playCelebrationMelody(activeCelebration.melodyKind);
+                  window.dispatchEvent(new CustomEvent('nova:confetti', { detail: { colors: activeCelebration.confettiColors } }));
+                  setCelebExpanded(v => !v);
                   toast(`${activeCelebration.emoji} ${activeCelebration.title}`, { body: activeCelebration.greeting, mascot: activeCelebration.mascotEmotion });
                 }}
-                className="grad rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-white shadow"
+                className="rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-white shadow"
+                style={{ background: `linear-gradient(135deg, ${activeCelebration.accentA}, ${activeCelebration.accentB})` }}
               >
                 Celebrate ✦
               </button>
@@ -347,6 +447,53 @@ export default function Home({ onNavigate }: ModuleProps) {
               </button>
             </div>
           </div>
+
+          {celebExpanded && (
+            <div className="relative mt-2.5 space-y-2 rounded-xl border border-white/15 bg-black/25 p-2.5 text-[10px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold" style={{ color: activeCelebration.accentA }}>
+                  {activeCelebration.emoji} Online Celebration Spotlight
+                </span>
+                <button type="button" onClick={() => onNavigate('customize')} className="text-[9px] font-semibold text-[var(--accent-2)]">
+                  Birthday / Day Settings →
+                </button>
+              </div>
+              {!isOnlineNow() ? (
+                <p className="text-[var(--muted)]">Offline chime active — connect to internet for live Wikipedia heritage card &amp; Archive.org / YouTube celebration streams.</p>
+              ) : celebLoading ? (
+                <p className="text-[var(--muted)]">Loading online greeting story &amp; festive music…</p>
+              ) : (
+                <>
+                  {celebOnline?.wikiSummary && (
+                    <div className="flex gap-2">
+                      {celebOnline.wikiThumb && <img src={celebOnline.wikiThumb} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />}
+                      <div className="min-w-0 flex-1">
+                        <p className="line-clamp-3 leading-relaxed text-[var(--muted)]">{celebOnline.wikiSummary}</p>
+                        {celebOnline.wikiUrl && (
+                          <button type="button" onClick={() => void openExternalUrl(celebOnline.wikiUrl!)} className="mt-1 inline-flex items-center gap-1 text-[9px] font-bold text-[var(--accent-2)]">
+                            <Link2 size={10} /> Read more on Wikipedia
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {celebOnline?.audioUrl && (
+                    <div className="rounded-lg border border-white/10 bg-black/30 p-2">
+                      <p className="truncate font-semibold">{celebOnline.audioTitle || `${activeCelebration.title} Audio`}</p>
+                      <p className="mb-1 text-[8.5px] text-[var(--muted)]">{celebOnline.audioCreator || 'Internet Archive · Public Domain'}</p>
+                      <audio
+                        controls
+                        src={celebOnline.audioUrl}
+                        autoPlay={celebPlayingUrl === celebOnline.audioUrl}
+                        onPlay={() => setCelebPlayingUrl(celebOnline.audioUrl!)}
+                        className="h-8 w-full"
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
 

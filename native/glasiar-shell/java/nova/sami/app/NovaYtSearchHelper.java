@@ -72,6 +72,7 @@ public final class NovaYtSearchHelper {
         if ("arroxy_resolve".equalsIgnoreCase(mode)) return arroxyResolveMedia(query);
         if ("arroxy_http".equalsIgnoreCase(mode)) return arroxyHttpProxy(query);
         if ("device_torch".equalsIgnoreCase(mode)) return toggleTorchNative(query);
+        if ("bg_audio".equalsIgnoreCase(mode)) return NovaBgAudioService.handleCommandJson(getAppContext(), query);
         JSONObject out = new JSONObject();
         JSONArray items = new JSONArray();
         Set<String> seen = new HashSet<String>();
@@ -985,13 +986,20 @@ public final class NovaYtSearchHelper {
         return sb.toString().trim();
     }
 
+    private static Context getAppContext() {
+        try {
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            return (Context) at.getMethod("currentApplication").invoke(null);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private static String toggleTorchNative(String stateQuery) {
         JSONObject res = new JSONObject();
         try {
             boolean turnOn = "on".equalsIgnoreCase(stateQuery) || "true".equalsIgnoreCase(stateQuery) || "1".equals(stateQuery);
-            Class<?> at = Class.forName("android.app.ActivityThread");
-            Object appObj = at.getMethod("currentApplication").invoke(null);
-            Context ctx = (Context) appObj;
+            Context ctx = getAppContext();
             if (ctx == null) {
                 res.put("ok", false);
                 res.put("error", "No application context");

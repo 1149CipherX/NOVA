@@ -10,7 +10,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 import { Pause, Play, Radio, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { isRecentExternalNavIntent, registerNativeLifecycleBridge } from './androidBridge';
+import { callNativeBgAudio, hasNativeBgAudioService, isRecentExternalNavIntent, registerNativeLifecycleBridge } from './androidBridge';
 import { isOnlineNow, netJson } from './netClient';
 import { clearMediaSessionControls, engine as localMediaEngine, getDefaultPngArtworkUrl, syncMediaSessionControls } from './mediaPlayer';
 import { lsGet, lsSet } from './storage';
@@ -253,6 +253,12 @@ class YtAudioController {
   private resumeTimers: number[] = [];
   private bgAudio: HTMLAudioElement | null = null;
   private bgAudioUrl: string | null = null;
+  private streamAudio: HTMLAudioElement | null = null;
+  private resolvedAudioCache = new Map<string, { url: string; fetchedAt: number }>();
+  private resolvingVideoId = '';
+  private nativeBgActive = false;
+  private webStreamActive = false;
+  private nativePollTimer: number | null = null;
   private wantPlaying = false;
   private userPaused = false;
   private lastYtState = -1;
@@ -370,6 +376,11 @@ class YtAudioController {
     if (this.viewMode === mode) return;
     this.viewMode = mode;
     lsSet('nova_yt_view_mode', mode);
+    if (mode === 'audio' && this.wantPlaying && !this.userPaused && this.online) {
+      void this.handoffToBgStream();
+    } else if (mode === 'video' && (this.nativeBgActive || this.webStreamActive)) {
+      this.handbackFromBgStreamToIframe();
+    }
     this.emit();
   }
 
@@ -442,9 +453,204 @@ class YtAudioController {
     this.clearConnectTimeout();
     this.clearResumeTimers();
     this.clearKeepAlive();
+    this.clearNativePoll();
+  }
+
+  private clearNativePoll() {
+    if (this.nativePollTimer !== null) {
+      window.clearInterval(this.nativePollTimer);
+      this.nativePollTimer = null;
+    }
+  }
+
+  private buildQueuePayloadJson(): { queueJson: string; queueIndex: number } {
+    const items = this.queue
+      .filter(q => q && q.kind === 'video' && q.id)
+      .map(q => ({ id: q.id, title: q.title, author: q.author || '' }));
+    const idx = Math.max(0, items.findIndex(q => q.id === this.currentVideoId));
+    return { queueJson: JSON.stringify(items), queueIndex: idx };
+  }
+
+  /** Pre-resolves direct HTTPS audio stream for a videoId (used for lock-screen / minimized Android foreground playback). */
+  private async prefetchDirectAudio(videoId: string): Promise<string | null> {
+    if (!videoId || !isOnlineNow()) return null;
+    const cached = this.resolvedAudioCache.get(videoId);
+    if (cached && Date.now() - cached.fetchedAt < 12 * 60_000) return cached.url;
+    if (this.resolvingVideoId === videoId) return null;
+    this.resolvingVideoId = videoId;
+    try {
+      const { resolveMediaInApp } = await import('./arroxyResolve');
+      const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+      const res = await resolveMediaInApp(watchUrl, '', 'best-audio');
+      const audio = res.ok
+        ? (res.streams.find(s => s.kind === 'audio' && /^https?:\/\//i.test(s.url))
+          || res.streams.find(s => !s.videoOnly && /^https?:\/\//i.test(s.url)))
+        : undefined;
+      if (audio?.url) {
+        this.resolvedAudioCache.set(videoId, { url: audio.url, fetchedAt: Date.now() });
+        return audio.url;
+      }
+    } catch { /* fall back cleanly to embed */ }
+    finally {
+      if (this.resolvingVideoId === videoId) this.resolvingVideoId = '';
+    }
+    return null;
+  }
+
+  private startNativePoll() {
+    if (typeof window === 'undefined' || this.nativePollTimer !== null) return;
+    this.nativePollTimer = window.setInterval(() => {
+      if (!this.nativeBgActive) {
+        this.clearNativePoll();
+        return;
+      }
+      const st = callNativeBgAudio({ action: 'status' });
+      if (!st.ok || !st.active) {
+        this.nativeBgActive = false;
+        this.clearNativePoll();
+        if (st.pendingNav === 'stop') {
+          this.stop();
+        }
+        return;
+      }
+      let changed = false;
+      if (typeof st.posSec === 'number' && st.posSec !== Math.floor(this.currentTime)) {
+        this.currentTime = st.posSec;
+        changed = true;
+      }
+      if (typeof st.durSec === 'number' && st.durSec > 0 && st.durSec !== Math.floor(this.duration)) {
+        this.duration = st.durSec;
+        changed = true;
+      }
+      if (typeof st.playing === 'boolean' && st.playing !== this.playing && !st.buffering) {
+        this.playing = st.playing;
+        changed = true;
+      }
+      if (st.videoId && st.videoId !== this.currentVideoId) {
+        this.currentVideoId = st.videoId;
+        if (st.title) this.trackTitle = st.title;
+        if (st.artist) this.trackAuthor = st.artist;
+        changed = true;
+      }
+      if (st.pendingNav) {
+        const nav = callNativeBgAudio({ action: 'consume_nav' }).nav;
+        if (nav === 'stop') { this.stop(); return; }
+        if (nav === 'next' && !st.videoId) { this.next(); return; }
+        if (nav === 'prev' && !st.videoId) { this.prev(); return; }
+      }
+      if (changed) this.emit();
+    }, 950);
+  }
+
+  private stopBgAudio() {
+    if (this.bgAudio) {
+      try { this.bgAudio.pause(); } catch { /* ignore */ }
+    }
+    if (this.streamAudio) {
+      try { this.streamAudio.pause(); } catch { /* ignore */ }
+      this.webStreamActive = false;
+    }
+    if (this.nativeBgActive) {
+      callNativeBgAudio({ action: 'stop' });
+      this.nativeBgActive = false;
+      this.clearNativePoll();
+    }
+  }
+
+  /** Hands active YouTube playback to native Android Foreground Service (or real <audio> stream on web) so minimizing never pauses music. */
+  private async handoffToBgStream() {
+    if (!this.wantPlaying || this.userPaused || !this.playlist || !this.online) return;
+    const vid = this.currentVideoId || (this.embedKind === 'video' ? this.embedListId : '');
+    if (!vid) return;
+    const streamUrl = await this.prefetchDirectAudio(vid);
+    if (!streamUrl || !this.wantPlaying || this.userPaused || !this.playlist) return;
+
+    if (hasNativeBgAudioService()) {
+      const { queueJson, queueIndex } = this.buildQueuePayloadJson();
+      const st = callNativeBgAudio({
+        action: 'play',
+        url: streamUrl,
+        videoId: vid,
+        title: this.trackTitle || this.playlist.title,
+        artist: this.trackAuthor || this.playlist.vibe || 'YouTube Audio',
+        startSec: Math.floor(this.currentTime),
+        volume: this.volume,
+        queueJson,
+        queueIndex,
+      });
+      if (st.ok) {
+        this.nativeBgActive = true;
+        this.postCmd('pauseVideo');
+        if (this.bgAudio) try { this.bgAudio.pause(); } catch { /* ignore */ }
+        this.startNativePoll();
+        this.emit();
+        return;
+      }
+    }
+
+    if (typeof Audio !== 'undefined') {
+      try {
+        if (!this.streamAudio) {
+          const sa = new Audio();
+          (sa as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
+          sa.onended = () => {
+            if (this.repeat === 'one') {
+              sa.currentTime = 0;
+              void sa.play().catch(() => undefined);
+            } else {
+              this.next();
+            }
+          };
+          sa.ontimeupdate = () => {
+            if (!this.webStreamActive) return;
+            const sec = Math.floor(sa.currentTime || 0);
+            if (sec !== Math.floor(this.currentTime)) {
+              this.currentTime = sa.currentTime || 0;
+              if (Number.isFinite(sa.duration) && sa.duration > 0) this.duration = sa.duration;
+              this.emit();
+            }
+          };
+          this.streamAudio = sa;
+        }
+        const sa = this.streamAudio;
+        if (sa.src !== streamUrl) sa.src = streamUrl;
+        sa.volume = Math.max(0, Math.min(1, this.volume / 100));
+        if (this.currentTime > 2 && Math.abs((sa.currentTime || 0) - this.currentTime) > 2) {
+          try { sa.currentTime = Math.floor(this.currentTime); } catch { /* metadata pending */ }
+        }
+        await sa.play();
+        this.webStreamActive = true;
+        this.playing = true;
+        this.postCmd('pauseVideo');
+        this.emit();
+      } catch {
+        this.webStreamActive = false;
+      }
+    }
+  }
+
+  private handbackFromBgStreamToIframe() {
+    if (this.nativeBgActive) {
+      const st = callNativeBgAudio({ action: 'status' });
+      if (typeof st.posSec === 'number' && st.posSec > 0) this.currentTime = st.posSec;
+      callNativeBgAudio({ action: 'stop' });
+      this.nativeBgActive = false;
+      this.clearNativePoll();
+    }
+    if (this.webStreamActive && this.streamAudio) {
+      this.currentTime = this.streamAudio.currentTime || this.currentTime;
+      try { this.streamAudio.pause(); } catch { /* ignore */ }
+      this.webStreamActive = false;
+    }
+    if (this.wantPlaying && !this.userPaused && this.online && this.playlist) {
+      this.postCmd('seekTo', [Math.floor(this.currentTime), true]);
+      this.postCmd('setVolume', [this.volume]);
+      this.postCmd('playVideo');
+    }
   }
 
   private startBgAudio() {
+    if (this.nativeBgActive || this.webStreamActive) return;
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
     try {
       if (!this.bgAudio) {
@@ -464,18 +670,15 @@ class YtAudioController {
     } catch { /* audio keepalive optional */ }
   }
 
-  private stopBgAudio() {
-    if (!this.bgAudio) return;
-    try {
-      this.bgAudio.pause();
-    } catch { /* ignore */ }
-  }
-
   private startKeepAlive() {
     if (typeof window === 'undefined' || this.keepAliveTimer !== null) return;
     this.keepAliveTimer = window.setInterval(() => {
       if (!this.wantPlaying || this.userPaused || !this.playlist || !this.online) {
         this.clearKeepAlive();
+        return;
+      }
+      if (this.nativeBgActive || this.webStreamActive) {
+        this.syncMediaSession();
         return;
       }
       if (this.bgAudio?.paused) this.startBgAudio();
@@ -488,6 +691,7 @@ class YtAudioController {
 
   private scheduleBgResume(immediate = false) {
     if (!this.wantPlaying || this.userPaused || !this.playlist || !this.online) return;
+    if (this.nativeBgActive || this.webStreamActive) return;
     this.clearResumeTimers();
     this.startBgAudio();
     this.syncMediaSession();
@@ -498,6 +702,7 @@ class YtAudioController {
     for (const delay of [180, 550, 1250]) {
       const id = window.setTimeout(() => {
         if (!this.wantPlaying || this.userPaused || !this.playlist || !this.online) return;
+        if (this.nativeBgActive || this.webStreamActive) return;
         if (this.lastYtState !== 1) {
           this.postCmd('setVolume', [this.volume]);
           this.postCmd('playVideo');
@@ -509,11 +714,22 @@ class YtAudioController {
 
   private onLifecycleTransition() {
     if (!this.wantPlaying || this.userPaused || !this.playlist || !this.online) return;
-    this.startBgAudio();
-    this.syncMediaSession();
-    // Nudge playback cleanly when app minimizes, opens an external link, or foregrounds so WebView/Chrome cannot leave the embed paused.
-    if (document.hidden || this.lastYtState !== 1 || isRecentExternalNavIntent()) {
-      this.scheduleBgResume(document.hidden || isRecentExternalNavIntent());
+    if (document.hidden || isRecentExternalNavIntent()) {
+      // Minimize / app switch: hand playback immediately to native Foreground Media Service or direct <audio> stream.
+      void this.handoffToBgStream();
+      this.scheduleBgResume(true);
+      return;
+    }
+    if (!document.hidden) {
+      if (this.viewMode === 'video' && (this.nativeBgActive || this.webStreamActive)) {
+        this.handbackFromBgStreamToIframe();
+      } else if (this.nativeBgActive) {
+        this.startNativePoll();
+      } else {
+        this.startBgAudio();
+        this.syncMediaSession();
+        if (this.lastYtState !== 1) this.scheduleBgResume(false);
+      }
     }
   }
 
@@ -759,6 +975,7 @@ class YtAudioController {
         if (vid && vid !== this.currentVideoId) {
           this.currentVideoId = vid;
           changed = true;
+          void this.prefetchDirectAudio(vid);
         }
         if (changed) this.emit();
       }
@@ -797,9 +1014,17 @@ class YtAudioController {
     this.wantPlaying = true;
     this.userPaused = false;
     this.playing = true;
+    this.stopBgAudio();
     this.startBgAudio();
     this.startKeepAlive();
     this.persistSession(true);
+    if (itemKind === 'video') {
+      void this.prefetchDirectAudio(item.id).then(url => {
+        if (url && (this.viewMode === 'audio' || document.hidden) && this.wantPlaying && !this.userPaused && this.playlist?.id === item.id) {
+          void this.handoffToBgStream();
+        }
+      });
+    }
 
     if (sameLoaded) {
       // Same item already cued/ready inside iframe -> trigger synchronously within click gesture
@@ -878,10 +1103,24 @@ class YtAudioController {
     this.wantPlaying = true;
     this.userPaused = false;
     this.playing = true;
+    if (this.nativeBgActive) {
+      callNativeBgAudio({ action: 'resume' });
+      this.startNativePoll();
+      this.persistSession(true);
+      this.emit();
+      return;
+    }
+    if (this.webStreamActive && this.streamAudio) {
+      void this.streamAudio.play().catch(() => undefined);
+      this.persistSession(true);
+      this.emit();
+      return;
+    }
     this.startBgAudio();
     this.startKeepAlive();
     this.persistSession(true);
     this.postCmd('playVideo');
+    if (this.viewMode === 'audio' || document.hidden) void this.handoffToBgStream();
     this.emit();
   }
 
@@ -891,7 +1130,9 @@ class YtAudioController {
     this.playing = false;
     this.clearResumeTimers();
     this.clearKeepAlive();
-    this.stopBgAudio();
+    if (this.nativeBgActive) callNativeBgAudio({ action: 'pause' });
+    if (this.webStreamActive && this.streamAudio) try { this.streamAudio.pause(); } catch { /* ignore */ }
+    if (this.bgAudio) try { this.bgAudio.pause(); } catch { /* ignore */ }
     this.postCmd('pauseVideo');
     this.persistSession(false);
     this.emit();
@@ -951,6 +1192,8 @@ class YtAudioController {
     if (!this.playlist) return;
     const clamped = Math.max(0, Math.round(seconds));
     this.currentTime = clamped;
+    if (this.nativeBgActive) callNativeBgAudio({ action: 'seek', posSec: clamped });
+    if (this.webStreamActive && this.streamAudio) try { this.streamAudio.currentTime = clamped; } catch { /* ignore */ }
     this.postCmd('seekTo', [clamped, true]);
     this.emit();
   }
@@ -968,6 +1211,8 @@ class YtAudioController {
 
   setVolume(vol: number) {
     this.volume = Math.max(0, Math.min(100, Math.round(vol)));
+    if (this.nativeBgActive) callNativeBgAudio({ action: 'volume', volume: this.volume });
+    if (this.webStreamActive && this.streamAudio) this.streamAudio.volume = Math.max(0, Math.min(1, this.volume / 100));
     this.postCmd('setVolume', [this.volume]);
     this.emit();
   }
@@ -1131,31 +1376,33 @@ export function YtMusicBackgroundHost() {
     <div
       aria-hidden={!showVideoStage}
       className={showVideoStage
-        ? 'fixed z-20 overflow-hidden rounded-xl border border-white/15 bg-black shadow-2xl'
+        ? 'fixed z-20 flex flex-col overflow-hidden rounded-xl border border-white/15 bg-black shadow-2xl'
         : 'pointer-events-none fixed bottom-0 right-0 h-px w-px overflow-hidden opacity-[0.02]'}
       style={showVideoStage && stageRect
         ? { top: stageRect.top, left: stageRect.left, width: stageRect.width, height: stageRect.height }
         : undefined}
     >
-      <iframe
-        ref={ref}
-        key={frameKey}
-        title={showVideoStage ? `YouTube video: ${s.trackTitle || s.playlist?.title || 'Player'}` : `Background YouTube audio: ${s.playlist?.title || 'Prewarmed'}`}
-        src={buildYtAudioEmbedUrl(s.embedListId, s.useRelay, autoplay, s.fallbackRelay, s.embedKind, s.privacyEmbed)}
-        width={showVideoStage && stageRect ? stageRect.width : 240}
-        height={showVideoStage && stageRect ? stageRect.height : 160}
-        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-        allowFullScreen
-        tabIndex={-1}
-        referrerPolicy="strict-origin-when-cross-origin"
-        onLoad={() => ytMusic.initBridge()}
-        className={showVideoStage ? 'pointer-events-none h-full w-full select-none border-0' : 'pointer-events-none h-[160px] w-[240px] select-none border-0'}
-      />
+      <div className={showVideoStage ? 'relative aspect-video w-full shrink-0 overflow-hidden bg-black' : 'h-px w-px overflow-hidden'}>
+        <iframe
+          ref={ref}
+          key={frameKey}
+          title={showVideoStage ? `YouTube video: ${s.trackTitle || s.playlist?.title || 'Player'}` : `Background YouTube audio: ${s.playlist?.title || 'Prewarmed'}`}
+          src={buildYtAudioEmbedUrl(s.embedListId, s.useRelay, autoplay, s.fallbackRelay, s.embedKind, s.privacyEmbed)}
+          width={showVideoStage && stageRect ? stageRect.width : 240}
+          height={showVideoStage && stageRect ? Math.max(120, Math.round(stageRect.width * 9 / 16)) : 160}
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowFullScreen
+          tabIndex={-1}
+          referrerPolicy="strict-origin-when-cross-origin"
+          onLoad={() => ytMusic.initBridge()}
+          className={showVideoStage ? 'pointer-events-none block h-full w-full select-none border-0' : 'pointer-events-none h-[160px] w-[240px] select-none border-0'}
+        />
+      </div>
       {showVideoStage && (
         <div
           data-testid="yt-app-controls"
           data-yt-controls="app-owned"
-          className="absolute inset-x-0 bottom-0 z-10 border-t border-white/15 bg-[linear-gradient(to_top,rgba(4,8,18,.97),rgba(4,8,18,.86)_72%,rgba(4,8,18,.42))] px-2 pb-1.5 pt-1 backdrop-blur-sm"
+          className="flex h-[88px] shrink-0 flex-col justify-center border-t border-white/15 bg-[linear-gradient(to_top,rgba(4,8,18,.98),rgba(8,14,28,.96))] px-2.5 py-1.5"
         >
           <div className="mb-1 flex items-center gap-2">
             <input

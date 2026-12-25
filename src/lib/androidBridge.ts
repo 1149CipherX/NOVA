@@ -839,3 +839,33 @@ export function showNativeToast(text: string): void {
     void (window as BridgeWindow).Capacitor?.Plugins?.Toast?.show?.({ text, duration: 'short', position: 'bottom' }).catch(() => undefined);
   } catch { /* ignore */ }
 }
+
+export interface NativeBgAudioStatus {
+  ok: boolean;
+  active?: boolean;
+  playing?: boolean;
+  buffering?: boolean;
+  videoId?: string;
+  title?: string;
+  artist?: string;
+  posSec?: number;
+  durSec?: number;
+  error?: string;
+  pendingNav?: string;
+  nav?: string;
+}
+
+export function hasNativeBgAudioService(): boolean {
+  return Boolean(getNovaNativeBridge()?.searchYouTubeNative);
+}
+
+/** Sends a control payload to Android NovaBgAudioService (foreground mediaPlayback service). */
+export function callNativeBgAudio(cmd: Record<string, unknown>): NativeBgAudioStatus {
+  const b = getNovaNativeBridge();
+  if (!b?.searchYouTubeNative) return { ok: false };
+  try {
+    return JSON.parse(b.searchYouTubeNative(JSON.stringify(cmd), 'bg_audio')) as NativeBgAudioStatus;
+  } catch {
+    return { ok: false };
+  }
+}

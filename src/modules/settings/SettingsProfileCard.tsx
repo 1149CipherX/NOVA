@@ -29,12 +29,14 @@ export function SettingsProfileCard({
   const [nameDraft, setNameDraft] = useState(settings.name);
   const [bioDraft, setBioDraft] = useState(settings.bio);
   const [examDraft, setExamDraft] = useState(settings.examDate);
+  const [bdayDraft, setBdayDraft] = useState(settings.birthday ?? '');
 
   useEffect(() => {
     setNameDraft(settings.name);
     setBioDraft(settings.bio);
     setExamDraft(settings.examDate);
-  }, [settings.name, settings.bio, settings.examDate]);
+    setBdayDraft(settings.birthday ?? '');
+  }, [settings.name, settings.bio, settings.examDate, settings.birthday]);
 
   const activeTheme = THEMES.find(t => t.id === settings.theme);
   const examDays = daysUntil(settings.examDate);
@@ -43,7 +45,8 @@ export function SettingsProfileCard({
     const cleanName = nameDraft.trim() || 'Student';
     const cleanBio = bioDraft.trim() || 'HSSC-II · FBISE ICS';
     const cleanExam = /^\d{4}-\d{2}-\d{2}$/.test(examDraft) ? examDraft : settings.examDate;
-    const next: NovaSettings = { ...settings, name: cleanName, bio: cleanBio, examDate: cleanExam };
+    const cleanBday = /^\d{4}-\d{2}-\d{2}$/.test(bdayDraft) ? bdayDraft : '';
+    const next: NovaSettings = { ...settings, name: cleanName, bio: cleanBio, examDate: cleanExam, birthday: cleanBday };
     saveSettings(next);
     setSettingsState(next);
     setEditing(false);
@@ -136,6 +139,16 @@ export function SettingsProfileCard({
               />
             </label>
           </div>
+          <label className="block">
+            <span className="micro mb-1 block">Birthday (Triggers Birthday Celebration)</span>
+            <input
+              type="date"
+              value={bdayDraft}
+              onChange={e => setBdayDraft(e.target.value)}
+              aria-label="Settings user birthday"
+              className="field text-[11.5px]"
+            />
+          </label>
           <label className="block">
             <span className="micro mb-1 block">Stream / Bio</span>
             <input

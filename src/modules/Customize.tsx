@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { BookOpen, Plus, Search, Trash2, Download, Upload, RotateCcw, Save, Pencil, Sparkles } from 'lucide-react';
 import { ModuleShell, Section, Btn, useLocalState, type ModuleProps } from '@/components/ui';
 import { CELEBRATION_DAYS, getActiveCelebration, getCelebrationConfig, setCelebrationOverride } from '@/lib/celebrations';
-import { sfx } from '@/lib/sfx';
+import { playCelebrationMelody, sfx } from '@/lib/sfx';
 import { download } from '@/lib/utils';
 import { useBrand } from '@/lib/brand';
 import { computeBackupTag, DEFAULT_SETTINGS, getSettings, getStudioPrefs, lsSet, NOVA_SCHEMA_VERSION, resetStudioPrefs, sanitizeStudioPrefs, saveSettings, saveStudioPrefs, THEMES, type NovaSettings, type StudioPrefs, type StudioSurfaceStyle } from '@/lib/storage';
@@ -118,16 +118,38 @@ export function Customize({ onBack }: ModuleProps) {
         <div className="mt-3"><p className="micro mb-1">LAYOUT DENSITY</p><div className="grid grid-cols-2 gap-2"><button onClick={() => { sfx('toggle', true); updatePrefs({ density: 'comfortable' }); }} className={`bento p-2 text-[11px] ${prefs.density === 'comfortable' ? 'border-[var(--accent)]' : ''}`}>Comfortable</button><button onClick={() => { sfx('toggle', true); updatePrefs({ density: 'compact' }); }} className={`bento p-2 text-[11px] ${prefs.density === 'compact' ? 'border-[var(--accent)]' : ''}`}>Compact</button></div></div>
         <div className="mt-3 rounded-xl border border-white/10 p-3" style={{ background: prefs.surface, borderRadius: prefs.radius }}><div className="mb-2 flex items-center justify-between gap-2"><div className="flex items-center gap-2"><div className="h-7 w-7 rounded-lg" style={{ background: `linear-gradient(135deg,${prefs.accent},${prefs.accent2})` }} /><b className="text-sm">{prefs.appTitle || 'Nova'} preview</b></div><span className="rounded-full border border-white/15 px-2 py-0.5 text-[9px] font-bold" style={{ color: prefs.accent2 }}>{prefs.surfaceStyle ?? 'default'}</span></div><p className="text-[10px] text-[var(--muted)]">Colors, morphism depth ({prefs.glassBlur ?? 18}px blur), radius ({prefs.radius}px) and elevation preview here.</p><div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10"><div className="h-full w-2/3 rounded-full" style={{ background: `linear-gradient(90deg,${prefs.accent},${prefs.accent2})` }} /></div><button type="button" onClick={() => { sfx('success', true); }} className="mt-2 min-h-10 rounded-lg px-3.5 py-2 text-[10.5px] font-bold text-white" style={{ background: `linear-gradient(135deg,${prefs.accent},${prefs.accent2})` }}>Sample button</button></div>
       </div></Section>
-      <Section title="DAY CELEBRATIONS & SEASONAL MODE"><div className="bento space-y-2.5 p-3">
+      <Section title="DAY CELEBRATIONS & BIRTHDAY MODE"><div className="bento space-y-2.5 p-3">
         <div className="flex items-center justify-between gap-2">
-          <div><p className="text-[11.5px] font-bold">{activeCeleb ? `${activeCeleb.emoji} ${activeCeleb.title}` : 'Automatic Calendar'}</p><p className="text-[9.5px] text-[var(--muted)]">Christmas, Quaid-e-Azam Day, 14 August, 23 March, Defence Day, Iqbal Day &amp; Eid</p></div>
-          <button type="button" onClick={() => { sfx('celebrate', true); window.dispatchEvent(new CustomEvent('nova:confetti')); }} className="grad rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-white">Celebrate ✦</button>
+          <div><p className="text-[11.5px] font-bold">{activeCeleb ? `${activeCeleb.emoji} ${activeCeleb.title}` : 'Automatic Calendar'}</p><p className="text-[9.5px] text-[var(--muted)]">Your Birthday, Christmas, Quaid Day, 14 August, 23 March, Defence Day, Iqbal Day &amp; Eid</p></div>
+          <button
+            type="button"
+            onClick={() => {
+              const target = activeCeleb ?? CELEBRATION_DAYS[0];
+              playCelebrationMelody(target.melodyKind);
+              window.dispatchEvent(new CustomEvent('nova:confetti', { detail: { colors: target.confettiColors } }));
+            }}
+            className="rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-white shadow"
+            style={activeCeleb ? { background: `linear-gradient(135deg, ${activeCeleb.accentA}, ${activeCeleb.accentB})` } : undefined}
+          >
+            Celebrate ✦
+          </button>
         </div>
         <select aria-label="Celebration day mode" className="field w-full text-[11px]" value={celebCfg.overrideId ?? 'auto'} onChange={e => { const v = e.target.value; setCelebrationOverride(v === 'auto' ? null : v); setCelebTick(t => t + 1); sfx('toggle', true); }}>
-          <option value="auto">Automatic (Today’s Calendar Day)</option>
+          <option value="auto">Automatic (Calendar Day + Your Birthday)</option>
+          <option value="user-birthday">🎂 Preview Personal Birthday Celebration</option>
           <option value="off">Disabled (Hide Celebration Banner)</option>
           {CELEBRATION_DAYS.map(c => <option key={c.id} value={c.id}>{c.emoji} {c.title}</option>)}
         </select>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label className="block text-[10px]">
+            <span className="micro mb-1 block">Your Birthday</span>
+            <input type="date" aria-label="Celebration studio birthday" value={settings.birthday ?? ''} onChange={e => updateSettings({ birthday: e.target.value })} className="field w-full text-[11px]" />
+          </label>
+          <label className="flex items-center justify-between gap-2 rounded-xl border border-white/10 px-2.5 py-2 text-[10.5px]">
+            <span>Auto event UI colors</span>
+            <input type="checkbox" checked={settings.celebrationAuraAuto !== false} onChange={e => { updateSettings({ celebrationAuraAuto: e.target.checked }); sfx('toggle', true); }} className="h-4 w-4" />
+          </label>
+        </div>
       </div></Section>
       <Section title="READABILITY & ACCESSIBILITY"><div className="bento space-y-3 p-3">
         <label className="block text-[10px]">Text size · {settings.fontScale}%<input type="range" min="80" max="130" step="5" value={settings.fontScale} onChange={e => updateSettings({ fontScale: Number(e.target.value) })} className="mt-1 w-full" /></label>
